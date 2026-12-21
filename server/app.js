@@ -96,13 +96,29 @@ export function signRamp(installId, day) {
   return signPayload(`ramp:${installId.toLowerCase()}:${day}`);
 }
 
-function signPayload(text) {
-  const payload = Buffer.from(text);
-  const key = createPrivateKey(readFileSync(licenseKeyPath()));
+let cachedSigningKey = null;
+function loadSigningKey() {
+  const path = licenseKeyPath();
+  const st = statSync(path);
+  if (
+    cachedSigningKey &&
+    cachedSigningKey.path === path &&
+    cachedSigningKey.mtimeMs === st.mtimeMs &&
+    cachedSigningKey.size === st.size
+  ) {
+    return cachedSigningKey.key;
+  }
+  const key = createPrivateKey(readFileSync(path));
   if (key.asymmetricKeyType !== "ed25519") {
     throw new Error("license key is not Ed25519");
   }
-  const signature = sign(null, payload, key);
+  cachedSigningKey = { path, mtimeMs: st.mtimeMs, size: st.size, key };
+  return key;
+}
+
+function signPayload(text) {
+  const payload = Buffer.from(text);
+  const signature = sign(null, payload, loadSigningKey());
   return `${payload.toString("base64")}.${signature.toString("base64")}`;
 }
 
@@ -254,6 +270,44 @@ function withStore(change) {
         throw new StoreError("license store is locked");
       }
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+    }
+  }
+  try {
+    const store = readStore();
+    const saved = change(store);
+    writeStore(store);
+    return saved;
+  } finally {
+    rmSync(lock, { recursive: true, force: true });
+  }
+}
+
+async function withStoreAsync(change) {
+  const lock = `${storeFile()}.lock`;
+  mkdirSync(dirname(lock), { recursive: true });
+  const started = Date.now();
+  for (;;) {
+    try {
+      mkdirSync(lock);
+      break;
+    } catch (error) {
+      if (error.code !== "EEXIST") {
+        throw error;
+      }
+      let age = 0;
+      try {
+        age = Date.now() - statSync(lock).mtimeMs;
+      } catch {
+        age = 0;
+      }
+      if (age > 5000) {
+        rmSync(lock, { recursive: true, force: true });
+        continue;
+      }
+      if (Date.now() - started > 5000) {
+        throw new StoreError("license store is locked");
+      }
+      await new Promise((resolve) => setTimeout(resolve, 20));
     }
   }
   try {
@@ -627,39 +681,102 @@ function refreshSeats(store, customer) {
   }
 }
 
+function mintSeatCodeInStore(store, installId, presentedHash) {
+  const id = installId.toLowerCase();
+  const row = store.installs[id];
+  if (!row || !sameHash(presentedHash, row.secret_hash)) {
+    return { error: "secret" };
+  }
+  if (!liveLicense(row, id)) {
+    return { error: "unlicensed" };
+  }
+  const customer = row.seat || row.customer;
+  if (!customer) {
+    return { error: "grant" };
+  }
+  if (!bestPayer(store, customer)) {
+    return { error: "unlicensed" };
+  }
+  pruneSeatCodes(store);
+  const seats = liveCustomerInstalls(store, customer);
+  if (seats.length >= seatCap) {
+    return { error: "full", seats: seats.length, cap: seatCap };
+  }
+  const code = randomBytes(5).toString("hex");
+  seatCodeList(store).push({
+    hash: createHash("sha256").update(code).digest("hex"),
+    customer,
+    exp: Date.now() + seatCodeMs,
+  });
+  return { code, seats: seats.length, cap: seatCap };
+}
+
 export function mintSeatCode(installId, presentedHash) {
   if (!idPattern.test(installId || "") || !presentedHash) {
     return { error: "install_id" };
   }
-  return withStore((store) => {
-    const id = installId.toLowerCase();
-    const row = store.installs[id];
-    if (!row || !sameHash(presentedHash, row.secret_hash)) {
-      return { error: "secret" };
+  return withStore((store) => mintSeatCodeInStore(store, installId, presentedHash));
+}
+
+async function mintSeatCodeAsync(installId, presentedHash) {
+  if (!idPattern.test(installId || "") || !presentedHash) {
+    return { error: "install_id" };
+  }
+  return withStoreAsync((store) => mintSeatCodeInStore(store, installId, presentedHash));
+}
+
+function redeemSeatInStore(store, installId, presentedHash, hash) {
+  const id = installId.toLowerCase();
+  pruneSeatCodes(store);
+  const list = seatCodeList(store);
+  const index = list.findIndex((entry) => sameHash(entry.hash, hash));
+  if (index < 0) {
+    return { error: "code" };
+  }
+  const entry = list[index];
+  const payer = bestPayer(store, entry.customer);
+  if (!payer) {
+    return { error: "unlicensed" };
+  }
+  const row = store.installs[id];
+  if (row && row.revoked) {
+    return { error: "claimed" };
+  }
+  if (row && row.secret_hash && !sameHash(presentedHash, row.secret_hash)) {
+    return { error: "claimed" };
+  }
+  if (row && liveLicense(row, id)) {
+    const onCustomer = row.seat === entry.customer || (!row.seat && row.customer === entry.customer);
+    if (!onCustomer) {
+      return { error: "licensed" };
     }
-    if (!liveLicense(row, id)) {
-      return { error: "unlicensed" };
-    }
-    const customer = row.seat || row.customer;
-    if (!customer) {
-      return { error: "grant" };
-    }
-    if (!bestPayer(store, customer)) {
-      return { error: "unlicensed" };
-    }
-    pruneSeatCodes(store);
-    const seats = liveCustomerInstalls(store, customer);
-    if (seats.length >= seatCap) {
-      return { error: "full", seats: seats.length, cap: seatCap };
-    }
-    const code = randomBytes(5).toString("hex");
-    seatCodeList(store).push({
-      hash: createHash("sha256").update(code).digest("hex"),
-      customer,
-      exp: Date.now() + seatCodeMs,
-    });
-    return { code, seats: seats.length, cap: seatCap };
-  });
+    list.splice(index, 1);
+    return { token: row.token, until: row.until };
+  }
+  // A row that still has a live subscription is a paying Mac. Joining
+  // would take it off the subscription index's path.
+  if (row && liveSubscriptions(row).length > 0) {
+    return { error: "licensed" };
+  }
+  const seats = liveCustomerInstalls(store, entry.customer);
+  if (!seats.includes(id) && seats.length >= seatCap) {
+    return { error: "full", cap: seatCap };
+  }
+  list.splice(index, 1);
+  const seat = row || {};
+  if (!seat.secret_hash) {
+    seat.secret_hash = presentedHash;
+    seat.secret_source = "seat";
+    seat.secret_at = new Date().toISOString();
+  }
+  seat.customer = entry.customer;
+  seat.seat = entry.customer;
+  seat.until = payer.row.until;
+  seat.token = signRamp(id, payer.row.until);
+  seat.active = true;
+  seat.revoked = false;
+  store.installs[id] = seat;
+  return { token: seat.token, until: seat.until };
 }
 
 export function redeemSeat(installId, presentedHash, code) {
@@ -670,59 +787,18 @@ export function redeemSeat(installId, presentedHash, code) {
   if (!hash) {
     return { error: "code" };
   }
-  return withStore((store) => {
-    const id = installId.toLowerCase();
-    pruneSeatCodes(store);
-    const list = seatCodeList(store);
-    const index = list.findIndex((entry) => sameHash(entry.hash, hash));
-    if (index < 0) {
-      return { error: "code" };
-    }
-    const entry = list[index];
-    const payer = bestPayer(store, entry.customer);
-    if (!payer) {
-      return { error: "unlicensed" };
-    }
-    const row = store.installs[id];
-    if (row && row.revoked) {
-      return { error: "claimed" };
-    }
-    if (row && row.secret_hash && !sameHash(presentedHash, row.secret_hash)) {
-      return { error: "claimed" };
-    }
-    if (row && liveLicense(row, id)) {
-      const onCustomer = row.seat === entry.customer || (!row.seat && row.customer === entry.customer);
-      if (!onCustomer) {
-        return { error: "licensed" };
-      }
-      list.splice(index, 1);
-      return { token: row.token, until: row.until };
-    }
-    // A row that still has a live subscription is a paying Mac. Joining
-    // would take it off the subscription index's path.
-    if (row && liveSubscriptions(row).length > 0) {
-      return { error: "licensed" };
-    }
-    const seats = liveCustomerInstalls(store, entry.customer);
-    if (!seats.includes(id) && seats.length >= seatCap) {
-      return { error: "full", cap: seatCap };
-    }
-    list.splice(index, 1);
-    const seat = row || {};
-    if (!seat.secret_hash) {
-      seat.secret_hash = presentedHash;
-      seat.secret_source = "seat";
-      seat.secret_at = new Date().toISOString();
-    }
-    seat.customer = entry.customer;
-    seat.seat = entry.customer;
-    seat.until = payer.row.until;
-    seat.token = signRamp(id, payer.row.until);
-    seat.active = true;
-    seat.revoked = false;
-    store.installs[id] = seat;
-    return { token: seat.token, until: seat.until };
-  });
+  return withStore((store) => redeemSeatInStore(store, installId, presentedHash, hash));
+}
+
+async function redeemSeatAsync(installId, presentedHash, code) {
+  if (!idPattern.test(installId || "") || !presentedHash) {
+    return { error: "install_id" };
+  }
+  const hash = codeHash(code);
+  if (!hash) {
+    return { error: "code" };
+  }
+  return withStoreAsync((store) => redeemSeatInStore(store, installId, presentedHash, hash));
 }
 
 // Finding 7: Stripe retries and reorders events. Each event id is handled
@@ -733,19 +809,25 @@ export function eventSeen(eventId) {
   return Boolean(readStore().events?.[eventId]);
 }
 
-export function noteEvent(eventId) {
-  return withStore((store) => {
-    const now = Math.floor(Date.now() / 1000);
-    const events = store.events || {};
-    for (const [id, at] of Object.entries(events)) {
-      if (typeof at !== "number" || now - at > kEventDays * 86400) {
-        delete events[id];
-      }
+function noteEventInStore(store, eventId) {
+  const now = Math.floor(Date.now() / 1000);
+  const events = store.events || {};
+  for (const [id, at] of Object.entries(events)) {
+    if (typeof at !== "number" || now - at > kEventDays * 86400) {
+      delete events[id];
     }
-    events[eventId] = now;
-    store.events = events;
-    return true;
-  });
+  }
+  events[eventId] = now;
+  store.events = events;
+  return true;
+}
+
+export function noteEvent(eventId) {
+  return withStore((store) => noteEventInStore(store, eventId));
+}
+
+async function noteEventAsync(eventId) {
+  return withStoreAsync((store) => noteEventInStore(store, eventId));
 }
 
 function invoiceInstall(invoice) {
@@ -816,7 +898,7 @@ export async function rememberPaid(installId, untilUnix, details = {}) {
   }
   const until = utcDate(untilUnix);
   const { subscription = null, customer = null, secret = null } = details;
-  return withStore((store) => {
+  return withStoreAsync((store) => {
     const index = subscriptionIndex(store);
     let row;
     let firstAttach = false;
@@ -961,45 +1043,54 @@ export function grantLicense(installId, day, { keepSecret = false } = {}) {
 // Finding 7: a deleted subscription is remembered, so a payment event for it
 // that arrives later is ignored. The install stays active while another of
 // its subscriptions is live, on that subscription's day.
+function rememberCanceledInStore(store, installId, subscription) {
+  const index = subscriptionIndex(store);
+  let id = installId;
+  if (subscription && Object.hasOwn(index, subscription)) {
+    if (index[subscription] == null) {
+      return null;
+    }
+    id = index[subscription];
+  } else if (subscription) {
+    // Never attached: a payment for it that arrives later is ignored.
+    index[subscription] = null;
+  }
+  const row = store.installs[id];
+  if (!row) {
+    return null;
+  }
+  if (!subscription) {
+    row.active = false;
+    refreshSeats(store, row.customer);
+    return row;
+  }
+  const canceled = Array.isArray(row.canceled) ? row.canceled : [];
+  if (!canceled.includes(subscription)) {
+    canceled.push(subscription);
+  }
+  row.canceled = canceled;
+  row.periods = periodsOf(row);
+  if (row.active === false) {
+    refreshSeats(store, row.customer);
+    return row;
+  }
+  const settled = settleRow(row, id);
+  refreshSeats(store, settled.customer);
+  return settled;
+}
+
 export function rememberCanceled(installId, subscription) {
   if (!idPattern.test(installId || "")) {
     return null;
   }
-  return withStore((store) => {
-    const index = subscriptionIndex(store);
-    let id = installId;
-    if (subscription && Object.hasOwn(index, subscription)) {
-      if (index[subscription] == null) {
-        return null;
-      }
-      id = index[subscription];
-    } else if (subscription) {
-      // Never attached: a payment for it that arrives later is ignored.
-      index[subscription] = null;
-    }
-    const row = store.installs[id];
-    if (!row) {
-      return null;
-    }
-    if (!subscription) {
-      row.active = false;
-      refreshSeats(store, row.customer);
-      return row;
-    }
-    const canceled = Array.isArray(row.canceled) ? row.canceled : [];
-    if (!canceled.includes(subscription)) {
-      canceled.push(subscription);
-    }
-    row.canceled = canceled;
-    row.periods = periodsOf(row);
-    if (row.active === false) {
-      refreshSeats(store, row.customer);
-      return row;
-    }
-    const settled = settleRow(row, id);
-    refreshSeats(store, settled.customer);
-    return settled;
-  });
+  return withStore((store) => rememberCanceledInStore(store, installId, subscription));
+}
+
+async function rememberCanceledAsync(installId, subscription) {
+  if (!idPattern.test(installId || "")) {
+    return null;
+  }
+  return withStoreAsync((store) => rememberCanceledInStore(store, installId, subscription));
 }
 
 function idOf(value) {
@@ -1099,8 +1190,8 @@ async function heldInvoice(stripe, subscription, entry, session) {
   return { invoiceId: idOf(current?.latest_invoice), sessionId: found?.id || null };
 }
 
-function updateHeldEntry(subscription, fields) {
-  return withStore((store) => {
+async function updateHeldEntry(subscription, fields) {
+  return withStoreAsync((store) => {
     const entry = heldList(store).find((held) => held.subscription === subscription);
     if (entry) {
       Object.assign(entry, fields);
@@ -1136,16 +1227,6 @@ function heldReply(entry) {
     ? { error: "refunded", message: refundedMessage }
     : { error: "pending", message: pendingMessage };
 }
-function heldFor(installId, presented) {
-  if (!presented) {
-    return null;
-  }
-  return (
-    heldList(readStore()).find(
-      (entry) => entry.install === installId && sameHash(presented, entry.secret_hash),
-    ) || null
-  );
-}
 
 // v5: cancels a held purchase's own new subscription and refunds its
 // payment. It touches only that subscription and that payment, never the
@@ -1175,7 +1256,7 @@ async function settleHeld(stripe, subscription, { session = null } = {}) {
   } catch (error) {
     lookupError = error;
   }
-  updateHeldEntry(subscription, { session: sessionId, invoice: invoiceId, payment });
+  await updateHeldEntry(subscription, { session: sessionId, invoice: invoiceId, payment });
   const key = sessionId || subscription;
   const details = {
     install: entry.install,
@@ -1215,7 +1296,7 @@ async function settleHeld(stripe, subscription, { session = null } = {}) {
       }
     }
   } catch (error) {
-    updateHeldEntry(subscription, { status: "failed", failed_at: Math.floor(Date.now() / 1000) });
+    await updateHeldEntry(subscription, { status: "failed", failed_at: Math.floor(Date.now() / 1000) });
     raiseAlert(
       "REFUND-FAILED",
       key,
@@ -1228,7 +1309,7 @@ async function settleHeld(stripe, subscription, { session = null } = {}) {
   if (testHooks.afterRefund) {
     testHooks.afterRefund();
   }
-  updateHeldEntry(subscription, {
+  await updateHeldEntry(subscription, {
     status: "refunded",
     handled_at: Math.floor(Date.now() / 1000),
   });
@@ -1252,7 +1333,7 @@ export async function onInvoicePaid(invoice, stripe) {
     // The subscription's current state, not the event's snapshot, decides.
     const looked = await subscriptionUntil(stripe, subscriptionId);
     if (looked.missing && installId) {
-      rememberCanceled(installId, subscriptionId);
+      await rememberCanceledAsync(installId, subscriptionId);
     }
     if (looked.dead) {
       return null;
@@ -1284,7 +1365,7 @@ export async function onSessionCompleted(session, stripe) {
   if (!stripe || !subscriptionId) {
     return null;
   }
-  noteSessionCompleted(session.id);
+  await noteSessionCompleted(session.id);
   if (heldEntry(subscriptionId)) {
     return settleHeld(stripe, subscriptionId, { session });
   }
@@ -1307,11 +1388,11 @@ export async function onSessionCompleted(session, stripe) {
 // within kSuccessSeconds of when this server first saw the session paid.
 // After that the app gets it from /license, with its secret.
 const kSuccessSeconds = 3600;
-function noteSessionCompleted(sessionId) {
+async function noteSessionCompleted(sessionId) {
   if (typeof sessionId !== "string" || !sessionId) {
     return;
   }
-  withStore((store) => {
+  await withStoreAsync((store) => {
     const sessions = (store.sessions ||= {});
     const now = Math.floor(Date.now() / 1000);
     for (const [id, seen] of Object.entries(sessions)) {
@@ -1322,8 +1403,8 @@ function noteSessionCompleted(sessionId) {
     sessions[sessionId] ||= { completed_at: now };
   });
 }
-function takeSuccessDelivery(sessionId) {
-  return withStore((store) => {
+async function takeSuccessDelivery(sessionId) {
+  return withStoreAsync((store) => {
     const sessions = (store.sessions ||= {});
     const now = Math.floor(Date.now() / 1000);
     const seen = (sessions[sessionId] ||= { completed_at: now });
@@ -1477,11 +1558,16 @@ export function createApp(stripe = stripeClient()) {
         const time = serverTimeToken(installId);
         const timed = time ? { "X-Nightshift-Time": time } : {};
         const presented = secretHash(req.headers["x-nightshift-secret"]);
-        const stored = readStore().installs[installId];
+        const store = readStore();
+        const stored = store.installs[installId];
         if (!presented || !stored || !sameHash(presented, stored.secret_hash)) {
           // Only the Mac whose purchase was held (it holds that secret) is
           // told; anyone else still gets a plain 204.
-          const held = heldFor(installId, presented);
+          const held = presented
+            ? heldList(store).find(
+                (entry) => entry.install === installId && sameHash(presented, entry.secret_hash),
+              ) || null
+            : null;
           if (held) {
             send(res, 409, heldReply(held), undefined, timed);
             return;
@@ -1493,12 +1579,11 @@ export function createApp(stripe = stripeClient()) {
           send(res, 410, "", undefined, timed);
           return;
         }
-        const row = licenseFor(installId);
-        if (!row) {
+        if (!liveLicense(stored, installId)) {
           send(res, 204, "", undefined, timed);
           return;
         }
-        send(res, 200, { token: row.token, until: row.until }, undefined, timed);
+        send(res, 200, { token: stored.token, until: stored.until }, undefined, timed);
         return;
       }
 
@@ -1537,7 +1622,7 @@ export function createApp(stripe = stripeClient()) {
         if (row && !(paidFor && Object.hasOwn(row.periods || {}, paidFor))) {
           row = null;
         }
-        if (!row || !takeSuccessDelivery(session.id)) {
+        if (!row || !(await takeSuccessDelivery(session.id))) {
           send(res, 202, "payment received");
           return;
         }
@@ -1564,8 +1649,8 @@ export function createApp(stripe = stripeClient()) {
         }
         const result =
           url.pathname === "/seats/code"
-            ? mintSeatCode(installId, presented)
-            : redeemSeat(installId, presented, body.code);
+            ? await mintSeatCodeAsync(installId, presented)
+            : await redeemSeatAsync(installId, presented, body.code);
         if (!result || result.error === "secret" || result.error === "install_id") {
           send(res, 204, "");
           return;
@@ -1627,11 +1712,11 @@ export function createApp(stripe = stripeClient()) {
           await onSessionCompleted(event.data.object, stripe);
         } else if (event.type === "customer.subscription.deleted") {
           const installId = event.data.object.metadata?.install_id;
-          rememberCanceled(installId, idOf(event.data.object.id));
+          await rememberCanceledAsync(installId, idOf(event.data.object.id));
         }
         // Recorded only once handled, so a failure is retried by Stripe.
         if (typeof event.id === "string") {
-          noteEvent(event.id);
+          await noteEventAsync(event.id);
         }
         send(res, 200, { received: true });
         return;
