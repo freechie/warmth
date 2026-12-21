@@ -1,3 +1,5 @@
+import Link from "next/link";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import { WarmthDemo } from "@/components/WarmthDemo";
 
 const DOWNLOAD_URL =
@@ -41,19 +43,22 @@ export default function Home() {
             </a>
           </nav>
 
-          <a
-            href={DOWNLOAD_URL}
-            className="rounded-full bg-[#0071e3] px-4 py-1.5 text-xs font-medium text-white transition hover:bg-[#0077ed]"
-          >
-            Download
-          </a>
+          <div className="flex items-center gap-2.5">
+            <ThemeToggle />
+            <a
+              href={DOWNLOAD_URL}
+              className="rounded-full bg-[#0071e3] px-4 py-1.5 text-xs font-medium text-white transition hover:bg-[#0077ed]"
+            >
+              Download
+            </a>
+          </div>
         </div>
       </header>
 
       <main className="mx-auto max-w-5xl px-6">
         {/* Hero */}
-        <section className="grid items-center gap-12 py-14 sm:py-20 lg:grid-cols-2">
-          <div>
+        <section className="grid items-start gap-12 py-14 sm:py-20 lg:grid-cols-2">
+          <div className="lg:pt-12">
             <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-amber-600 dark:text-amber-400">
               macOS Menu Bar &amp; CLI
             </p>
@@ -108,7 +113,7 @@ export default function Home() {
             </p>
           </div>
 
-          <div className="grid gap-6 md:grid-cols-2">
+          <div className="grid gap-6 md:grid-cols-[1fr_1.15fr]">
             {/* macOS Grouped Settings Card */}
             <div className="overflow-hidden rounded-2xl border border-black/8 bg-white shadow-sm dark:border-white/10 dark:bg-[#2c2c2e]">
               <div className="border-b border-black/8 px-5 py-3.5 dark:border-white/10">
@@ -149,13 +154,34 @@ export default function Home() {
                   nightshift — zsh
                 </span>
               </div>
-              <pre className="overflow-x-auto p-5 font-mono text-xs leading-relaxed text-zinc-200">
-                <code>{`nightshift              # check current warmth
-nightshift 40           # set warmth to 40 and turn on
-nightshift 0            # turn Night Shift off
-nightshift max 60       # set the ramp's max
-nightshift ramp 8:30pm  # reach max at 8:30 PM`}</code>
-              </pre>
+              <div className="overflow-x-auto p-5 font-mono text-xs leading-relaxed md:overflow-x-visible">
+                <div className="grid min-w-max grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 md:min-w-0">
+                  <code className="whitespace-nowrap text-zinc-100">
+                    nightshift
+                  </code>
+                  <span className="text-zinc-400"># check current warmth</span>
+                  <code className="whitespace-nowrap text-zinc-100">
+                    nightshift 40
+                  </code>
+                  <span className="text-zinc-400">
+                    # set warmth to 40 and turn on
+                  </span>
+                  <code className="whitespace-nowrap text-zinc-100">
+                    nightshift 0
+                  </code>
+                  <span className="text-zinc-400"># turn Night Shift off</span>
+                  <code className="whitespace-nowrap text-zinc-100">
+                    nightshift max 60
+                  </code>
+                  <span className="text-zinc-400">
+                    # set the ramp&apos;s max
+                  </span>
+                  <code className="whitespace-nowrap text-zinc-100">
+                    nightshift ramp 8:30pm
+                  </code>
+                  <span className="text-zinc-400"># reach max at 8:30 PM</span>
+                </div>
+              </div>
             </div>
           </div>
         </section>
@@ -321,24 +347,24 @@ nightshift ramp 8:30pm  # reach max at 8:30 PM`}</code>
             >
               GitHub
             </a>
-            <a
-              href="https://freechie.github.io/warmth/privacy.html"
+            <Link
+              href="/privacy"
               className="transition hover:text-[#1d1d1f] dark:hover:text-white"
             >
               Privacy Policy
-            </a>
-            <a
-              href="https://freechie.github.io/warmth/terms.html"
+            </Link>
+            <Link
+              href="/terms"
               className="transition hover:text-[#1d1d1f] dark:hover:text-white"
             >
               Terms of Service
-            </a>
-            <a
-              href="https://freechie.github.io/warmth/acknowledgements.html"
+            </Link>
+            <Link
+              href="/acknowledgements"
               className="transition hover:text-[#1d1d1f] dark:hover:text-white"
             >
               Acknowledgements
-            </a>
+            </Link>
           </div>
         </div>
       </footer>
