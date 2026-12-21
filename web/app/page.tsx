@@ -2,7 +2,7 @@ import { WarmthDemo } from "@/components/WarmthDemo";
 
 const DOWNLOAD_URL =
   process.env.NEXT_PUBLIC_DOWNLOAD_URL ||
-  "https://github.com/freechie/nightshift/releases/latest";
+  "https://github.com/freechie/warmth/releases/latest";
 
 const PRO_PRICE = process.env.NEXT_PUBLIC_PRO_PRICE;
 
@@ -316,25 +316,25 @@ nightshift ramp 8:30pm  # reach max at 8:30 PM`}</code>
           <span>Warmth for macOS</span>
           <div className="flex flex-wrap gap-5">
             <a
-              href="https://github.com/freechie/nightshift"
+              href="https://github.com/freechie/warmth"
               className="transition hover:text-[#1d1d1f] dark:hover:text-white"
             >
               GitHub
             </a>
             <a
-              href="https://freechie.github.io/nightshift/privacy.html"
+              href="https://freechie.github.io/warmth/privacy.html"
               className="transition hover:text-[#1d1d1f] dark:hover:text-white"
             >
               Privacy Policy
             </a>
             <a
-              href="https://freechie.github.io/nightshift/terms.html"
+              href="https://freechie.github.io/warmth/terms.html"
               className="transition hover:text-[#1d1d1f] dark:hover:text-white"
             >
               Terms of Service
             </a>
             <a
-              href="https://freechie.github.io/nightshift/acknowledgements.html"
+              href="https://freechie.github.io/warmth/acknowledgements.html"
               className="transition hover:text-[#1d1d1f] dark:hover:text-white"
             >
               Acknowledgements
