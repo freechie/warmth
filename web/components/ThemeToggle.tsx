@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 
 const THEME_KEY = "warmth-theme";
 const THEME_EVENT = "warmth-theme-change";
@@ -21,21 +21,17 @@ export function setSiteTheme(dark: boolean) {
   window.dispatchEvent(new CustomEvent(THEME_EVENT, { detail: { dark } }));
 }
 
+function subscribeTheme(callback: () => void) {
+  window.addEventListener(THEME_EVENT, callback);
+  return () => window.removeEventListener(THEME_EVENT, callback);
+}
+
+export function useSiteTheme(): boolean {
+  return useSyncExternalStore(subscribeTheme, getCurrentTheme, () => false);
+}
+
 export function ThemeToggle() {
-  const [dark, setDark] = useState(false);
-  const [mounted, setMounted] = useState(false);
-
-  useEffect(() => {
-    setDark(getCurrentTheme());
-    setMounted(true);
-
-    const onThemeChange = (e: Event) => {
-      const detail = (e as CustomEvent<{ dark: boolean }>).detail;
-      setDark(Boolean(detail?.dark));
-    };
-    window.addEventListener(THEME_EVENT, onThemeChange);
-    return () => window.removeEventListener(THEME_EVENT, onThemeChange);
-  }, []);
+  const dark = useSiteTheme();
 
   return (
     <button
@@ -45,7 +41,7 @@ export function ThemeToggle() {
       title={dark ? "Switch to light mode" : "Switch to dark mode"}
       className="flex h-8 w-8 items-center justify-center rounded-full border border-black/10 bg-white/70 text-[#1d1d1f] transition hover:bg-black/[0.06] dark:border-white/15 dark:bg-white/10 dark:text-[#f5f5f7] dark:hover:bg-white/20"
     >
-      {mounted && dark ? (
+      {dark ? (
         <svg
           viewBox="0 0 24 24"
           fill="none"

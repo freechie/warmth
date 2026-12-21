@@ -137,7 +137,7 @@ export default function Home() {
                 <div className="px-5 py-3.5">
                   <div className="font-medium">Scriptable CLI</div>
                   <p className="mt-0.5 text-xs text-black/60 dark:text-white/60">
-                    Drop <code className="font-mono">nightshift 40</code> into
+                    Drop <code className="font-mono">warmth 40</code> into
                     shell scripts, Raycast, or focus modes.
                   </p>
                 </div>
@@ -151,33 +151,33 @@ export default function Home() {
                 <span className="h-2.5 w-2.5 rounded-full bg-[#febc2e]" />
                 <span className="h-2.5 w-2.5 rounded-full bg-[#28c840]" />
                 <span className="ml-2 text-xs text-zinc-400">
-                  nightshift — zsh
+                  warmth — zsh
                 </span>
               </div>
               <div className="overflow-x-auto p-5 font-mono text-xs leading-relaxed md:overflow-x-visible">
                 <div className="grid min-w-max grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 md:min-w-0">
                   <code className="whitespace-nowrap text-zinc-100">
-                    nightshift
+                    warmth
                   </code>
                   <span className="text-zinc-400"># check current warmth</span>
                   <code className="whitespace-nowrap text-zinc-100">
-                    nightshift 40
+                    warmth 40
                   </code>
                   <span className="text-zinc-400">
                     # set warmth to 40 and turn on
                   </span>
                   <code className="whitespace-nowrap text-zinc-100">
-                    nightshift 0
+                    warmth 0
                   </code>
                   <span className="text-zinc-400"># turn Night Shift off</span>
                   <code className="whitespace-nowrap text-zinc-100">
-                    nightshift max 60
+                    warmth max 60
                   </code>
                   <span className="text-zinc-400">
                     # set the ramp&apos;s max
                   </span>
                   <code className="whitespace-nowrap text-zinc-100">
-                    nightshift ramp 8:30pm
+                    warmth ramp 8:30pm
                   </code>
                   <span className="text-zinc-400"># reach max at 8:30 PM</span>
                 </div>
@@ -213,7 +213,7 @@ export default function Home() {
                 </p>
                 <ul className="mt-5 space-y-2 text-sm text-black/80 dark:text-white/80">
                   <li>• Menu bar Color temperature slider (0–100%)</li>
-                  <li>• Full CLI control (nightshift 40, nightshift 0)</li>
+                  <li>• Full CLI control (warmth 40, warmth 0)</li>
                   <li>• Works with your macOS Night Shift schedule</li>
                 </ul>
               </div>
@@ -261,7 +261,7 @@ export default function Home() {
                   </span>{" "}
                   (or run{" "}
                   <code className="rounded bg-black/5 px-1 py-0.5 font-mono dark:bg-white/10">
-                    nightshift buy
+                    warmth buy
                   </code>
                   ).
                 </p>
@@ -319,7 +319,7 @@ export default function Home() {
               </h3>
               <p className="mt-1.5 text-sm leading-relaxed text-black/60 dark:text-white/60">
                 Download Warmth, open Settings → License, and click Buy—or
-                run <code className="font-mono">nightshift buy</code> in your
+                run <code className="font-mono">warmth buy</code> in your
                 terminal.
               </p>
             </div>
@@ -328,7 +328,7 @@ export default function Home() {
               <h3 className="text-sm font-semibold">How do I get support?</h3>
               <p className="mt-1.5 text-sm leading-relaxed text-black/60 dark:text-white/60">
                 Include your receipt and the output of{" "}
-                <code className="font-mono">nightshift license id</code> from
+                <code className="font-mono">warmth license id</code> from
                 your terminal.
               </p>
             </div>

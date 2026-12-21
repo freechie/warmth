@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { getCurrentTheme, setSiteTheme } from "@/components/ThemeToggle";
+import { useState } from "react";
+import { setSiteTheme, useSiteTheme } from "@/components/ThemeToggle";
 
 type ScheduleMode = "off" | "custom" | "sunset";
 
@@ -155,19 +155,8 @@ export function WarmthDemo() {
   const [maxWarmth, setMaxWarmth] = useState(100);
   const [fullAt, setFullAt] = useState("8:30 PM");
   const [appearanceOpen, setAppearanceOpen] = useState(true);
-  const [previewDark, setPreviewDark] = useState(false);
+  const previewDark = useSiteTheme();
   const [trueTone, setTrueTone] = useState(true);
-
-  useEffect(() => {
-    setPreviewDark(getCurrentTheme());
-    const onThemeChange = (e: Event) => {
-      const detail = (e as CustomEvent<{ dark: boolean }>).detail;
-      setPreviewDark(Boolean(detail?.dark));
-    };
-    window.addEventListener("warmth-theme-change", onThemeChange);
-    return () =>
-      window.removeEventListener("warmth-theme-change", onThemeChange);
-  }, []);
 
   const overlayOpacity = (warmth / 100) * 0.42;
 
@@ -273,7 +262,7 @@ export function WarmthDemo() {
         >
           {/* Night Shift Header */}
           <div className="mb-2 flex items-center justify-between">
-            <span className="text-[13px] font-semibold">Night Shift</span>
+            <span className="text-[13px] font-semibold">Warmth</span>
             <span className={`text-[13px] tabular-nums ${mutedText}`}>
               {warmth === 0 ? "Off" : `${warmth}%`}
             </span>
