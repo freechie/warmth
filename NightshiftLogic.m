@@ -655,11 +655,6 @@ bool nsWorkspaceOpenAllowed(const char *url, size_t length, bool allowLoopbackHT
   static const char *const pages[] = {
       "x-apple.systempreferences:com.apple.Displays-Settings.extension?nightShift",
       "x-apple.systempreferences:com.apple.Notifications-Settings.extension",
-      "https://github.com/freechie/nightshift",
-      "https://github.com/freechie/nightshift/issues",
-      "https://freechie.github.io/nightshift/acknowledgements.html",
-      "https://freechie.github.io/nightshift/privacy.html",
-      "https://freechie.github.io/nightshift/terms.html",
       "https://github.com/freechie/warmth",
       "https://github.com/freechie/warmth/issues",
       "https://warmth.jrmolina.workers.dev/acknowledgements",

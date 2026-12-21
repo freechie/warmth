@@ -340,15 +340,16 @@ static void checkWorkspaceOpens(void) {
   CHECK(!nsWorkspaceOpenAllowed(NULL, 0, false));
   CHECK(!nsWorkspaceOpenAllowed(NULL, 0, true));
   CHECK(!workspaceOK("", false));
-  CHECK(workspaceOK("https://github.com/freechie/nightshift", false));
-  CHECK(workspaceOK("https://github.com/freechie/nightshift/issues", false));
-  CHECK(!workspaceOK("https://github.com/freechie/nightshift/issues/1", false));
-  CHECK(workspaceOK("https://freechie.github.io/nightshift/acknowledgements.html", false));
-  CHECK(workspaceOK("https://freechie.github.io/nightshift/privacy.html", false));
-  CHECK(workspaceOK("https://freechie.github.io/nightshift/terms.html", false));
-  CHECK(!workspaceOK("https://freechie.github.io/nightshift/privacy", false));
-  CHECK(!workspaceOK("https://github.com/freechie/nightshift/", false));
-  CHECK(!workspaceOK("https://GitHub.com/freechie/nightshift", false));
+  CHECK(workspaceOK("https://github.com/freechie/warmth", false));
+  CHECK(workspaceOK("https://github.com/freechie/warmth/issues", false));
+  CHECK(!workspaceOK("https://github.com/freechie/warmth/issues/1", false));
+  CHECK(workspaceOK("https://warmth.jrmolina.workers.dev/acknowledgements", false));
+  CHECK(workspaceOK("https://warmth.jrmolina.workers.dev/privacy", false));
+  CHECK(workspaceOK("https://warmth.jrmolina.workers.dev/terms", false));
+  CHECK(!workspaceOK("https://warmth.jrmolina.workers.dev/privacy/", false));
+  CHECK(!workspaceOK("https://freechie.github.io/warmth/privacy.html", false));
+  CHECK(!workspaceOK("https://github.com/freechie/warmth/", false));
+  CHECK(!workspaceOK("https://GitHub.com/freechie/warmth", false));
   // Accessibility settings are no longer opened: the hotkeys need no tap.
   CHECK(!workspaceOK(
       "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Accessibility",
