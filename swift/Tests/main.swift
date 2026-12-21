@@ -698,6 +698,19 @@ check(!freeMacs.addAnother && !freeMacs.redeemHere, "a free Mac does not show Ot
 let activeMac = otherMacsShown(licensed: true)
 check(activeMac.addAnother && !activeMac.redeemHere, "an active token adds a Mac and hides the code field")
 
+let trialFull = licenseLineToShow(licensed: false, until: nil, renewingSoon: false, trialDaysLeft: 14, held: nil)
+check(trialFull == .trial(14) && licenseLineText(trialFull) == "Free trial · 14 days left" && licenseLineTone(trialFull) == .green, "a 14-day trial shows green days left")
+let trialSoon = licenseLineToShow(licensed: false, until: nil, renewingSoon: false, trialDaysLeft: 3, held: nil)
+check(trialSoon == .trial(3) && licenseLineText(trialSoon) == "Trial ends in 3 days" && licenseLineTone(trialSoon) == .orange, "a 3-day trial warns in orange")
+let trialLast = licenseLineToShow(licensed: false, until: nil, renewingSoon: false, trialDaysLeft: 1, held: nil)
+check(trialLast == .trial(1) && licenseLineText(trialLast) == "Free trial · 1 day left" && licenseLineTone(trialLast) == .orange, "a 1-day trial uses singular day")
+let trialWaiting = licenseLineToShow(licensed: false, until: nil, renewingSoon: false, trialDaysLeft: 10, held: .waitingForCheckout)
+check(trialWaiting == .waitingForCheckout, "waiting for checkout overrides trial line while unlicensed")
+let trialDone = licenseLineToShow(licensed: false, until: nil, renewingSoon: false, trialDaysLeft: 0, trialEnded: true, held: nil)
+check(trialDone == .trialEnded && licenseLineText(trialDone) == "Trial ended" && licenseLineTone(trialDone) == .secondary, "an ended trial reads Trial ended")
+let paidOverTrial = licenseLineToShow(licensed: true, until: endsOn, renewingSoon: false, trialDaysLeft: 10, held: nil)
+check(paidOverTrial == .activeThrough(endsOn), "a paid license overrides an active trial")
+
 rampTests()
 
 if failures > 0 {

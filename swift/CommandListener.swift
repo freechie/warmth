@@ -167,6 +167,11 @@ final class CommandListener: @unchecked Sendable {
 
   private func serve(client: Int32) {
     defer { close(client) }
+    var one: Int32 = 1
+    _ = setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size))
+    var tv = timeval(tv_sec: 2, tv_usec: 0)
+    _ = setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
+    _ = setsockopt(client, SOL_SOCKET, SO_SNDTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
     var peer: uid_t = 0
     var gid: gid_t = 0
     if getpeereid(client, &peer, &gid) != 0 || peer != getuid() {
@@ -181,6 +186,10 @@ final class CommandListener: @unchecked Sendable {
       return
     }
     let raw = String(decoding: buf[0..<nl].map { UInt8(bitPattern: $0) }, as: UTF8.self)
+    state.lock()
+    let active = running
+    state.unlock()
+    guard active else { return }
     let replyBody: String = DispatchQueue.main.sync {
       self.state.lock()
       let handler = self.onLine

@@ -297,8 +297,8 @@ final class WarmthHotKeys {
     menuClosedAt = -1
     menuHeld = [false, false]
     menuPolled = [false, false]
-    let timer = Timer(timeInterval: 0.008, repeats: true) { [weak self] _ in
-      Task { @MainActor in
+    let timer = Timer(timeInterval: 0.035, repeats: true) { [weak self] _ in
+      MainActor.assumeIsolated {
         self?.pollMenuKeys()
       }
     }

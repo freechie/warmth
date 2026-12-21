@@ -375,7 +375,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
 
     let paid = snapshot.rampLicensed
     maxSlider.isEnabled = paid
-    maxCaption.stringValue = paid ? "Warmest the ramp gets." : "Nightshift Pro."
+    maxCaption.stringValue = paid ? "Warmest the ramp gets." : "Warmth Pro."
     if snapshot.maxPercent >= 1 {
       if maxSlider.integerValue != snapshot.maxPercent {
         maxSlider.integerValue = snapshot.maxPercent
@@ -388,7 +388,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     let custom = snapshot.schedule == .custom
     fullPicker.isEnabled = paid && custom
     if !paid {
-      fullCaption.stringValue = "Nightshift Pro."
+      fullCaption.stringValue = "Warmth Pro."
     } else if !custom {
       fullCaption.stringValue = "Needs a Custom schedule."
     } else {
@@ -399,7 +399,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     if minute(of: fullPicker.dateValue) != shownMinute, let date = date(minute: shownMinute) {
       fullPicker.dateValue = date
     }
-    showLicense(snapshot)
+    showLicense()
     showShortcuts()
   }
 
@@ -423,7 +423,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     window.setContentSize(NSSize(width: 680, height: 600))
     window.contentMinSize = NSSize(width: 640, height: 520)
     window.identifier = NSUserInterfaceItemIdentifier("NightshiftSettings")
-    window.title = "Nightshift Settings"
+    window.title = "Warmth Settings"
     window.titlebarAppearsTransparent = false
     window.toolbarStyle = .preference
     let toolbar = NSToolbar(identifier: "NightshiftSettingsToolbar")
@@ -479,7 +479,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
       ]),
       section("Schedule", rows: [
         row("Schedule", caption: "Custom uses your hours.", control: schedulePopup),
-        row("Hours", caption: "Set in System Settings › Displays › Night Shift.", control: hoursControl(), verticalPadding: 18),
+        row("Hours", caption: "Set in System Settings › Displays.", control: hoursControl(), verticalPadding: 18),
       ]),
       section("Evening Ramp", accessory: ProBadge(frame: .zero), rows: [
         maxRow(maxLine),
@@ -836,28 +836,33 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     }
   }
 
-  private func showLicense(_ snapshot: MenuSnapshot) {
+  private func showLicense() {
+    let paid = rampPaidLicensed()
     let until = (rampLicenseUntil() as String?).map(licenseDay)
     let soon = rampLicenseRenewingSoon()
-    if snapshot.rampLicensed {
+    let trialDays = Int(rampTrialDaysLeft())
+    let trialEnded = !paid && trialDays == 0 && rampTrialStarted()
+    if paid {
       licenseHeld = nil
     }
     let line = licenseLineToShow(
-      licensed: snapshot.rampLicensed,
+      licensed: paid,
       until: until,
       renewingSoon: soon,
+      trialDaysLeft: trialDays,
+      trialEnded: trialEnded,
       held: licenseHeld
     )
     applyLicenseLine(line)
-    licensePitch?.isHidden = snapshot.rampLicensed
-    let showBuy = !snapshot.rampLicensed || soon
+    licensePitch?.isHidden = paid
+    let showBuy = !paid || soon
     buyButton.isHidden = !showBuy
     licenseCheckout?.isHidden = !showBuy
-    buyButton.title = soon ? "Renew" : "Buy"
-    let macs = otherMacsShown(licensed: snapshot.rampLicensed)
+    buyButton.title = (paid && soon) ? "Renew" : "Buy"
+    let macs = otherMacsShown(licensed: paid)
     addSection?.isHidden = !macs.addAnother
     redeemSection?.isHidden = !macs.redeemHere
-    if !snapshot.rampLicensed {
+    if !paid {
       seatCode.isHidden = true
       seatCode.stringValue = ""
     }
@@ -971,7 +976,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
   }
 
   private func licenseSections() -> [NSView] {
-    let name = NSTextField(labelWithString: "Nightshift Pro")
+    let name = NSTextField(labelWithString: "Warmth Pro")
     name.font = .systemFont(ofSize: 22, weight: .semibold)
     let licenseDot = SettingsDot(frame: NSRect(x: 0, y: 0, width: 8, height: 8))
     licenseDot.translatesAutoresizingMaskIntoConstraints = false
@@ -1006,8 +1011,8 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     checkout.alignment = .left
     licenseCheckout = checkout
     let summary = aboutFinePrint("""
-      Change your Night Shift intensity from the menu bar or the command line. \
-      Set a max intensity value that ramps up to your warmth intensity climax in Pro.
+      Change your screen warmth from the menu bar or the command line. \
+      Set a max intensity value that ramps up to your warmth climax in Pro.
       """)
     summary.alignment = .left
     summary.preferredMaxLayoutWidth = textWidth
@@ -1123,19 +1128,19 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
   }
 
   private func aboutTail() -> (report: NSView, legal: NSView, meta: NSView) {
-    let acknowledgements = aboutLink("Acknowledgements", "https://freechie.github.io/nightshift/acknowledgements.html")
-    let privacy = aboutLink("Privacy Policy", "https://freechie.github.io/nightshift/privacy.html")
-    let terms = aboutLink("Terms of Service", "https://freechie.github.io/nightshift/terms.html")
+    let acknowledgements = aboutLink("Acknowledgements", "https://warmth.jrmolina.workers.dev/acknowledgements")
+    let privacy = aboutLink("Privacy Policy", "https://warmth.jrmolina.workers.dev/privacy")
+    let terms = aboutLink("Terms of Service", "https://warmth.jrmolina.workers.dev/terms")
     let words = NSStackView(views: [acknowledgements, privacy, terms])
     words.orientation = .vertical
     words.alignment = .leading
     words.spacing = 2
     let report = push("Report an Issue…", #selector(openLink(_:)), "Report an Issue")
-    report.identifier = NSUserInterfaceItemIdentifier("https://github.com/freechie/nightshift/issues")
+    report.identifier = NSUserInterfaceItemIdentifier("https://github.com/freechie/warmth/issues")
     let legal = NSStackView(views: [
       aboutFinePrint("Copyright 2026 John Richard Molina."),
       aboutFinePrint("Licensed under the Apache License 2.0."),
-      aboutFinePrint("Nightshift is a trademark of John Richard Molina."),
+      aboutFinePrint("Warmth is a trademark of John Richard Molina."),
     ])
     legal.orientation = .vertical
     legal.alignment = .leading
@@ -1626,7 +1631,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
       NSGradient(colors: colors)?.draw(in: tile, angle: -90)
       let config = NSImage.SymbolConfiguration(pointSize: tileRect.width * 0.36, weight: .semibold)
         .applying(NSImage.SymbolConfiguration(paletteColors: [.white]))
-      if let symbol = NSImage(systemSymbolName: "sun.horizon", accessibilityDescription: "Nightshift")?.withSymbolConfiguration(config) {
+      if let symbol = NSImage(systemSymbolName: "sun.horizon", accessibilityDescription: "Warmth")?.withSymbolConfiguration(config) {
         let target = NSRect(
           x: tileRect.midX - symbol.size.width / 2,
           y: tileRect.midY - symbol.size.height / 2,
@@ -1643,8 +1648,8 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     if NSApp.mainMenu != nil { return }
     let bar = NSMenu()
     let appItem = NSMenuItem()
-    let appMenu = NSMenu(title: "Nightshift")
-    appMenu.addItem(withTitle: "Close Nightshift Settings", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "")
+    let appMenu = NSMenu(title: "Warmth")
+    appMenu.addItem(withTitle: "Close Warmth Settings", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "")
     appItem.submenu = appMenu
     bar.addItem(appItem)
 

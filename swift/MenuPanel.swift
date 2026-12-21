@@ -77,7 +77,7 @@ func menuBarImage(for tint: BarTint) -> NSImage? {
     glyph.draw(in: rect)
     return true
   }
-  image.accessibilityDescription = "Nightshift"
+  image.accessibilityDescription = "Warmth"
   image.isTemplate = false
   return image
 }
@@ -891,7 +891,7 @@ final class MenuPanel: NSView {
   }
 
   private func assemble() {
-    let nightTitle = sectionLabel("Night Shift")
+    let nightTitle = sectionLabel("Warmth")
     message.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
     message.textColor = .secondaryLabelColor
     message.preferredMaxLayoutWidth = MenuLayout.content

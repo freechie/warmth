@@ -282,6 +282,8 @@ enum LicenseTone: Equatable {
 enum LicenseLine: Equatable {
   case notActive
   case waitingForCheckout
+  case trial(Int)
+  case trialEnded
   case active
   case activeThrough(String)
   case ends(String)
@@ -300,7 +302,14 @@ func otherMacsShown(licensed: Bool) -> OtherMacsShown {
   OtherMacsShown(addAnother: licensed, redeemHere: false)
 }
 
-func licenseLineToShow(licensed: Bool, until: String?, renewingSoon: Bool, held: LicenseLine?) -> LicenseLine {
+func licenseLineToShow(
+  licensed: Bool,
+  until: String?,
+  renewingSoon: Bool,
+  trialDaysLeft: Int = 0,
+  trialEnded: Bool = false,
+  held: LicenseLine?
+) -> LicenseLine {
   if !licensed, held == .waitingForCheckout {
     return .waitingForCheckout
   }
@@ -309,6 +318,12 @@ func licenseLineToShow(licensed: Bool, until: String?, renewingSoon: Bool, held:
   }
   if licensed {
     return .active
+  }
+  if trialDaysLeft > 0 {
+    return .trial(trialDaysLeft)
+  }
+  if trialEnded {
+    return .trialEnded
   }
   return .notActive
 }
@@ -319,6 +334,10 @@ func licenseLineText(_ line: LicenseLine) -> String {
     "Not active"
   case .waitingForCheckout:
     "Waiting for checkout…"
+  case .trial(let days):
+    days == 1 ? "Free trial · 1 day left" : (days <= 3 ? "Trial ends in \(days) days" : "Free trial · \(days) days left")
+  case .trialEnded:
+    "Trial ended"
   case .active:
     "Active"
   case .activeThrough(let day):
@@ -332,10 +351,12 @@ func licenseLineText(_ line: LicenseLine) -> String {
 
 func licenseLineTone(_ line: LicenseLine) -> LicenseTone {
   switch line {
-  case .notActive:
+  case .notActive, .trialEnded:
     .secondary
   case .waitingForCheckout:
     .orange
+  case .trial(let days):
+    days <= 3 ? .orange : .green
   case .active, .activeThrough:
     .green
   case .ends:

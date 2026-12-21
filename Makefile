@@ -19,12 +19,12 @@ SERVER_FLAGS = $(if $(LICENSE_SERVER),-DNIGHTSHIFT_LICENSE_SERVER="\"$$LICENSE_S
 # compares whole seconds, so a newer stamp alone could be missed.
 LICENSE_STAMP := .license-server
 LICENSE_QUOTED := '$(subst ','\'',$(LICENSE_SERVER))'
-$(shell printf '%s\n' $(LICENSE_QUOTED) | cmp -s - $(LICENSE_STAMP) || { rm -f nightshift; printf '%s\n' $(LICENSE_QUOTED) > $(LICENSE_STAMP); })
+$(shell printf '%s\n' $(LICENSE_QUOTED) | cmp -s - $(LICENSE_STAMP) || { rm -f warmth; printf '%s\n' $(LICENSE_QUOTED) > $(LICENSE_STAMP); })
 DIST := dist
 STAGE := $(DIST)/root
-ZIP := $(DIST)/Nightshift.zip
+ZIP := $(DIST)/Warmth.zip
 # The Swift rewrite: its own app, bundle id and build folder.
-SWIFT_APP := Nightshift.app
+SWIFT_APP := Warmth.app
 SWIFT_BUILD := build/swift
 SWIFT_SRC := swift/main.swift swift/App.swift swift/NightShiftClient.swift swift/Warmth.swift swift/WarmthHold.swift swift/HotKeys.swift swift/Ramp.swift swift/MenuModel.swift swift/MenuPanel.swift swift/Settings.swift swift/CommandWire.swift swift/CommandListener.swift
 # Needs Swift 6 (Xcode 16 or later) and an Apple silicon Mac: it builds
@@ -32,9 +32,9 @@ SWIFT_SRC := swift/main.swift swift/App.swift swift/NightShiftClient.swift swift
 SWIFT_TARGET := -target arm64-apple-macos15.0
 SWIFTFLAGS := -swift-version 6 -warnings-as-errors $(SWIFT_TARGET)
 
-all: nightshift $(SWIFT_APP)/Contents/MacOS/nightshift-swift
+all: warmth $(SWIFT_APP)/Contents/MacOS/warmth-swift
 
-test: socket-main-check secret-scan workspace-open-check nightshift nightshift-tests logic-tests server-test license-server-check nightshift-swift swift-tests
+test: socket-main-check secret-scan workspace-open-check warmth nightshift-tests logic-tests server-test license-server-check warmth-swift swift-tests
 	./socket-main-check
 	./nightshift-tests
 	./logic-tests
@@ -67,7 +67,7 @@ server-test: nightshift-testkey
 	cd server && node test.js
 	cd server && node prove.js
 
-nightshift: main.m $(SHARED) $(LOGIC) $(LICENSE_STAMP)
+warmth: main.m $(SHARED) $(LOGIC) $(LICENSE_STAMP)
 	clang $(CFLAGS) $(SERVER_FLAGS) $(LDLIBS) -o $@ main.m NightShift.m NightshiftLogic.m
 
 nightshift-tests: tests/check.m $(SHARED) $(LOGIC)
@@ -85,7 +85,7 @@ nightshift-testkey: main.m $(SHARED) $(LOGIC)
 license-server-check: scripts/license-server-check.m $(LOGIC)
 	clang $(CFLAGS) -I. -o $@ scripts/license-server-check.m NightshiftLogic.m
 
-swift: $(SWIFT_APP)/Contents/MacOS/nightshift-swift
+swift: $(SWIFT_APP)/Contents/MacOS/warmth-swift
 
 $(SWIFT_BUILD)/%.o: %.m $(SHARED) $(LOGIC)
 	mkdir -p $(SWIFT_BUILD)
@@ -95,26 +95,26 @@ $(SWIFT_BUILD)/menu_bridge.o: swift/menu_bridge.m swift/CNightshift/MenuBridge.h
 	mkdir -p $(SWIFT_BUILD)
 	clang $(CFLAGS) $(SWIFT_TARGET) -c -o $@ swift/menu_bridge.m
 
-nightshift-swift: $(SWIFT_SRC) swift/CNightshift/module.modulemap swift/CNightshift/MenuBridge.h $(SWIFT_BUILD)/NightShift.o $(SWIFT_BUILD)/NightshiftLogic.o $(SWIFT_BUILD)/menu_bridge.o
+warmth-swift: $(SWIFT_SRC) swift/CNightshift/module.modulemap swift/CNightshift/MenuBridge.h $(SWIFT_BUILD)/NightShift.o $(SWIFT_BUILD)/NightshiftLogic.o $(SWIFT_BUILD)/menu_bridge.o
 	swiftc $(SWIFTFLAGS) -F$(SDK)/System/Library/PrivateFrameworks -I swift/CNightshift $(LDLIBS) -framework AppKit -framework Carbon -framework SkyLight -framework ServiceManagement -Xlinker -dead_strip -o $@ $(SWIFT_SRC) $(SWIFT_BUILD)/NightShift.o $(SWIFT_BUILD)/NightshiftLogic.o $(SWIFT_BUILD)/menu_bridge.o
 
 # Links the C ramp math the app uses, so the tests check the same glide.
 swift-tests: swift/Tests/main.swift swift/Warmth.swift swift/WarmthHold.swift swift/Ramp.swift swift/MenuModel.swift swift/CommandWire.swift swift/CNightshift/module.modulemap $(SWIFT_BUILD)/NightShift.o $(SWIFT_BUILD)/NightshiftLogic.o
 	swiftc $(SWIFTFLAGS) -F$(SDK)/System/Library/PrivateFrameworks -I swift/CNightshift $(LDLIBS) -o $@ swift/Tests/main.swift swift/Warmth.swift swift/WarmthHold.swift swift/Ramp.swift swift/MenuModel.swift swift/CommandWire.swift $(SWIFT_BUILD)/NightShift.o $(SWIFT_BUILD)/NightshiftLogic.o
 
-$(SWIFT_APP)/Contents/MacOS/nightshift-swift: nightshift-swift swift/Info.plist
+$(SWIFT_APP)/Contents/MacOS/warmth-swift: warmth-swift swift/Info.plist
 	mkdir -p $(dir $@)
-	rm -rf NightshiftSwift.app
+	rm -rf Nightshift.app NightshiftSwift.app
 	cp swift/Info.plist $(SWIFT_APP)/Contents/
-	cp nightshift-swift $@
+	cp warmth-swift $@
 	sh scripts/dev-sign.sh $(SWIFT_APP)
 
 install: all license-server-check
 	@./license-server-check install
 	install -d $(PREFIX)/bin
-	install -m 755 nightshift $(PREFIX)/bin
-	rm -rf $(PREFIX)/Nightshift.app
-	cp -R $(SWIFT_APP) $(PREFIX)/Nightshift.app
+	install -m 755 warmth $(PREFIX)/bin
+	rm -rf $(PREFIX)/Nightshift.app $(PREFIX)/Warmth.app
+	cp -R $(SWIFT_APP) $(PREFIX)/Warmth.app
 
 # A release must carry a usable license server: checked before anything is
 # built, so a bad or missing LICENSE_SERVER stops here with the reason.
@@ -123,17 +123,17 @@ package: license-server-check
 	$(MAKE) all
 	rm -rf $(STAGE) $(ZIP)
 	mkdir -p $(STAGE)/bin
-	install -m 755 nightshift $(STAGE)/bin/nightshift
+	install -m 755 warmth $(STAGE)/bin/warmth
 	cp -R $(SWIFT_APP) $(STAGE)/
-	codesign --force --options runtime --sign - $(STAGE)/bin/nightshift
+	codesign --force --options runtime --sign - $(STAGE)/bin/warmth
 	ditto -c -k --norsrc $(STAGE) $(ZIP)
 	rm -rf $(STAGE)
 	@echo $(ZIP) $(VERSION)
 
 clean:
-	rm -rf nightshift nightshift-tests logic-tests nightshift-testkey \
+	rm -rf warmth nightshift nightshift-tests logic-tests nightshift-testkey \
 	    socket-main-check license-server-check $(LICENSE_STAMP) $(DIST) \
-	    nightshift-swift swift-tests $(SWIFT_APP) build
+	    warmth-swift nightshift-swift swift-tests $(SWIFT_APP) Nightshift.app build
 
 # Turns on scripts/hooks (the pre-commit secret scan) for this clone.
 hooks:

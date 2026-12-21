@@ -692,6 +692,79 @@ static void checkServerTime(void) {
   useRampPublicKeyForTests(NULL);
 }
 
+static void checkTrial(void) {
+  NSString *home = [NSHomeDirectory() stringByStandardizingPath];
+  if (home == nil || ![home hasPrefix:@"/tmp/nslic"]) {
+    fail(@"trial home", home ?: @"nil");
+    return;
+  }
+  NSString *dir = [home stringByAppendingPathComponent:@"Library/Application Support/nightshift"];
+  NSString *trialFile = [dir stringByAppendingPathComponent:@"trial-start"];
+  NSString *licenseFile = [dir stringByAppendingPathComponent:@"license"];
+  NSFileManager *fm = [NSFileManager defaultManager];
+  [fm removeItemAtPath:trialFile error:NULL];
+  [fm removeItemAtPath:licenseFile error:NULL];
+  useTrialTodayForTests(@"2026-01-01");
+
+  expectBool(@"trial not started yet", rampTrialStarted(), NO);
+  expectBool(@"trial not active before start", rampTrialActive(), NO);
+  expectLong(@"trial days left before start", rampTrialDaysLeft(), 0);
+  expectBool(@"trial until nil before start", rampTrialUntil() == nil, YES);
+  expectBool(@"unlicensed before trial start", rampLicensed(), NO);
+
+  expectBool(@"trial starts on first call", rampStartTrialIfNeeded(), YES);
+  NSString *saved = [NSString stringWithContentsOfFile:trialFile
+                                              encoding:NSUTF8StringEncoding
+                                                 error:NULL];
+  expectText(@"trial-start file written", saved, @"2026-01-01\n");
+  NSDictionary *attrs = [fm attributesOfItemAtPath:trialFile error:NULL];
+  expectBool(@"trial-start file is 0600", [attrs[NSFilePosixPermissions] intValue] == 0600, YES);
+  expectBool(@"trial started", rampTrialStarted(), YES);
+  expectBool(@"trial active on day 0", rampTrialActive(), YES);
+  expectLong(@"trial has 14 days left on day 0", rampTrialDaysLeft(), 14);
+  expectText(@"trial until day 13", rampTrialUntil(), @"2026-01-14");
+  expectBool(@"trial is not a paid license", rampPaidLicensed(), NO);
+  expectBool(@"trial unlocks ramp", rampLicensed(), YES);
+
+  useTrialTodayForTests(@"2026-01-06");
+  expectBool(@"trial start is idempotent", rampStartTrialIfNeeded(), YES);
+  saved = [NSString stringWithContentsOfFile:trialFile encoding:NSUTF8StringEncoding error:NULL];
+  expectText(@"trial-start unchanged on day 5", saved, @"2026-01-01\n");
+  expectLong(@"trial has 9 days left on day 5", rampTrialDaysLeft(), 9);
+
+  useTrialTodayForTests(@"2026-01-14");
+  expectBool(@"trial active on day 13", rampTrialActive(), YES);
+  expectLong(@"trial has 1 day left on day 13", rampTrialDaysLeft(), 1);
+  expectText(@"trial until stays day 13", rampTrialUntil(), @"2026-01-14");
+  expectBool(@"trial unlocks ramp on day 13", rampLicensed(), YES);
+
+  useTrialTodayForTests(@"2026-01-15");
+  expectBool(@"trial remains started after expiry", rampTrialStarted(), YES);
+  expectBool(@"trial expired on day 14", rampTrialActive(), NO);
+  expectLong(@"trial has 0 days left on day 14", rampTrialDaysLeft(), 0);
+  expectBool(@"trial until nil after expiry", rampTrialUntil() == nil, YES);
+  expectBool(@"expired trial locks ramp", rampLicensed(), NO);
+
+  useTrialTodayForTests(@"2025-12-20");
+  expectLong(@"clock before start clamps to 14 days", rampTrialDaysLeft(), 14);
+
+  [@"not-a-date\n" writeToFile:trialFile
+                    atomically:YES
+                      encoding:NSUTF8StringEncoding
+                         error:NULL];
+  useTrialTodayForTests(@"2026-01-01");
+  expectBool(@"corrupt trial-start refuses overwrite", rampStartTrialIfNeeded(), NO);
+  saved = [NSString stringWithContentsOfFile:trialFile encoding:NSUTF8StringEncoding error:NULL];
+  expectText(@"corrupt trial-start left untouched", saved, @"not-a-date\n");
+  expectBool(@"corrupt trial-start is not started", rampTrialStarted(), NO);
+  expectBool(@"corrupt trial-start is not active", rampTrialActive(), NO);
+  expectLong(@"corrupt trial-start has 0 days left", rampTrialDaysLeft(), 0);
+  expectBool(@"corrupt trial-start locks ramp", rampLicensed(), NO);
+
+  [fm removeItemAtPath:trialFile error:NULL];
+  useTrialTodayForTests(nil);
+}
+
 static void isolateHome(void) {
   if (getenv("NIGHTSHIFT_LICENSE_TEST") != NULL) {
     return;
@@ -725,6 +798,7 @@ int main(void) {
     checkSentences();
     checkLicense();
     checkServerTime();
+    checkTrial();
     if (gFailed != 0) {
       fprintf(stderr, "%d failed\n", gFailed);
       return 1;

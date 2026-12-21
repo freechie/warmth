@@ -26,8 +26,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     statusItem.autosaveName = "nightshift-swift"
-    statusItem.button?.toolTip = "Nightshift"
+    statusItem.button?.toolTip = "Warmth"
     readHourCycle()
+    _ = rampStartTrialIfNeeded()
     startCommandListener()
     NotificationCenter.default.addObserver(
       self,
@@ -68,7 +69,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     menu.addItem(settingsItem)
     menu.addItem(
       NSMenuItem(
-        title: "Quit Nightshift",
+        title: "Quit Warmth",
         action: #selector(NSApplication.terminate(_:)),
         keyEquivalent: "q"
       )
@@ -189,7 +190,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
       guard let self, let warmth = Warmth(percent) else { return }
       self.menuFacade?.stageWarmth(warmth)
       if let button = self.statusItem.button {
-        let shown = self.menuFacade?.snapshot().showWarmthInBar ?? true
+        let shown = self.menuFacade?.showWarmthInBar ?? true
         self.applyBarTitle(shown ? "\(percent)%" : "", to: button)
       }
     }

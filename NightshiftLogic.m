@@ -861,6 +861,11 @@ bool nsWorkspaceOpenAllowed(const char *url, size_t length, bool allowLoopbackHT
       "https://freechie.github.io/nightshift/acknowledgements.html",
       "https://freechie.github.io/nightshift/privacy.html",
       "https://freechie.github.io/nightshift/terms.html",
+      "https://github.com/freechie/warmth",
+      "https://github.com/freechie/warmth/issues",
+      "https://warmth.jrmolina.workers.dev/acknowledgements",
+      "https://warmth.jrmolina.workers.dev/privacy",
+      "https://warmth.jrmolina.workers.dev/terms",
   };
   for (size_t i = 0; i < sizeof pages / sizeof pages[0]; i++) {
     size_t n = strlen(pages[i]);

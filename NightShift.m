@@ -21,7 +21,9 @@
 #import <string.h>
 #import <errno.h>
 #import <fcntl.h>
+#import <math.h>
 #import <sys/stat.h>
+#import <time.h>
 #import <unistd.h>
 
 extern const CFStringRef kSecAttrKeyTypeEd25519;
@@ -303,8 +305,13 @@ void readHourCycle(void) {
   }
 }
 
+static BOOL ensureSupportDir(void);
+
 BOOL writeHourCycle(int cycle) {
   if (cycle != 12 && cycle != 24) {
+    return NO;
+  }
+  if (!ensureSupportDir()) {
     return NO;
   }
   NSString *text = [NSString stringWithFormat:@"%d\n", cycle];
@@ -367,7 +374,7 @@ static void useTestKeyFromEnvironment(void) {
 #endif
 
 NSString *rampOffer(void) {
-  return @"The ramp is a paid feature. Unlock it with nightshift license";
+  return @"The ramp is a paid feature. Unlock it with warmth license";
 }
 
 static NSString *supportDir(void) {
@@ -390,16 +397,7 @@ static BOOL ensureSupportDir(void) {
   return YES;
 }
 
-static NSDateFormatter *utcDayFormatter(void) {
-  NSDateFormatter *fmt = [[NSDateFormatter alloc] init];
-  fmt.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
-  fmt.timeZone = [NSTimeZone timeZoneWithAbbreviation:@"UTC"];
-  fmt.dateFormat = @"yyyy-MM-dd";
-  fmt.lenient = NO;
-  return fmt;
-}
-
-static BOOL rampDayValid(NSString *day) {
+static BOOL parseUTCDay(NSString *day, time_t *out) {
   if (day.length != 10) {
     return NO;
   }
@@ -413,19 +411,53 @@ static BOOL rampDayValid(NSString *day) {
       return NO;
     }
   }
-  return [utcDayFormatter() dateFromString:day] != nil;
+  const char *s = day.UTF8String;
+  int y = (s[0] - '0') * 1000 + (s[1] - '0') * 100 + (s[2] - '0') * 10 + (s[3] - '0');
+  int m = (s[5] - '0') * 10 + (s[6] - '0');
+  int d = (s[8] - '0') * 10 + (s[9] - '0');
+  if (m < 1 || m > 12 || d < 1 || d > 31) {
+    return NO;
+  }
+  struct tm tm;
+  memset(&tm, 0, sizeof(tm));
+  tm.tm_year = y - 1900;
+  tm.tm_mon = m - 1;
+  tm.tm_mday = d;
+  time_t t = timegm(&tm);
+  struct tm check;
+  if (gmtime_r(&t, &check) == NULL ||
+      check.tm_year != y - 1900 || check.tm_mon != m - 1 || check.tm_mday != d) {
+    return NO;
+  }
+  if (out != NULL) {
+    *out = t;
+  }
+  return YES;
+}
+
+static NSString *formatUTCDay(time_t t) {
+  struct tm utc;
+  if (gmtime_r(&t, &utc) == NULL) {
+    return nil;
+  }
+  return [NSString stringWithFormat:@"%04d-%02d-%02d",
+                                    utc.tm_year + 1900, utc.tm_mon + 1, utc.tm_mday];
+}
+
+static BOOL rampDayValid(NSString *day) {
+  return parseUTCDay(day, NULL);
 }
 
 // Today is the later of this Mac's clock and the newest server time the
 // hourly refresh saved, so setting the clock back can't keep an expired
 // license alive. A server time can only make today later, never earlier.
 static NSString *rampToday(void) {
-  NSDate *now = [NSDate date];
+  time_t now = (time_t)[NSDate date].timeIntervalSince1970;
   long long server = rampSavedServerTime();
-  if (server > (long long)now.timeIntervalSince1970) {
-    now = [NSDate dateWithTimeIntervalSince1970:(NSTimeInterval)server];
+  if (server > (long long)now) {
+    now = (time_t)server;
   }
-  return [utcDayFormatter() stringFromDate:now];
+  return formatUTCDay(now);
 }
 
 static BOOL rampDayCurrent(NSString *day) {
@@ -559,12 +591,16 @@ BOOL rampLicenseAllows(NSString *token) {
   return signatureValid(token, payload, signature);
 }
 
-BOOL rampLicensed(void) {
+BOOL rampPaidLicensed(void) {
   NSString *text = [NSString stringWithContentsOfFile:licensePath()
                                               encoding:NSUTF8StringEncoding
                                                  error:NULL];
   return rampLicenseAllows([text stringByTrimmingCharactersInSet:
                                     [NSCharacterSet whitespaceAndNewlineCharacterSet]]);
+}
+
+BOOL rampLicensed(void) {
+  return rampPaidLicensed() || rampTrialActive();
 }
 
 BOOL installRampLicense(NSString *token) {
@@ -788,6 +824,73 @@ static NSString *readOrCreateOnce(NSString *name, BOOL (^valid)(NSString *),
     // Another process created it first: read theirs.
   }
   return nil;
+}
+
+static const NSInteger kRampTrialDays = 14;
+static NSString *gTestTrialToday;
+
+void useTrialTodayForTests(NSString *day) {
+  @synchronized([NSString class]) {
+    gTestTrialToday = [day copy];
+  }
+}
+
+static NSString *trialToday(void) {
+  @synchronized([NSString class]) {
+    if (gTestTrialToday != nil) {
+      return gTestTrialToday;
+    }
+  }
+  return rampToday();
+}
+
+static NSString *trialStartDay(void) {
+  NSString *text = readSupportFile(@"trial-start");
+  return rampDayValid(text) ? text : nil;
+}
+
+BOOL rampStartTrialIfNeeded(void) {
+  return readOrCreateOnce(
+             @"trial-start",
+             ^BOOL(NSString *text) {
+               return rampDayValid(text);
+             },
+             ^NSString *(void) {
+               return trialToday();
+             }) != nil;
+}
+
+BOOL rampTrialStarted(void) {
+  return trialStartDay() != nil;
+}
+
+int rampTrialDaysLeft(void) {
+  time_t start = 0;
+  time_t today = 0;
+  if (!parseUTCDay(trialStartDay(), &start) || !parseUTCDay(trialToday(), &today)) {
+    return 0;
+  }
+  long long elapsed = ((long long)today - (long long)start) / 86400LL;
+  if (elapsed < 0) {
+    elapsed = 0;
+  }
+  long long left = (long long)kRampTrialDays - elapsed;
+  return left > 0 ? (int)left : 0;
+}
+
+BOOL rampTrialActive(void) {
+  return rampTrialDaysLeft() > 0;
+}
+
+NSString *rampTrialUntil(void) {
+  if (!rampTrialActive()) {
+    return nil;
+  }
+  time_t start = 0;
+  if (!parseUTCDay(trialStartDay(), &start)) {
+    return nil;
+  }
+  return formatUTCDay(start + (time_t)(kRampTrialDays - 1) * 86400);
 }
 
 static NSString *gInstallID;
@@ -1287,7 +1390,7 @@ int rampTakeLicenseUpdate(NSString **stdoutLine, NSString **stderrLine) {
     return 1;
   }
   if (!rampSaveNewerLicense(token)) {
-    if (rampLicensed()) {
+    if (rampPaidLicensed()) {
       if (stderrLine != NULL) {
         *stderrLine = @"could not save the license";
       }
@@ -1343,7 +1446,7 @@ int rampBeginPurchase(NSString **openURL, BOOL *portal, NSString **stdoutLine,
         *stdoutLine = unlockedLine();
       }
       return 0;
-    } else if (rampLicensed() && rampLicenseAllows(token)) {
+    } else if (rampPaidLicensed() && rampLicenseAllows(token)) {
       if (stderrLine != NULL) {
         *stderrLine = @"could not save the license";
       }
@@ -1365,12 +1468,12 @@ int rampBeginPurchase(NSString **openURL, BOOL *portal, NSString **stdoutLine,
       if (portal != NULL) {
         *portal = YES;
       }
-      if (stdoutLine != NULL && rampLicensed()) {
+      if (stdoutLine != NULL && rampPaidLicensed()) {
         *stdoutLine = unlockedLine();
       }
       return 1;
     }
-    if (rampLicensed()) {
+    if (rampPaidLicensed()) {
       if (stdoutLine != NULL) {
         *stdoutLine = unlockedLine();
       }
@@ -1380,7 +1483,7 @@ int rampBeginPurchase(NSString **openURL, BOOL *portal, NSString **stdoutLine,
     // won't sell it from this Mac (patch review v5).
     if (stderrLine != NULL) {
       *stderrLine = @"this install ID already has a license under another install secret; "
-                    @"contact support with nightshift license id";
+                    @"contact support with warmth license id";
     }
     return 2;
   }

@@ -16,7 +16,7 @@
 
 set -u
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
-BIN="$ROOT/nightshift"
+BIN="$ROOT/warmth"
 SUPPORT="$HOME/Library/Application Support/nightshift"
 fail=0
 
@@ -84,11 +84,11 @@ help_ok "-h" -h
 help_ok "--help" --help
 help_ok "help" help
 
-reject "101" "usage: nightshift" 101
-reject "max" "usage: nightshift" max
-reject "max 0" "usage: nightshift" max 0
-reject "max 101" "usage: nightshift" max 101
-reject "max 60%" "usage: nightshift" max 60%
+reject "101" "usage: warmth" 101
+reject "max" "usage: warmth" max
+reject "max 0" "usage: warmth" max 0
+reject "max 101" "usage: warmth" max 101
+reject "max 60%" "usage: warmth" max 60%
 reject "schedule nope" "use off, custom, or sunset" schedule nope
 reject "clock 13" "use 12 or 24" clock 13
 reject "login maybe" "use on or off" login maybe
@@ -96,10 +96,10 @@ reject "dark maybe" "use on or off" dark maybe
 reject "tone maybe" "use on or off" tone maybe
 # Brightness control was removed: these are unknown commands now, refused
 # with usage before anything reaches the daemon.
-reject "brightness" "usage: nightshift" brightness
-reject "brightness 3 40" "usage: nightshift" brightness 3 40
-reject "keys" "usage: nightshift" keys
-reject "ddc" "usage: nightshift" ddc
+reject "brightness" "usage: warmth" brightness
+reject "brightness 3 40" "usage: warmth" brightness 3 40
+reject "keys" "usage: warmth" keys
+reject "ddc" "usage: warmth" ddc
 
 # The install secret is read from stdin, never taken as an argument; these
 # are refused before anything is read or saved.
@@ -153,15 +153,15 @@ rm -f "$out" "$err"
 # Plain nightshift only reports: with no app reachable it says so and
 # starts nothing. A fresh home (CFFIXED_USER_HOME) has no socket.
 home=$(mktemp -d)
-before_procs=$(pgrep -x nightshift-swift | wc -l)
+before_procs=$(pgrep -x warmth-swift | wc -l)
 out=$(mktemp)
 err=$(mktemp)
 CFFIXED_USER_HOME="$home" "$BIN" >"$out" 2>"$err"
 code=$?
 sleep 1
-after_procs=$(pgrep -x nightshift-swift | wc -l)
-if [ "$code" -ne 1 ] || ! grep -F -q "Nightshift isn't running" "$err" ||
-  ! grep -F -q "nightshift <0-100>" "$err" || [ -s "$out" ]; then
+after_procs=$(pgrep -x warmth-swift | wc -l)
+if [ "$code" -ne 1 ] || ! grep -F -q "Warmth isn't running" "$err" ||
+  ! grep -F -q "warmth <0-100>" "$err" || [ -s "$out" ]; then
   echo "fail status not running: exit $code"
   cat "$err" >&2
   fail=$((fail + 1))

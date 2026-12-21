@@ -41,13 +41,13 @@ static NSString *appBinary(void) {
   NSString *dir = [NSString stringWithUTF8String:resolved].stringByDeletingLastPathComponent;
   NSFileManager *files = [NSFileManager defaultManager];
   NSString *beside = [dir stringByAppendingPathComponent:
-                               @"Nightshift.app/Contents/MacOS/nightshift-swift"];
+                               @"Warmth.app/Contents/MacOS/warmth-swift"];
   if ([files isExecutableFileAtPath:beside]) {
     return beside;
   }
   NSString *installed = [[dir stringByDeletingLastPathComponent]
       stringByAppendingPathComponent:
-          @"Nightshift.app/Contents/MacOS/nightshift-swift"];
+          @"Warmth.app/Contents/MacOS/warmth-swift"];
   if ([files isExecutableFileAtPath:installed]) {
     return installed;
   }
@@ -197,7 +197,7 @@ static int finishReply(int sent, const char *reply, const char *failText, BOOL s
     return 1;
   }
   if (sent == 0 && strcmp(reply, "approval") == 0) {
-    fprintf(stderr, "Allow Nightshift in Login Items\n");
+    fprintf(stderr, "Allow Warmth in Login Items\n");
     return 1;
   }
   if (sent == 0) {
@@ -205,7 +205,7 @@ static int finishReply(int sent, const char *reply, const char *failText, BOOL s
     return 0;
   }
   if (sent < 0) {
-    fprintf(stderr, "failed to reach Nightshift\n");
+    fprintf(stderr, "failed to reach Warmth\n");
     return 1;
   }
   fprintf(stderr, "%s\n", failText);
@@ -244,54 +244,54 @@ static BOOL paidReply(const char *reply) {
 
 static void usage(void) {
   fprintf(stderr,
-          "usage: nightshift [0-100 | max 1-100 | ramp 8:30pm | schedule | "
+          "usage: warmth [0-100 | max 1-100 | ramp 8:30pm | schedule | "
           "clock | login | dark | tone | notifications | "
           "license | buy | -h]\n");
 }
 
 static void help(void) {
   printf(
-      "nightshift sets Night Shift warmth from the terminal and warms it up\n"
+      "warmth sets Night Shift warmth from the terminal and warms it up\n"
       "through the evening.\n"
       "\n"
       "Usage:\n"
-      "  nightshift             Show the warmth, and when it reaches the max\n"
-      "  nightshift 40          Set warmth to 40 (1-100)\n"
-      "  nightshift 0           Turn Night Shift off\n"
-      "  nightshift max 60      Set the warmth the evening ramp climbs to\n"
-      "  nightshift ramp 8:30pm Reach the max at 8:30 PM\n"
-      "  nightshift license     Show whether the ramp is unlocked\n"
-      "  nightshift license id  Show this Mac's install ID, for support\n"
-      "  nightshift license secret [--replace]\n"
+      "  warmth                 Show the warmth, and when it reaches the max\n"
+      "  warmth 40              Set warmth to 40 (1-100)\n"
+      "  warmth 0               Turn Night Shift off\n"
+      "  warmth max 60          Set the warmth the evening ramp climbs to\n"
+      "  warmth ramp 8:30pm     Reach the max at 8:30 PM\n"
+      "  warmth license         Show whether the ramp is unlocked\n"
+      "  warmth license id      Show this Mac's install ID, for support\n"
+      "  warmth license secret [--replace]\n"
       "                         Enter the install secret support gave you\n"
 
-      "  nightshift buy         Pay for a year of the ramp\n"
-      "  nightshift schedule    Show off, custom, or sunset\n"
-      "  nightshift schedule custom\n"
+      "  warmth buy             Pay for a year of the ramp\n"
+      "  warmth schedule        Show off, custom, or sunset\n"
+      "  warmth schedule custom\n"
       "                         Use a Custom schedule\n"
-      "  nightshift clock       Show 12 or 24\n"
-      "  nightshift clock 24    Use 24-hour Full at\n"
-      "  nightshift login       Show whether Nightshift opens at login\n"
-      "  nightshift login on    Open Nightshift at login\n"
-      "  nightshift dark        Show whether Dark mode is on\n"
-      "  nightshift dark on     Turn Dark mode on\n"
-      "  nightshift tone        Show True Tone, or unsupported\n"
-      "  nightshift tone off    Turn True Tone off\n"
-      "  nightshift notifications\n"
+      "  warmth clock           Show 12 or 24\n"
+      "  warmth clock 24        Use 24-hour Full at\n"
+      "  warmth login           Show whether Warmth opens at login\n"
+      "  warmth login on        Open Warmth at login\n"
+      "  warmth dark            Show whether Dark mode is on\n"
+      "  warmth dark on         Turn Dark mode on\n"
+      "  warmth tone            Show True Tone, or unsupported\n"
+      "  warmth tone off        Turn True Tone off\n"
+      "  warmth notifications\n"
       "                         Open Notification settings\n"
-      "  nightshift -h          Show this help\n"
+      "  warmth -h              Show this help\n"
       "\n"
       "License:\n"
-      "  Setting a warmth is free. The evening ramp is paid: nightshift max,\n"
-      "  nightshift ramp, and the climb to the max. nightshift buy opens\n"
-      "  checkout and saves the token. nightshift license <token> saves one\n"
-      "  you already have. nightshift license secret reads a secret from\n"
+      "  Setting a warmth is free. The evening ramp is paid: warmth max,\n"
+      "  warmth ramp, and the climb to the max. warmth buy opens\n"
+      "  checkout and saves the token. warmth license <token> saves one\n"
+      "  you already have. warmth license secret reads a secret from\n"
       "  support from the keyboard (not shown) or one line of a pipe, never\n"
       "  the command line, saves it, and fetches the license. It won't\n"
       "  replace a secret this Mac already has without --replace.\n"
       "\n"
       "Evening ramp:\n"
-      "  With a Custom schedule (nightshift schedule custom), warmth starts\n"
+      "  With a Custom schedule (warmth schedule custom), warmth starts\n"
       "  at 1 when the schedule begins and glides to the max. Full at is\n"
       "  the climax. With none set, the max arrives 8 hours from now, or\n"
       "  when the schedule ends if that is sooner. It then holds the max.\n"
@@ -300,22 +300,22 @@ static void help(void) {
       "  Setting a warmth below the max glides from there to the max. A\n"
       "  warmth above the max becomes the new max. With no max saved, the\n"
       "  first warmth you set becomes the max. During the schedule,\n"
-      "  nightshift 0 pauses the ramp until you set a warmth or the next\n"
+      "  warmth 0 pauses the ramp until you set a warmth or the next\n"
       "  evening starts.\n"
       "\n"
       "Menu bar:\n"
-      "  Nightshift keeps an icon in the menu bar. Release Current or Max\n"
+      "  Warmth keeps an icon in the menu bar. Release Current or Max\n"
       "  to set warmth or the max. Type the Full at time, hour then minute.\n"
       "  24-hour hides AM/PM. The menu also has Dark mode, True Tone,\n"
       "  Night Shift Off, Custom, or Sunset, and Quit. Settings opens\n"
-      "  General, Night Shift, Keyboard, and Nightshift Pro.\n"
+      "  General, Night Shift, Keyboard, and Warmth Pro.\n"
       "  Control-Option-Command-Minus and Control-Option-Command-Equals lower\n"
       "  and raise warmth. The same controls are available from the\n"
-      "  nightshift command.\n"
+      "  warmth command.\n"
       "\n"
       "Notifications:\n"
-      "  Schedule, clock, and warmth start Nightshift when nothing is\n"
-      "  listening. Plain nightshift only reports, so it says Nightshift isn't\n"
+      "  Schedule, clock, and warmth start Warmth when nothing is\n"
+      "  listening. Plain warmth only reports, so it says Warmth isn't\n"
       "  running instead.\n"
       "\n"
       "Files, in ~/Library/Application Support/nightshift:\n"
@@ -381,7 +381,7 @@ static int licenseSecret(BOOL replace) {
   }
   fprintf(stderr,
           "No license came with this secret yet. Check that support has this Mac's\n"
-          "install ID (nightshift license id), or try nightshift license later.\n");
+          "install ID (warmth license id), or try warmth license later.\n");
   return 1;
 }
 
@@ -405,8 +405,8 @@ int main(int argc, const char *argv[]) {
         printStatus(reply);
         return 0;
       }
-      fprintf(stderr, sent < 0 ? "Nightshift isn't running\n"
-                                 "Open Nightshift.app, or set a warmth with nightshift <0-100>\n"
+      fprintf(stderr, sent < 0 ? "Warmth isn't running\n"
+                                 "Open Warmth.app, or set a warmth with warmth <0-100>\n"
                                : "failed to reach Nightshift\n");
       return 1;
     }
@@ -435,7 +435,7 @@ int main(int argc, const char *argv[]) {
         strcmp(argv[2], "rebind") == 0) {
       fprintf(stderr,
               "To move a license to this Mac, contact support with the email you paid with\n"
-              "and this Mac's install ID (nightshift license id).\n");
+              "and this Mac's install ID (warmth license id).\n");
       return 1;
     }
 
@@ -447,9 +447,9 @@ int main(int argc, const char *argv[]) {
         return licenseSecret(YES);
       }
       fprintf(stderr,
-              "nightshift license secret takes no value: it reads the secret from the\n"
+              "warmth license secret takes no value: it reads the secret from the\n"
               "keyboard or a pipe, so it stays out of shell history and ps.\n"
-              "usage: nightshift license secret [--replace] < file\n");
+              "usage: warmth license secret [--replace] < file\n");
       return 1;
     }
 
@@ -468,13 +468,20 @@ int main(int argc, const char *argv[]) {
         }
         return saved;
       }
-      if (rampLicensed()) {
+      if (rampPaidLicensed()) {
         NSString *until = rampLicenseUntil();
         if (until != nil) {
           printf("Ramp is unlocked through %s\n", until.UTF8String);
         } else {
           printf("Ramp is unlocked\n");
         }
+        return 0;
+      }
+      if (rampTrialActive()) {
+        int days = rampTrialDaysLeft();
+        NSString *until = rampTrialUntil();
+        printf("Free trial: %d %s left (through %s)\n",
+               days, days == 1 ? "day" : "days", until.UTF8String);
         return 0;
       }
       fprintf(stderr, "%s\n", rampOffer().UTF8String);
@@ -560,7 +567,7 @@ int main(int argc, const char *argv[]) {
         return 0;
       }
       if (sent < 0) {
-        fprintf(stderr, "failed to reach Nightshift\n");
+        fprintf(stderr, "failed to reach Warmth\n");
         return 1;
       }
       fprintf(stderr, "failed to set max\n");
@@ -596,7 +603,7 @@ int main(int argc, const char *argv[]) {
         }
       }
       if (sent < 0) {
-        fprintf(stderr, "failed to reach Nightshift\n");
+        fprintf(stderr, "failed to reach Warmth\n");
         return 1;
       }
       fprintf(stderr, "failed to set the time\n");
@@ -604,7 +611,7 @@ int main(int argc, const char *argv[]) {
     }
 
     if (argc == 2 && strcmp(argv[1], "notifications") == 0) {
-      printf("Notifications for Nightshift\n");
+      printf("Notifications for Warmth\n");
       return openSettings(
           "x-apple.systempreferences:com.apple.Notifications-Settings.extension");
     }
@@ -693,7 +700,7 @@ int main(int argc, const char *argv[]) {
       printf("%s\n", reply);
       return 0;
     }
-    fprintf(stderr, sent < 0 ? "failed to reach Nightshift\n"
+    fprintf(stderr, sent < 0 ? "failed to reach Warmth\n"
                              : "failed to set Night Shift\n");
     return 1;
   }
