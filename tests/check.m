@@ -272,7 +272,7 @@ static void checkLicense(void) {
   expectBool(@"bad secret is nil", rampInstallSecret() == nil, YES);
   expectText(@"bad secret left alone", fileText(secretPath), @"short\n");
 
-  // A secret from support (nightshift license secret): checked, never
+  // A secret from support (warmth license secret): checked, never
   // replacing one without asking, and always a whole 0600 file.
   NSString *given = [@"0123456789ABCDEF" stringByPaddingToLength:64
                                                      withString:@"0123456789ABCDEF"

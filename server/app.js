@@ -570,7 +570,7 @@ function newSecret() {
 // R2: for a Mac that lost only its install-secret file. The row gets a new
 // secret; only its hash is stored. The secret itself is returned once (in
 // the result's secret field, never stored or logged) for support to pass to
-// the customer, who enters it with "nightshift license secret --replace".
+// the customer, who enters it with "warmth license secret --replace".
 // Renewals of the row's subscriptions keep the new secret.
 export function resetSecret(installId) {
   if (!idPattern.test(installId || "")) {

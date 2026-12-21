@@ -80,7 +80,7 @@ typedef struct {
 // id 1 lowers warmth (default ⌃⌥⌘−), id 2 raises it (default ⌃⌥⌘=).
 // false and an all-zero shortcut for any other id.
 bool nsShortcutDefault(unsigned hotKeyID, NSShortcut *out);
-// A shortcut Nightshift will register: a key code below 128, only the four
+// A shortcut Warmth will register: a key code below 128, only the four
 // modifiers above, and at least two of ⌃, ⌥ and ⌘ for every key but
 // F1...F12, which need one. ⇧ never counts. A lone ⌘, ⌥ or ⌃ with a letter,
 // digit, arrow, Space, Return or punctuation, even with ⇧, would take ⌘Q,

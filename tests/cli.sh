@@ -164,7 +164,7 @@ if [ "$code" -ne 1 ] || ! grep -F -q "could not reach the license server" "$err"
 fi
 rm -rf "$out" "$err" "$home_code"
 
-# Plain nightshift only reports: with no app reachable it says so and
+# Plain warmth only reports: with no app reachable it says so and
 # starts nothing. A fresh home (CFFIXED_USER_HOME) has no socket.
 home=$(mktemp -d)
 before_procs=$(pgrep -x warmth-swift | wc -l)
@@ -181,7 +181,7 @@ if [ "$code" -ne 1 ] || ! grep -F -q "Warmth isn't running" "$err" ||
   fail=$((fail + 1))
 fi
 if [ "$before_procs" -ne "$after_procs" ] || [ -e "$home/Library/Application Support/warmth/warmthd.sock" ]; then
-  echo "fail status not running: started Nightshift"
+  echo "fail status not running: started Warmth"
   fail=$((fail + 1))
 fi
 rm -rf "$out" "$err" "$home"

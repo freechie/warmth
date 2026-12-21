@@ -310,7 +310,7 @@ static void help(void) {
       "  ~/Library/Application Support/io.github.freechie.warmth/\n");
 }
 
-// One line of input for `nightshift license secret`: typed with echo off
+// One line of input for `warmth license secret`: typed with echo off
 // when stdin is a terminal, else the first line of the pipe. The secret is
 // never an argument, which would leave it in shell history and ps.
 static BOOL readSecretLine(char *buf, size_t size) {

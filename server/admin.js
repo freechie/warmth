@@ -16,12 +16,12 @@
 //   node admin.js revoke <install-id>
 //   node admin.js alerts
 //       list the alerts in server/data/alerts.jsonl (see below)
-// The customer's Mac prints its install id with: nightshift license id
+// The customer's Mac prints its install id with: warmth license id
 //
 // A new install secret is printed to stdout only, once, and nowhere else:
 // the store keeps only its SHA-256, and nothing here logs it. Pass it to the
 // customer privately; they enter it with
-//   nightshift license secret          (or --replace, after reset-secret)
+//   warmth license secret          (or --replace, after reset-secret)
 // which reads it from the keyboard or a pipe, never the command line.
 //
 // Alerts for support, in server/data/alerts.jsonl (POSTed to

@@ -891,7 +891,7 @@ static BOOL validInstallSecret(NSString *text) {
 // Finding 10: a per-install secret, sent in a header (never a URL) with
 // license and checkout requests. The server keeps only its SHA-256, taken
 // at payment; it serves the license and the billing portal only to it.
-// Read from the file every time, not cached: `nightshift license secret
+// Read from the file every time, not cached: `warmth license secret
 // --replace` can change it under a running app.
 NSString *rampInstallSecret(void) {
   @synchronized([NSUUID class]) {
@@ -912,7 +912,7 @@ NSString *rampInstallSecret(void) {
 }
 
 // A secret from support (node admin.js grant or reset-secret), entered with
-// `nightshift license secret`. Like the install ID, an existing secret is
+// `warmth license secret`. Like the install ID, an existing secret is
 // never replaced unless asked; a replacement is written to a 0600 temporary
 // file and renamed over the old one, so the file is always whole.
 BOOL rampSaveInstallSecret(NSString *value, BOOL replace, NSString **error) {

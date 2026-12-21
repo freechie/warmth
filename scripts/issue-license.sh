@@ -17,13 +17,13 @@
 # Print a ramp license token for one install. The private key stays in
 # ~/.warmth/license.pem, or in WARMTH_LICENSE_KEY.
 #   issue-license.sh <install-id> <YYYY-MM-DD>
-# Get the install ID by running "nightshift license id" on the Mac being
+# Get the install ID by running "warmth license id" on the Mac being
 # licensed. The token works only there, through the end of that UTC day.
 # There are no undated or unbound tokens (review finding 6).
 # Also record the grant with "node server/admin.js grant <install-id> <day>"
 # so the app's refresh, and support moving it with admin.js rebind, see it.
 # That prints an install secret once if the install has none; the customer
-# enters it with "nightshift license secret" (read from stdin, never argv).
+# enters it with "warmth license secret" (read from stdin, never argv).
 
 set -eu
 key=${WARMTH_LICENSE_KEY:-$HOME/.warmth/license.pem}

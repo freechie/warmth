@@ -29,15 +29,15 @@ const base = (process.env.PUBLIC_BASE_URL || "http://127.0.0.1:8787").replace(
 
 let product = null;
 for await (const item of stripe.products.list({ limit: 100, active: true })) {
-  if (item.metadata?.nightshift === "ramp") {
+  if (item.metadata?.warmth === "ramp") {
     product = item;
     break;
   }
 }
 if (!product) {
   product = await stripe.products.create({
-    name: "Nightshift ramp",
-    metadata: { nightshift: "ramp" },
+    name: "Warmth Pro",
+    metadata: { warmth: "ramp" },
   });
 }
 
@@ -60,7 +60,7 @@ if (!price) {
 }
 
 const portal = await stripe.billingPortal.configurations.create({
-  business_profile: { headline: "Nightshift ramp" },
+  business_profile: { headline: "Warmth Pro" },
   features: {
     payment_method_update: { enabled: true },
     subscription_cancel: { enabled: true, mode: "at_period_end" },
@@ -88,7 +88,7 @@ writeEnv({
   STRIPE_PRICE_ID: price.id,
   STRIPE_ANNUAL_CENTS: String(cents),
   PUBLIC_BASE_URL: base,
-  NIGHTSHIFT_LICENSE_KEY: process.env.NIGHTSHIFT_LICENSE_KEY || "",
+  WARMTH_LICENSE_KEY: process.env.WARMTH_LICENSE_KEY || "",
   PORT: process.env.PORT || "8787",
 });
 

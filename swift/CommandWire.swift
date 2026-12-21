@@ -15,7 +15,7 @@
 import CNightshift
 import Foundation
 
-// Wire tokens for nightshiftd.sock. English stays in the CLI (warmthSentence).
+// Wire tokens for warmthd.sock. English stays in the CLI (warmthSentence).
 
 func statusWireLine(now: Int, max: Int, state: String, full: Int) -> String {
   "\(now) \(max) \(state) \(full)"

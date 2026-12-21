@@ -29,7 +29,7 @@ final class CommandListener: @unchecked Sendable {
   private var sockPath: String?
   private var onLine: ((String) -> String)?
 
-  /// Takes the lock, then binds the sock. False when another Nightshift already holds them.
+  /// Takes the lock, then binds the sock. False when another Warmth already holds them.
   @discardableResult
   func start(handler: @escaping (String) -> String) -> Bool {
     stop()

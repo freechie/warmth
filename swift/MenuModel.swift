@@ -428,7 +428,7 @@ func savedNumber(in data: Data, lo: Int, hi: Int) -> Int? {
 }
 
 // Max, full, and section collapse live under the Swift app's support folder.
-// Writes stay there. A missing max or full is read from the old nightshift
+// Writes stay there. A missing max or full is read from the old warmth
 // files so a value saved before the move still shows.
 struct MenuFiles {
   var maxURL: URL
@@ -602,7 +602,7 @@ final class MenuFacade {
     self.warmth.stage(warmth)
   }
 
-  // One nightshiftd.sock line → one token reply. English stays in the CLI.
+  // One warmthd.sock line → one token reply. English stays in the CLI.
   func reply(
     to line: String,
     loginOn: @MainActor () -> Bool,

@@ -13,7 +13,7 @@ Release the **Color temperature** slider to set the warmth intensity. Release th
 
 ## Evening Ramp
 
-Nightshift applies your schedule and **current** warmth intensity from System Settings.
+Warmth applies your schedule and **current** warmth intensity from System Settings.
 
 The Evening Ramp, once purchased, glides toward your max and reaches it at the time you set. With no time set, that climax is 8 hours from now, or the end of the schedule when that comes first.
 
@@ -23,12 +23,12 @@ Until you set a new max warmth, the current warmth is the max. Sunset to Sunrise
 ## Commands
 
 ```sh
-nightshift              # where the warmth intensity currently is
-nightshift 40           # set warmth to 40 and turn Night Shift on
-nightshift 0            # turn Night Shift off
-nightshift max 60       # set the ramp's max
-nightshift ramp 8:30pm  # reach the max at 8:30 PM
-nightshift -h           # the rest of the commands
+warmth              # where the warmth intensity currently is
+warmth 40           # set warmth to 40 and turn Night Shift on
+warmth 0            # turn Night Shift off
+warmth max 60       # set the ramp's max
+warmth ramp 8:30pm  # reach the max at 8:30 PM
+warmth -h           # the rest of the commands
 ```
 
 A warmth is a whole number from `0` to `100`. A max is from `1` to `100`.
@@ -39,8 +39,8 @@ Setting warmth intensity will always be free.
 
 The evening ramp is a one-time Pro user purchase for up to 3 devices.
 
-`nightshift buy` opens checkout. `nightshift license` prints the date the ramp runs through.
+`warmth buy` opens checkout. `warmth license` prints the date the ramp runs through.
 
 ## Customer Support
 
-Please contact support with your receipt and the output of `nightshift license id` from your favorite terminal.
+Please contact support with your receipt and the output of `warmth license id` from your favorite terminal.

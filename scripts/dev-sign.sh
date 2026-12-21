@@ -1,12 +1,12 @@
 #!/bin/bash
-# Sign Nightshift.app with a stable identity so its code signature, and any
+# Sign Warmth.app with a stable identity so its code signature, and any
 # macOS grant tied to it, stays the same across rebuilds. Ad-hoc signing ("-")
 # changes the signature every time.
 # The download zip stays ad-hoc. This script is for the local app you test.
 set -euo pipefail
 
 app="${1:?app bundle}"
-identity="${NIGHTSHIFT_SIGN_IDENTITY:-}"
+identity="${WARMTH_SIGN_IDENTITY:-}"
 
 if [[ -z "$identity" ]]; then
   identity="$(security find-identity -v -p codesigning | sed -n 's/.*"\(Apple Development:.*\)"/\1/p' | head -1)"
