@@ -71,6 +71,10 @@ struct MenuSnapshot: Equatable {
   )
 }
 
+func menuHeaderTitle(rampLicensed: Bool) -> String {
+  rampLicensed ? "Warmth Pro" : "Warmth"
+}
+
 enum MenuIntent: Equatable {
   case setWarmth(Warmth)
   case stageWarmth(Warmth)

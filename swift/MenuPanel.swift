@@ -769,6 +769,7 @@ final class ScheduleRow: MenuHitControl {
 final class MenuPanel: NSView {
   var onIntent: @MainActor (MenuIntent) -> Void = { _ in }
 
+  private let nightTitle = NSTextField(labelWithString: "Warmth")
   private let currentSlider = ReleaseSlider(value: 0, minValue: 0, maxValue: 100, target: nil, action: nil)
   private let currentValue = NSTextField(labelWithString: "0%")
   private let message = NSTextField(wrappingLabelWithString: "")
@@ -839,6 +840,7 @@ final class MenuPanel: NSView {
       rendering = false
     }
     self.snapshot = snapshot
+    nightTitle.stringValue = menuHeaderTitle(rampLicensed: snapshot.rampLicensed)
     applyHourCycle()
     let fill = barFillColor(barTint())
     currentSlider.barFill = fill
@@ -891,7 +893,8 @@ final class MenuPanel: NSView {
   }
 
   private func assemble() {
-    let nightTitle = sectionLabel("Warmth")
+    nightTitle.font = .boldSystemFont(ofSize: NSFont.systemFontSize)
+    nightTitle.textColor = .labelColor
     message.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
     message.textColor = .secondaryLabelColor
     message.preferredMaxLayoutWidth = MenuLayout.content
@@ -1065,13 +1068,6 @@ final class MenuPanel: NSView {
   private func followScheduleHeight() {
     scheduleDisclosure.fitToContent()
     relayoutMenu()
-  }
-
-  private func sectionLabel(_ title: String) -> NSTextField {
-    let label = NSTextField(labelWithString: title)
-    label.font = .boldSystemFont(ofSize: NSFont.systemFontSize)
-    label.textColor = .labelColor
-    return label
   }
 
   private func styleAppearanceButton(_ button: NSButton) {

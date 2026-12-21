@@ -128,6 +128,8 @@ check(
 
 check(ScheduleMode.off.rawValue == 0 && ScheduleMode.sunsetToSunrise.rawValue == 1 && ScheduleMode.custom.rawValue == 2, "schedule raw values match CoreBrightness modes")
 
+check(menuHeaderTitle(rampLicensed: false) == "Warmth", "unlicensed menu header reads Warmth")
+check(menuHeaderTitle(rampLicensed: true) == "Warmth Pro", "licensed or trial menu header reads Warmth Pro")
 check(rampControls(licensed: false, schedule: .custom) == RampControls(maxEnabled: false, fullAtEnabled: false, showsPro: true), "an unlicensed ramp is locked and badged")
 check(rampControls(licensed: true, schedule: .off) == RampControls(maxEnabled: true, fullAtEnabled: false, showsPro: false), "a licensed Off schedule enables Max only")
 check(rampControls(licensed: true, schedule: .sunsetToSunrise) == RampControls(maxEnabled: true, fullAtEnabled: false, showsPro: false), "Sunset to Sunrise keeps Full at off")

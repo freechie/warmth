@@ -278,6 +278,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   private func show(_ snapshot: MenuSnapshot) {
     panel?.render(snapshot)
     guard let button = statusItem.button else { return }
+    button.toolTip = menuHeaderTitle(rampLicensed: snapshot.rampLicensed)
     let title = statusItemTitle(for: snapshot.warmth, showWarmthInBar: snapshot.showWarmthInBar)
     applyBarTitle(title, to: button)
   }
