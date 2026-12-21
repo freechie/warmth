@@ -83,9 +83,21 @@ def intent_pair(panel: str) -> tuple[str, str]:
         r"onIntent\(slider\.isSettling \? \.(\w+)\(warmth\) : \.(\w+)\(warmth\)\)",
         panel,
     )
-    if match is None:
-        raise Drift("currentChanged no longer chooses setWarmth or stageWarmth from isSettling")
-    return match.group(1), match.group(2)
+    if match is not None:
+        return match.group(1), match.group(2)
+    settling_block = extract_func(panel, "if slider.isSettling")
+    if "return" not in settling_block:
+        raise Drift("if slider.isSettling block does not return before the live tick arm")
+    settling_intents = re.findall(r"onIntent\(\.(\w+)\(warmth\)\)", settling_block)
+    if len(settling_intents) != 1:
+        raise Drift(f"expected one warmth intent in slider.isSettling, found {settling_intents}")
+    after = panel[panel.find(settling_block) + len(settling_block) :]
+    if ".setMax(" in after:
+        raise Drift("live drag tick after slider.isSettling must not commit setMax")
+    tick_intents = re.findall(r"onIntent\(\.(\w+)\(warmth\)\)", after)
+    if len(tick_intents) != 1:
+        raise Drift(f"expected one warmth intent in live tick arm, found {tick_intents}")
+    return settling_intents[0], tick_intents[0]
 
 
 def intent_kind(name: str, live_kind: str) -> str:

@@ -1,6 +1,6 @@
--- Drive the Nightshift status item. Printed lines are the contract
+-- Drive the Warmth status item. Printed lines are the contract
 -- scripts/verify-nightshift parses. The status item's title is the warmth
--- percent, so the stable handle is the description "Nightshift".
+-- percent, so the stable handle is the description "Warmth".
 on run argv
 	if (count of argv) < 1 then error "usage: verify-nightshift-ui <command> [pane]"
 	set cmd to item 1 of argv
@@ -31,14 +31,14 @@ end run
 
 on requireProcess()
 	tell application "System Events"
-		if not (exists process "nightshift-swift") then error "nightshift-swift is not running"
+		if not (exists process "warmth-swift") then error "warmth-swift is not running"
 	end tell
 end requireProcess
 
 on windowLine()
 	requireProcess()
 	tell application "System Events"
-		tell process "nightshift-swift"
+		tell process "warmth-swift"
 			if (count of windows) is 0 then return "WINDOW none"
 			return "WINDOW " & name of window 1
 		end tell
@@ -48,7 +48,7 @@ end windowLine
 on toolbarLine()
 	requireProcess()
 	tell application "System Events"
-		tell process "nightshift-swift"
+		tell process "warmth-swift"
 			if (count of windows) is 0 then error "Settings window is not open"
 			set collected to {}
 			set buttonList to buttons of toolbar 1 of window 1
@@ -66,7 +66,6 @@ end toolbarLine
 on pageLine()
 	set body to dumpLine()
 	if body contains "Open at login" then return "PAGE settings"
-	if body contains "Install ID" then return "PAGE license"
 	if body contains "Automatically Check For Updates" then return "PAGE about"
 	return "PAGE unknown"
 end pageLine
@@ -74,7 +73,7 @@ end pageLine
 on boundsLine()
 	requireProcess()
 	tell application "System Events"
-		tell process "nightshift-swift"
+		tell process "warmth-swift"
 			if (count of windows) is 0 then error "Settings window is not open"
 			set origin to position of window 1
 			set extent to size of window 1
@@ -86,7 +85,7 @@ end boundsLine
 on dumpLine()
 	requireProcess()
 	tell application "System Events"
-		tell process "nightshift-swift"
+		tell process "warmth-swift"
 			if (count of windows) is 0 then error "Settings window is not open"
 			set bits to value of static texts of window 1
 			try
@@ -102,13 +101,13 @@ end dumpLine
 
 on statusExtra()
 	tell application "System Events"
-		tell process "nightshift-swift"
+		tell process "warmth-swift"
 			set barCount to count of menu bars
 			repeat with i from barCount to 1 by -1
 				set itemCount to count of menu bar items of menu bar i
 				repeat with j from 1 to itemCount
 					try
-						if description of menu bar item j of menu bar i is "Nightshift" then
+						if description of menu bar item j of menu bar i is "Warmth" then
 							return menu bar item j of menu bar i
 						end if
 					end try
@@ -116,7 +115,7 @@ on statusExtra()
 			end repeat
 		end tell
 	end tell
-	error "Nightshift status item not found"
+	error "Warmth status item not found"
 end statusExtra
 
 on openSettings()
@@ -132,7 +131,7 @@ end openSettings
 on selectPane(paneName)
 	requireProcess()
 	tell application "System Events"
-		tell process "nightshift-swift"
+		tell process "warmth-swift"
 			if (count of windows) is 0 then error "Settings window is not open"
 			set frontmost to true
 			click button paneName of toolbar 1 of window 1
@@ -143,7 +142,7 @@ end selectPane
 on closeWindow()
 	requireProcess()
 	tell application "System Events"
-		tell process "nightshift-swift"
+		tell process "warmth-swift"
 			set frontmost to true
 			if (count of windows) is 0 then return
 			keystroke "w" using command down

@@ -253,7 +253,7 @@ export default function Home() {
                 <p className="mt-1 text-black/65 dark:text-white/65">
                   Download the app, open{" "}
                   <span className="font-medium text-[#1d1d1f] dark:text-white">
-                    Settings → License
+                    Settings → About
                   </span>
                   , and click{" "}
                   <span className="font-medium text-[#1d1d1f] dark:text-white">
@@ -318,7 +318,7 @@ export default function Home() {
                 How do I buy Warmth Pro?
               </h3>
               <p className="mt-1.5 text-sm leading-relaxed text-black/60 dark:text-white/60">
-                Download Warmth, open Settings → License, and click Buy—or
+                Download Warmth, open Settings → About, and click Buy—or
                 run <code className="font-mono">warmth buy</code> in your
                 terminal.
               </p>
