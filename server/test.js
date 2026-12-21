@@ -29,8 +29,8 @@ const work = mkdtempSync(join(tmpdir(), "nstest-"));
 const { publicKey, privateKey } = generateKeyPairSync("ed25519");
 const keyPath = join(work, "throwaway.pem");
 writeFileSync(keyPath, privateKey.export({ type: "pkcs8", format: "pem" }), { mode: 0o600 });
-process.env.NIGHTSHIFT_LICENSE_KEY = keyPath;
-process.env.NIGHTSHIFT_LICENSE_STORE = join(work, "licenses.json");
+process.env.WARMTH_LICENSE_KEY = keyPath;
+process.env.WARMTH_LICENSE_STORE = join(work, "licenses.json");
 process.env.STRIPE_WEBHOOK_SECRET = "whsec_nightshift_test";
 process.env.STRIPE_PRICE_ID = "price_test";
 delete process.env.STRIPE_SECRET_KEY;
@@ -301,7 +301,7 @@ function deleted(installId, subscription, id = `evt_${++eventCount}`) {
 async function license(installId, headerSecret = secretFor(installId)) {
   const headers = { "Content-Type": "application/json" };
   if (headerSecret) {
-    headers["X-Nightshift-Secret"] = headerSecret;
+    headers["X-Warmth-Secret"] = headerSecret;
   }
   const response = await fetch(`${base}/license`, {
     method: "POST",
@@ -311,7 +311,7 @@ async function license(installId, headerSecret = secretFor(installId)) {
   return {
     status: response.status,
     body: response.status === 200 || response.status === 409 ? await response.json() : null,
-    time: response.headers.get("x-nightshift-time"),
+    time: response.headers.get("x-warmth-time"),
   };
 }
 
@@ -349,10 +349,10 @@ await check("the refresh carries a signed server time bound to the install", asy
   const [, id, seconds] = tokenPayload(got.time).split(":");
   assert.equal(id, A.toLowerCase());
   assert.ok(Number(seconds) >= before && Number(seconds) <= after);
-  assert.ok(verifies(got.time, `nightshift-time:${A.toLowerCase()}:${seconds}`));
-  assert.ok(!verifies(got.time, `nightshift-time:${B.toLowerCase()}:${seconds}`));
+  assert.ok(verifies(got.time, `warmth-time:${A.toLowerCase()}:${seconds}`));
+  assert.ok(!verifies(got.time, `warmth-time:${B.toLowerCase()}:${seconds}`));
   assert.equal(got.body.time, undefined);
-  assert.equal(tokenPayload(signTime(A.toUpperCase(), 5)), `nightshift-time:${A.toLowerCase()}:5`);
+  assert.equal(tokenPayload(signTime(A.toUpperCase(), 5)), `warmth-time:${A.toLowerCase()}:5`);
   assert.throws(() => signTime("ramp", 5));
   assert.throws(() => signTime(A, -1));
   assert.throws(() => signTime(A, 1.5));
@@ -437,7 +437,7 @@ await check("an invoice for a missing subscription is acknowledged as cancelled"
   await webhook(paid(M, "sub_m", unix(2029, 1, 1)));
   assert.equal((await license(M)).status, 204);
   await webhook(paid(M, "sub_gone", unix(2029, 1, 1)));
-  const stored = JSON.parse(readFileSync(process.env.NIGHTSHIFT_LICENSE_STORE, "utf8"));
+  const stored = JSON.parse(readFileSync(process.env.WARMTH_LICENSE_STORE, "utf8"));
   assert.ok(stored.installs[M].canceled.includes("sub_m"));
   assert.ok(stored.installs[M].canceled.includes("sub_gone"));
 });
@@ -466,12 +466,12 @@ await check("a redelivered event id is handled once", async () => {
   // from writing it again (the date would otherwise move forward).
   saveLicense(F, { until: "2027-01-01", active: false });
   await webhook(once);
-  const row = JSON.parse(readFileSync(process.env.NIGHTSHIFT_LICENSE_STORE, "utf8")).installs[F];
+  const row = JSON.parse(readFileSync(process.env.WARMTH_LICENSE_STORE, "utf8")).installs[F];
   assert.equal(row.until, "2027-01-01");
   assert.equal(row.active, false);
 });
 await check("event ids are recorded", () => {
-  const store = JSON.parse(readFileSync(process.env.NIGHTSHIFT_LICENSE_STORE, "utf8"));
+  const store = JSON.parse(readFileSync(process.env.WARMTH_LICENSE_STORE, "utf8"));
   assert.ok(Object.keys(store.events).length >= eventCount - 1);
 });
 
@@ -488,7 +488,7 @@ await check("an unbound legacy row is not served", async () => {
   });
   assert.equal((await license(D)).status, 204);
   assert.equal(licenseFor(D), null);
-  const stored = JSON.parse(readFileSync(process.env.NIGHTSHIFT_LICENSE_STORE, "utf8"));
+  const stored = JSON.parse(readFileSync(process.env.WARMTH_LICENSE_STORE, "utf8"));
   assert.equal(stored.installs[D].token, legacy);
   // Nor can it be moved to another install to get a bound token.
   assert.equal(app.rebindLicense(D, C), "no license");
@@ -510,10 +510,10 @@ await check("lapsed replies carry a signed server time", async () => {
   try {
     const revoked = await license(D);
     assert.equal(revoked.status, 410);
-    assert.ok(verifies(revoked.time, `nightshift-time:${D.toLowerCase()}:${at}`));
+    assert.ok(verifies(revoked.time, `warmth-time:${D.toLowerCase()}:${at}`));
     const lapsed = await license(D, null);
     assert.equal(lapsed.status, 204);
-    assert.ok(verifies(lapsed.time, `nightshift-time:${D.toLowerCase()}:${at}`));
+    assert.ok(verifies(lapsed.time, `warmth-time:${D.toLowerCase()}:${at}`));
   } finally {
     useClockForTests(null);
   }
@@ -528,7 +528,7 @@ await check("no time is signed when the server clock is out of bounds", async ()
     }
     for (const at of [timeFloor, timeCeiling]) {
       useClockForTests(() => at);
-      assert.ok(verifies((await license(D)).time, `nightshift-time:${D.toLowerCase()}:${at}`));
+      assert.ok(verifies((await license(D)).time, `warmth-time:${D.toLowerCase()}:${at}`));
     }
   } finally {
     useClockForTests(null);
@@ -542,7 +542,7 @@ const hash = createHash("sha256").update(secret).digest("hex");
 async function checkout(installId, headerSecret) {
   const headers = { "Content-Type": "application/json" };
   if (headerSecret) {
-    headers["X-Nightshift-Secret"] = headerSecret;
+    headers["X-Warmth-Secret"] = headerSecret;
   }
   const response = await fetch(`${base}/checkout`, {
     method: "POST",
@@ -577,7 +577,7 @@ await check("checkout records the secret's hash, never the secret", async () => 
   const none = await checkout(E, null);
   assert.equal(none.status, 400);
   assert.deepEqual(none.body, { error: "install secret" });
-  const stored = JSON.parse(readFileSync(process.env.NIGHTSHIFT_LICENSE_STORE, "utf8"));
+  const stored = JSON.parse(readFileSync(process.env.WARMTH_LICENSE_STORE, "utf8"));
   assert.equal(stored.installs[E].secret_hash, hash);
   assert.ok(!JSON.stringify(stored).includes(secret));
 });
@@ -592,7 +592,7 @@ await check("the license is served only with the install's secret", async () => 
   assert.ok(verifies(got.body.token, `ramp:${E}:2028-01-01`));
   // No GET, even with the secret: no lookup by install id in a URL.
   const get = await fetch(`${base}/license?install_id=${E}`, {
-    headers: { "X-Nightshift-Secret": secret },
+    headers: { "X-Warmth-Secret": secret },
   });
   assert.equal(get.status, 404);
   // A row without a secret (none are made any more) is served to nobody.
@@ -609,7 +609,7 @@ const E2 = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee2";
 await check("there is no HTTP rebind", async () => {
   const response = await fetch(`${base}/rebind`, {
     method: "POST",
-    headers: { "Content-Type": "application/json", "X-Nightshift-Secret": secret },
+    headers: { "Content-Type": "application/json", "X-Warmth-Secret": secret },
     body: JSON.stringify({ from: E, install_id: E2 }),
   });
   assert.equal(response.status, 404);
@@ -618,7 +618,7 @@ await check("admin rebind moves the license and later payments follow it", async
   const moved = app.rebindLicense(E, E2);
   assert.equal(moved.until, "2028-01-01");
   assert.ok(verifies(moved.token, `ramp:${E2}:2028-01-01`));
-  const stored = JSON.parse(readFileSync(process.env.NIGHTSHIFT_LICENSE_STORE, "utf8"));
+  const stored = JSON.parse(readFileSync(process.env.WARMTH_LICENSE_STORE, "utf8"));
   assert.equal(stored.installs[E], undefined);
   assert.equal((await license(E, secret)).status, 204);
   assert.equal((await license(E2, secret)).status, 200);
@@ -649,11 +649,11 @@ async function capturingErrors(fn) {
   }
   return logged;
 }
-const storeOf = () => JSON.parse(readFileSync(process.env.NIGHTSHIFT_LICENSE_STORE, "utf8"));
+const storeOf = () => JSON.parse(readFileSync(process.env.WARMTH_LICENSE_STORE, "utf8"));
 function editStore(change) {
   const store = storeOf();
   change(store);
-  writeFileSync(process.env.NIGHTSHIFT_LICENSE_STORE, JSON.stringify(store));
+  writeFileSync(process.env.WARMTH_LICENSE_STORE, JSON.stringify(store));
 }
 const alertsPath = join(work, "alerts.jsonl");
 const alerts = () =>
@@ -688,7 +688,7 @@ await check("a license moved onto a victim's id and away captures nothing", asyn
   // The attacker's license is as it was, and has none of the victim's billing.
   const theirs = await license(A2, attackerSecret);
   assert.equal(theirs.body.until, "2027-03-01");
-  const stored = JSON.parse(readFileSync(process.env.NIGHTSHIFT_LICENSE_STORE, "utf8"));
+  const stored = JSON.parse(readFileSync(process.env.WARMTH_LICENSE_STORE, "utf8"));
   assert.ok(!JSON.stringify(stored.installs[A2]).includes("sub_victim"));
   assert.notEqual(stored.installs[A2].customer, stored.installs[V].customer);
   for (const id of [A2, V]) {
@@ -723,7 +723,7 @@ await check("a license moved onto a victim's id captures none of the victim's pu
   assert.ok(effects("cancel").some(([, target]) => target === "sub_victim2"));
   const theirs = await license(W, attackerSecret);
   assert.equal(theirs.body.until, "2027-03-01");
-  const stored = JSON.parse(readFileSync(process.env.NIGHTSHIFT_LICENSE_STORE, "utf8"));
+  const stored = JSON.parse(readFileSync(process.env.WARMTH_LICENSE_STORE, "utf8"));
   assert.ok(!JSON.stringify(stored.installs[W]).includes("sub_victim2"));
   // The held buyer's Mac is told its purchase was refunded.
   assert.deepEqual((await license(W, victimSecret)).body, {
@@ -743,7 +743,7 @@ await check("admin grants and rebinds", async () => {
   assert.equal(granted.until, "9999-12-31");
   // A new secret, returned once; only its hash is stored.
   assert.match(granted.secret, /^[0-9a-f]{64}$/);
-  let stored = JSON.parse(readFileSync(process.env.NIGHTSHIFT_LICENSE_STORE, "utf8"));
+  let stored = JSON.parse(readFileSync(process.env.WARMTH_LICENSE_STORE, "utf8"));
   assert.equal(stored.installs[K].secret_hash, sha(granted.secret));
   assert.ok(!JSON.stringify(stored).includes(granted.secret));
   assert.equal((await license(K)).status, 204);
@@ -764,7 +764,7 @@ await check("admin grants and rebinds", async () => {
   assert.equal(app.rebindLicense(K, K2).until, "9999-12-31");
   assert.equal((await license(K, regranted.secret)).status, 204);
   assert.ok(verifies((await license(K2, regranted.secret)).body.token, `ramp:${K2}:9999-12-31`));
-  stored = JSON.parse(readFileSync(process.env.NIGHTSHIFT_LICENSE_STORE, "utf8"));
+  stored = JSON.parse(readFileSync(process.env.WARMTH_LICENSE_STORE, "utf8"));
   assert.equal(stored.installs[K], undefined);
 });
 await check("admin rebind refuses a destination with a license or a secret", async () => {
@@ -779,7 +779,7 @@ await check("admin rebind refuses a destination with a license or a secret", asy
   saveLicense(L3, { secret_hash: sha("3".repeat(64)) });
   assert.equal(app.rebindLicense(L, L3), "destination has a license or a secret");
   assert.equal(app.rebindLicense(L, L3, { force: true }).until, "2027-08-01");
-  const stored = JSON.parse(readFileSync(process.env.NIGHTSHIFT_LICENSE_STORE, "utf8"));
+  const stored = JSON.parse(readFileSync(process.env.WARMTH_LICENSE_STORE, "utf8"));
   assert.equal(stored.installs[L], undefined);
   assert.equal(stored.installs[L3].secret_hash, sha(grantL.secret));
   assert.equal(stored.archived.at(-1).install, L3);
@@ -794,7 +794,7 @@ await check("admin reset-secret makes a new secret, shown once", async () => {
   assert.match(reset.secret, /^[0-9a-f]{64}$/);
   assert.equal(app.resetSecret("not an id"), null);
   assert.equal(app.resetSecret("99999999-9999-4999-8999-9999999999ff"), null);
-  let stored = JSON.parse(readFileSync(process.env.NIGHTSHIFT_LICENSE_STORE, "utf8"));
+  let stored = JSON.parse(readFileSync(process.env.WARMTH_LICENSE_STORE, "utf8"));
   assert.equal(stored.installs[R].secret_hash, sha(reset.secret));
   assert.ok(!JSON.stringify(stored).includes(reset.secret));
   assert.equal((await license(R, oldSecret)).status, 204);
@@ -803,7 +803,7 @@ await check("admin reset-secret makes a new secret, shown once", async () => {
   assert.equal(got.body.until, "2027-04-01");
   // A renewal of the subscription doesn't bring the lost secret back.
   await webhook(paid(R, "sub_r", unix(2027, 5, 1)));
-  stored = JSON.parse(readFileSync(process.env.NIGHTSHIFT_LICENSE_STORE, "utf8"));
+  stored = JSON.parse(readFileSync(process.env.WARMTH_LICENSE_STORE, "utf8"));
   assert.equal(stored.installs[R].secret_hash, sha(reset.secret));
   assert.equal((await license(R, reset.secret)).body.until, "2027-05-01");
   assert.equal((await checkout(R, reset.secret)).status, 409);
@@ -931,7 +931,7 @@ const lockoutVictimSecret = "8".repeat(64);
 const lockoutAttackerSecret = "9".repeat(64);
 await check("the lockout purchase is refused at checkout, before any Stripe call", async () => {
   await buy(lockoutVictim, lockoutVictimSecret, "sub_lv", unix(2027, 9, 1));
-  const before = readFileSync(process.env.NIGHTSHIFT_LICENSE_STORE, "utf8");
+  const before = readFileSync(process.env.WARMTH_LICENSE_STORE, "utf8");
   const calls = stripeCalls.length;
   const sessions = created.length;
   const got = await checkout(lockoutVictim, lockoutAttackerSecret);
@@ -940,7 +940,7 @@ await check("the lockout purchase is refused at checkout, before any Stripe call
   assert.deepEqual(got.body, { error: "contact support" });
   assert.equal(stripeCalls.length, calls);
   assert.equal(created.length, sessions);
-  assert.equal(readFileSync(process.env.NIGHTSHIFT_LICENSE_STORE, "utf8"), before);
+  assert.equal(readFileSync(process.env.WARMTH_LICENSE_STORE, "utf8"), before);
   const mine = await license(lockoutVictim, lockoutVictimSecret);
   assert.equal(mine.status, 200);
   assert.equal(mine.body.until, "2027-09-01");
@@ -1389,7 +1389,7 @@ await check("/success serves the token once, and only within an hour", async () 
   const success = (session) => fetch(`${base}/success?session_id=${session}`, { redirect: "manual" });
   const once = await success("cs_s");
   assert.equal(once.status, 302);
-  assert.ok(once.headers.get("location").startsWith("nightshift://license?token="));
+  assert.ok(once.headers.get("location").startsWith("warmth://license?token="));
   assert.equal((await success("cs_s")).status, 202);
   // Seen paid more than an hour ago: no token, even the first time.
   await webhook(sessionPaid("cs_s2"));
@@ -1479,19 +1479,19 @@ await check("a bad webhook signature is a plain 400", async () => {
   assert.deepEqual(await response.json(), { error: "bad request" });
 });
 await check("an unreadable store is a plain 503 and is left alone", async () => {
-  const kept = process.env.NIGHTSHIFT_LICENSE_STORE;
+  const kept = process.env.WARMTH_LICENSE_STORE;
   const corrupt = join(work, "corrupt.json");
   writeFileSync(corrupt, "{");
-  process.env.NIGHTSHIFT_LICENSE_STORE = corrupt;
+  process.env.WARMTH_LICENSE_STORE = corrupt;
   const got = await fetch(`${base}/license`, {
     method: "POST",
-    headers: { "Content-Type": "application/json", "X-Nightshift-Secret": secretFor(A) },
+    headers: { "Content-Type": "application/json", "X-Warmth-Secret": secretFor(A) },
     body: JSON.stringify({ install_id: A }),
   });
   assert.equal(got.status, 503);
   assert.deepEqual(await got.json(), { error: "service unavailable" });
   assert.equal(readFileSync(corrupt, "utf8"), "{");
-  process.env.NIGHTSHIFT_LICENSE_STORE = kept;
+  process.env.WARMTH_LICENSE_STORE = kept;
 });
 
 // .env.example is committed and copied into .env, so it must never carry a
@@ -1540,7 +1540,7 @@ const GX = "56666666-6666-4666-8666-666666666666";
 async function seats(path, installId, headerSecret, extra = {}) {
   const headers = { "Content-Type": "application/json" };
   if (headerSecret) {
-    headers["X-Nightshift-Secret"] = headerSecret;
+    headers["X-Warmth-Secret"] = headerSecret;
   }
   const response = await fetch(`${base}${path}`, {
     method: "POST",
@@ -1576,7 +1576,7 @@ await check("a second Mac rides the paying Mac's purchase", async () => {
   assert.match(minted.body.code, /^[0-9a-f]{10}$/);
   assert.equal(minted.body.cap, 3);
   const code = minted.body.code;
-  const stored = JSON.parse(readFileSync(process.env.NIGHTSHIFT_LICENSE_STORE, "utf8"));
+  const stored = JSON.parse(readFileSync(process.env.WARMTH_LICENSE_STORE, "utf8"));
   assert.equal(stored.subscriptions.sub_s1, S1);
   assert.ok(!JSON.stringify(stored.seat_codes).includes(code));
 
@@ -1603,7 +1603,7 @@ await check("a second Mac rides the paying Mac's purchase", async () => {
   assert.equal(full.body.error, "full");
   assert.equal(full.body.cap, 3);
 
-  const after = JSON.parse(readFileSync(process.env.NIGHTSHIFT_LICENSE_STORE, "utf8"));
+  const after = JSON.parse(readFileSync(process.env.WARMTH_LICENSE_STORE, "utf8"));
   assert.equal(after.subscriptions.sub_s1, S1);
   assert.equal(after.installs[S2].seat, "cus_5111");
   assert.equal(after.installs[S2].subscription, undefined);
@@ -1635,7 +1635,7 @@ await check("uppercase install_id normalizes to lowercase across paid, license, 
   assert.equal(licenseFor(U_UP)?.until, "2028-07-01");
   const co = await fetch(`${base}/checkout`, {
     method: "POST",
-    headers: { "Content-Type": "application/json", "X-Nightshift-Secret": secretFor(U) },
+    headers: { "Content-Type": "application/json", "X-Warmth-Secret": secretFor(U) },
     body: JSON.stringify({ install_id: U_UP }),
   });
   assert.equal(co.status, 409);

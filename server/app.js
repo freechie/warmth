@@ -16,7 +16,7 @@ import Stripe from "stripe";
 const root = dirname(fileURLToPath(import.meta.url));
 export const envPath = join(root, ".env");
 function storeFile() {
-  return process.env.NIGHTSHIFT_LICENSE_STORE || join(root, "data", "licenses.json");
+  return process.env.WARMTH_LICENSE_STORE || join(root, "data", "licenses.json");
 }
 const idPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -36,8 +36,8 @@ export function loadEnv() {
 
 export function licenseKeyPath() {
   return (
-    process.env.NIGHTSHIFT_LICENSE_KEY ||
-    join(process.env.HOME, ".nightshift", "license.pem")
+    process.env.WARMTH_LICENSE_KEY ||
+    join(process.env.HOME, ".warmth", "license.pem")
   );
 }
 
@@ -125,7 +125,7 @@ function signPayload(text) {
 // The server's clock, for the app's expiry check, so setting a Mac's clock
 // back can't keep an expired license alive. Bound to the install so it
 // can't be replayed on another Mac.
-//   payload: nightshift-time:<install_id>:<unix seconds>   (lower-case id)
+//   payload: warmth-time:<install_id>:<unix seconds>   (lower-case id)
 export function signTime(installId, seconds = Math.floor(Date.now() / 1000)) {
   if (!idPattern.test(installId || "")) {
     throw new Error("bad install id");
@@ -133,7 +133,7 @@ export function signTime(installId, seconds = Math.floor(Date.now() / 1000)) {
   if (!Number.isSafeInteger(seconds) || seconds < 0) {
     throw new Error("bad time");
   }
-  return signPayload(`nightshift-time:${installId.toLowerCase()}:${seconds}`);
+  return signPayload(`warmth-time:${installId.toLowerCase()}:${seconds}`);
 }
 
 // A sanity bound on the server's own clock. A Mac keeps the newest signed
@@ -403,7 +403,7 @@ function heldEntry(subscription) {
 // or an install and subscription). Alerts carry ids only, never a secret or
 // a secret's hash.
 export function alertsFile() {
-  return process.env.NIGHTSHIFT_ALERTS_FILE || join(dirname(storeFile()), "alerts.jsonl");
+  return process.env.WARMTH_ALERTS_FILE || join(dirname(storeFile()), "alerts.jsonl");
 }
 export function listAlerts() {
   let text = "";
@@ -1470,7 +1470,7 @@ export function createApp(stripe = stripeClient()) {
           return;
         }
         const installId = body.install_id.toLowerCase();
-        const presented = secretHash(req.headers["x-nightshift-secret"]);
+        const presented = secretHash(req.headers["x-warmth-secret"]);
         if (!presented) {
           send(res, 400, { error: "install secret" });
           return;
@@ -1542,8 +1542,8 @@ export function createApp(stripe = stripeClient()) {
         // Every reply, lapsed ones included, carries the signed server
         // time in a header: a 204 can't carry a body.
         const time = serverTimeToken(installId);
-        const timed = time ? { "X-Nightshift-Time": time } : {};
-        const presented = secretHash(req.headers["x-nightshift-secret"]);
+        const timed = time ? { "X-Warmth-Time": time } : {};
+        const presented = secretHash(req.headers["x-warmth-secret"]);
         const store = readStore();
         const stored = store.installs[installId];
         if (!presented || !stored || !sameHash(presented, stored.secret_hash)) {
@@ -1613,7 +1613,7 @@ export function createApp(stripe = stripeClient()) {
           return;
         }
         const token = encodeURIComponent(row.token);
-        res.writeHead(302, { Location: `nightshift://license?token=${token}` });
+        res.writeHead(302, { Location: `warmth://license?token=${token}` });
         res.end();
         return;
       }
@@ -1628,7 +1628,7 @@ export function createApp(stripe = stripeClient()) {
           send(res, 400, { error: "install_id" });
           return;
         }
-        const presented = secretHash(req.headers["x-nightshift-secret"]);
+        const presented = secretHash(req.headers["x-warmth-secret"]);
         if (!presented) {
           send(res, 204, "");
           return;

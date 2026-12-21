@@ -102,7 +102,7 @@ func shouldStaySnapped(raw: Int, snapped: Bool, mid: Int = 50, enter: Int = 2, e
 // The shared menubar file. A missing warmth line stays shown, which is this
 // app's default. An explicit "warmth off" hides the percent.
 func menuBarWarmthShown() -> Bool {
-  let url = URL(fileURLWithPath: NSHomeDirectory() + "/Library/Application Support/nightshift/menubar")
+  let url = URL(fileURLWithPath: NSHomeDirectory() + "/Library/Application Support/warmth/menubar")
   let text = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
   return menuBarWarmthShown(in: text)
 }
@@ -112,7 +112,7 @@ func menuBarSetWarmthShown(_ shown: Bool) -> Bool {
 }
 
 func barTint() -> BarTint {
-  let url = URL(fileURLWithPath: NSHomeDirectory() + "/Library/Application Support/nightshift/menubar")
+  let url = URL(fileURLWithPath: NSHomeDirectory() + "/Library/Application Support/warmth/menubar")
   let text = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
   return barTint(in: text)
 }
@@ -122,7 +122,7 @@ func menuBarSetTint(_ tint: BarTint) -> Bool {
 }
 
 private func menuBarSet(_ key: String, _ value: String) -> Bool {
-  let url = URL(fileURLWithPath: NSHomeDirectory() + "/Library/Application Support/nightshift/menubar")
+  let url = URL(fileURLWithPath: NSHomeDirectory() + "/Library/Application Support/warmth/menubar")
   let existing = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
   let text = menuBarText(setting: key, value: value, in: existing)
   do {
@@ -437,14 +437,14 @@ struct MenuFiles {
   var legacyMaxURL: URL? = nil
   var legacyFullURL: URL? = nil
 
-  static let swiftBundleID = "io.github.freechie.nightshift.swift"
+  static let swiftBundleID = "io.github.freechie.warmth"
 
   static func live() -> MenuFiles {
     let home = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
     let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
       ?? home.appendingPathComponent("Library/Application Support", isDirectory: true)
     let swift = base.appendingPathComponent(swiftBundleID, isDirectory: true)
-    let previous = base.appendingPathComponent("nightshift", isDirectory: true)
+    let previous = base.appendingPathComponent("warmth", isDirectory: true)
     return MenuFiles(
       maxURL: swift.appendingPathComponent("max"),
       fullURL: swift.appendingPathComponent("full"),

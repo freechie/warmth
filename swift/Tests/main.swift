@@ -166,7 +166,7 @@ check(live.sectionsURL.lastPathComponent == "sections", "collapse is stored in s
 check(live.maxURL.deletingLastPathComponent().lastPathComponent == MenuFiles.swiftBundleID, "max uses the Swift app support folder")
 check(live.fullURL.deletingLastPathComponent() == live.maxURL.deletingLastPathComponent(), "full sits next to max")
 check(live.sectionsURL.deletingLastPathComponent() == live.maxURL.deletingLastPathComponent(), "sections sit next to max and full")
-check(live.legacyMaxURL?.deletingLastPathComponent().lastPathComponent == "nightshift", "a missing Swift max can come from the nightshift folder")
+check(live.legacyMaxURL?.deletingLastPathComponent().lastPathComponent == "warmth", "a missing Swift max can come from the warmth folder")
 check(live.legacyFullURL?.deletingLastPathComponent() == live.legacyMaxURL?.deletingLastPathComponent(), "the old full file sits next to the old max")
 
 @MainActor

@@ -17,7 +17,7 @@
 set -u
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
 BIN="$ROOT/warmth"
-SUPPORT="$HOME/Library/Application Support/nightshift"
+SUPPORT="$HOME/Library/Application Support/warmth"
 fail=0
 
 stamp() {
@@ -180,7 +180,7 @@ if [ "$code" -ne 1 ] || ! grep -F -q "Warmth isn't running" "$err" ||
   cat "$err" >&2
   fail=$((fail + 1))
 fi
-if [ "$before_procs" -ne "$after_procs" ] || [ -e "$home/Library/Application Support/nightshift/nightshiftd.sock" ]; then
+if [ "$before_procs" -ne "$after_procs" ] || [ -e "$home/Library/Application Support/warmth/warmthd.sock" ]; then
   echo "fail status not running: started Nightshift"
   fail=$((fail + 1))
 fi

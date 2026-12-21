@@ -15,7 +15,7 @@
 # limitations under the License.
 
 # Print a ramp license token for one install. The private key stays in
-# ~/.nightshift/license.pem, or in NIGHTSHIFT_LICENSE_KEY.
+# ~/.warmth/license.pem, or in WARMTH_LICENSE_KEY.
 #   issue-license.sh <install-id> <YYYY-MM-DD>
 # Get the install ID by running "nightshift license id" on the Mac being
 # licensed. The token works only there, through the end of that UTC day.
@@ -26,7 +26,7 @@
 # enters it with "nightshift license secret" (read from stdin, never argv).
 
 set -eu
-key=${NIGHTSHIFT_LICENSE_KEY:-$HOME/.nightshift/license.pem}
+key=${WARMTH_LICENSE_KEY:-$HOME/.warmth/license.pem}
 if [ $# -ne 2 ]; then
   echo "usage: issue-license.sh <install-id> <YYYY-MM-DD>" >&2
   exit 1

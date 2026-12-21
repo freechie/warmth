@@ -27,7 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   }
 
   func applicationDidFinishLaunching(_ notification: Notification) {
-    statusItem.autosaveName = "nightshift-swift"
+    statusItem.autosaveName = "warmth"
     statusItem.button?.toolTip = "Warmth"
     readHourCycle()
     _ = rampStartTrialIfNeeded()
@@ -102,7 +102,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var installed = false
     for url in urls {
       guard let scheme = url.scheme?.lowercased(),
-        scheme == "nightshift" || scheme == "warmth",
+        scheme == "warmth",
         url.host?.lowercased() == "license",
         let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
         let token = items.first(where: { $0.name == "token" })?.value,

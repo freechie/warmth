@@ -88,8 +88,8 @@ static const int kReplyTimeout = 2;
 
 static int talk(const char *line, char *reply, size_t cap) {
   NSString *sock = [[NSHomeDirectory()
-      stringByAppendingPathComponent:@"Library/Application Support/nightshift"]
-      stringByAppendingPathComponent:@"nightshiftd.sock"];
+      stringByAppendingPathComponent:@"Library/Application Support/warmth"]
+      stringByAppendingPathComponent:@"warmthd.sock"];
   const char *path = sock.fileSystemRepresentation;
 
   struct stat st;
@@ -303,11 +303,11 @@ static void help(void) {
       "  listening. Plain warmth only reports, so it says Warmth isn't\n"
       "  running instead.\n"
       "\n"
-      "Files, in ~/Library/Application Support/nightshift:\n"
-      "  nightshiftd.sock  How the command talks to Nightshift\n"
+      "Files, in ~/Library/Application Support/warmth:\n"
+      "  warmthd.sock     How the command talks to Warmth\n"
       "  clock            12-hour or 24-hour for Full at\n"
       "Max, full, and menu sections live under\n"
-      "  ~/Library/Application Support/io.github.freechie.nightshift.swift/\n");
+      "  ~/Library/Application Support/io.github.freechie.warmth/\n");
 }
 
 // One line of input for `nightshift license secret`: typed with echo off

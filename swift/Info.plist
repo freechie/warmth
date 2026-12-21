@@ -5,7 +5,7 @@
 	<key>CFBundleExecutable</key>
 	<string>warmth-swift</string>
 	<key>CFBundleIdentifier</key>
-	<string>io.github.freechie.nightshift.swift</string>
+	<string>io.github.freechie.warmth</string>
 	<key>CFBundleName</key>
 	<string>Warmth</string>
 	<key>CFBundlePackageType</key>
@@ -22,10 +22,9 @@
 	<array>
 		<dict>
 			<key>CFBundleURLName</key>
-			<string>io.github.freechie.nightshift.license</string>
+			<string>io.github.freechie.warmth.license</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>nightshift</string>
 				<string>warmth</string>
 			</array>
 		</dict>

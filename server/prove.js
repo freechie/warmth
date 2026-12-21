@@ -23,23 +23,23 @@ import {
 
 const repo = dirname(dirname(fileURLToPath(import.meta.url)));
 const storeDir = mkdtempSync(join(tmpdir(), "nsstore-"));
-process.env.NIGHTSHIFT_LICENSE_STORE = join(storeDir, "licenses.json");
+process.env.WARMTH_LICENSE_STORE = join(storeDir, "licenses.json");
 
 // Finding 14: a throwaway key, never ~/.nightshift/license.pem. The client
 // under test is the test-key build (make nightshift-testkey), which takes
-// the public half from NIGHTSHIFT_TEST_PUBLIC_KEY; release builds ignore it.
+// the public half from WARMTH_TEST_PUBLIC_KEY; release builds ignore it.
 const { publicKey, privateKey } = generateKeyPairSync("ed25519");
-process.env.NIGHTSHIFT_LICENSE_KEY = join(storeDir, "throwaway.pem");
+process.env.WARMTH_LICENSE_KEY = join(storeDir, "throwaway.pem");
 writeFileSync(
-  process.env.NIGHTSHIFT_LICENSE_KEY,
+  process.env.WARMTH_LICENSE_KEY,
   privateKey.export({ type: "pkcs8", format: "pem" }),
   { mode: 0o600 },
 );
-process.env.NIGHTSHIFT_TEST_PUBLIC_KEY = publicKey
+process.env.WARMTH_TEST_PUBLIC_KEY = publicKey
   .export({ type: "spki", format: "der" })
   .subarray(-32)
   .toString("hex");
-const client = process.env.NIGHTSHIFT_PROVE_BIN || join(repo, "nightshift-testkey");
+const client = process.env.WARMTH_PROVE_BIN || join(repo, "nightshift-testkey");
 
 const secret = "whsec_nightshift_prove";
 process.env.STRIPE_WEBHOOK_SECRET = secret;
@@ -48,9 +48,9 @@ delete process.env.STRIPE_PRICE_ID;
 
 const stripe = new Stripe("sk_test_local", { apiVersion: stripeApiVersion });
 const installId = "11111111-1111-4111-8111-111111111111";
-const keptStore = process.env.NIGHTSHIFT_LICENSE_STORE;
+const keptStore = process.env.WARMTH_LICENSE_STORE;
 const freshDir = mkdtempSync(join(tmpdir(), "nslock-"));
-process.env.NIGHTSHIFT_LICENSE_STORE = join(freshDir, "missing", "licenses.json");
+process.env.WARMTH_LICENSE_STORE = join(freshDir, "missing", "licenses.json");
 const fresh = saveLicense(installId, {
   active: true,
   token: signRamp(installId, "2099-01-01"),
@@ -59,7 +59,7 @@ const fresh = saveLicense(installId, {
 if (!fresh || fresh.until !== "2099-01-01" || licenseFor(installId) == null) {
   throw new Error("fresh license store was not created");
 }
-process.env.NIGHTSHIFT_LICENSE_STORE = keptStore;
+process.env.WARMTH_LICENSE_STORE = keptStore;
 const firstEnd = Math.floor(Date.UTC(2027, 9, 1) / 1000);
 const secondEnd = Math.floor(Date.UTC(2028, 9, 1) / 1000);
 
@@ -100,7 +100,7 @@ async function post(port, body) {
 function fetchLicense(port, id = installId, presented = macSecret) {
   return fetch(`http://127.0.0.1:${port}/license`, {
     method: "POST",
-    headers: { "Content-Type": "application/json", "X-Nightshift-Secret": presented },
+    headers: { "Content-Type": "application/json", "X-Warmth-Secret": presented },
     body: JSON.stringify({ install_id: id }),
   });
 }
@@ -117,7 +117,7 @@ async function tokenFor(port) {
 // bought it would have.
 function install(token, id = installId) {
   const home = mkdtempSync(join(tmpdir(), "nightshift-license-"));
-  const support = join(home, "Library", "Application Support", "nightshift");
+  const support = join(home, "Library", "Application Support", "warmth");
   mkdirSync(support, { recursive: true, mode: 0o700 });
   writeFileSync(join(support, "install-id"), `${id}\n`, { mode: 0o600 });
   const child = spawn(client, ["license", token], {
@@ -238,7 +238,7 @@ const returned = await fetch(
   { redirect: "manual" },
 );
 const location = returned.headers.get("location") || "";
-const prefix = "nightshift://license?token=";
+const prefix = "warmth://license?token=";
 if (returned.status !== 302 || !location.startsWith(prefix)) {
   throw new Error(`checkout return ${returned.status} ${location}`);
 }
@@ -272,7 +272,7 @@ if (account.status !== 200 || accountText !== "You can close this window.") {
 }
 
 const expiredStore = join(storeDir, "expired.json");
-process.env.NIGHTSHIFT_LICENSE_STORE = expiredStore;
+process.env.WARMTH_LICENSE_STORE = expiredStore;
 saveLicense(installId, {
   active: true,
   token: "expired-token",
@@ -288,17 +288,17 @@ if (expiredLicense.status !== 204) {
 }
 const expiredCheckout = await fetch(`http://127.0.0.1:${basilPort}/checkout`, {
   method: "POST",
-  headers: { "Content-Type": "application/json", "X-Nightshift-Secret": macSecret },
+  headers: { "Content-Type": "application/json", "X-Warmth-Secret": macSecret },
   body: JSON.stringify({ install_id: installId }),
 });
 if (expiredCheckout.status === 409 || expiredCheckout.status === 400) {
   throw new Error(`expired checkout ${await expiredCheckout.text()}`);
 }
-process.env.NIGHTSHIFT_LICENSE_STORE = keptStore;
+process.env.WARMTH_LICENSE_STORE = keptStore;
 
 const corrupt = join(storeDir, "corrupt.json");
 writeFileSync(corrupt, "{");
-process.env.NIGHTSHIFT_LICENSE_STORE = corrupt;
+process.env.WARMTH_LICENSE_STORE = corrupt;
 const corruptLicense = await fetchLicense(basilPort);
 const corruptText = await corruptLicense.text();
 if (
@@ -312,7 +312,7 @@ if (
 basilServer.close();
 
 // Review v2: the client never follows a redirect from the license server,
-// so the X-Nightshift-Secret header can't be forwarded to another host.
+// so the X-Warmth-Secret header can't be forwarded to another host.
 // `nightshift license secret` POSTs /license with the secret; the server
 // answers with a redirect to a second listener, which must never be reached.
 async function redirectRefused(status) {
@@ -320,7 +320,7 @@ async function redirectRefused(status) {
   let forwardedSecret = false;
   const elsewhere = createServer((request, response) => {
     followed += 1;
-    forwardedSecret ||= request.headers["x-nightshift-secret"] != null;
+    forwardedSecret ||= request.headers["x-warmth-secret"] != null;
     response.writeHead(204);
     response.end();
   });
@@ -330,7 +330,7 @@ async function redirectRefused(status) {
   let presented = false;
   const redirecting = createServer((request, response) => {
     asked += 1;
-    presented ||= request.headers["x-nightshift-secret"] === macSecret;
+    presented ||= request.headers["x-warmth-secret"] === macSecret;
     request.resume();
     response.writeHead(status, {
       Location: `http://127.0.0.1:${elsewhere.address().port}/license`,
@@ -341,7 +341,7 @@ async function redirectRefused(status) {
   await new Promise((resolve) => redirecting.on("listening", resolve));
 
   const home = mkdtempSync(join(tmpdir(), "nightshift-redirect-"));
-  const support = join(home, "Library", "Application Support", "nightshift");
+  const support = join(home, "Library", "Application Support", "warmth");
   mkdirSync(support, { recursive: true, mode: 0o700 });
   writeFileSync(join(support, "install-id"), `${installId}\n`, { mode: 0o600 });
   writeFileSync(join(support, "server"), `http://127.0.0.1:${redirecting.address().port}\n`);
@@ -376,7 +376,7 @@ for (const status of [301, 302, 303, 307, 308]) {
 // license for the install (204). The signed time on that 204 must leave
 // the saved license expired.
 async function rollbackStaysExpired() {
-  process.env.NIGHTSHIFT_LICENSE_STORE = keptStore;
+  process.env.WARMTH_LICENSE_STORE = keptStore;
   const id = "44444444-4444-4444-8444-444444444444";
   const lastDay = "2030-01-01";
   const token = signRamp(id, lastDay);
@@ -385,7 +385,7 @@ async function rollbackStaysExpired() {
   const rollbackServer = listen(0);
   await new Promise((resolve) => rollbackServer.on("listening", resolve));
   const home = mkdtempSync(join(tmpdir(), "nightshift-rollback-"));
-  const support = join(home, "Library", "Application Support", "nightshift");
+  const support = join(home, "Library", "Application Support", "warmth");
   mkdirSync(support, { recursive: true, mode: 0o700 });
   writeFileSync(join(support, "install-id"), `${id}\n`, { mode: 0o600 });
   writeFileSync(join(support, "license"), `${token}\n`, { mode: 0o600 });

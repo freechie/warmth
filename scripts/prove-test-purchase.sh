@@ -5,7 +5,7 @@
 set -euo pipefail
 
 root="$(git rev-parse --show-toplevel)"
-real="$HOME/Library/Application Support/nightshift/license"
+real="$HOME/Library/Application Support/warmth/license"
 
 stamp() {
   if [[ -e "$1" ]]; then
@@ -43,7 +43,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-export NIGHTSHIFT_LICENSE_STORE="$store/licenses.json"
+export WARMTH_LICENSE_STORE="$store/licenses.json"
 export PUBLIC_BASE_URL="${PUBLIC_BASE_URL:-http://127.0.0.1:8787}"
 (
   cd "$root/server"

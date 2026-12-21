@@ -1,7 +1,7 @@
 import CNightshift
 import os
 
-private let log = Logger(subsystem: "io.github.freechie.nightshift.swift", category: "ramp")
+private let log = Logger(subsystem: "io.github.freechie.warmth", category: "ramp")
 
 /// A minute of the local day, 0..<1440.
 struct Minute: Equatable, Comparable {

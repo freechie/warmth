@@ -13,7 +13,7 @@ LOGIC := NightshiftLogic.m NightshiftLogic.h
 # builds never see it.
 LICENSE_SERVER ?=
 export LICENSE_SERVER
-SERVER_FLAGS = $(if $(LICENSE_SERVER),-DNIGHTSHIFT_LICENSE_SERVER="\"$$LICENSE_SERVER\"")
+SERVER_FLAGS = $(if $(LICENSE_SERVER),-DWARMTH_LICENSE_SERVER="\"$$LICENSE_SERVER\"")
 # The value the release binaries were built with. When it changes they are
 # removed here, as the Makefile is read, so they are rebuilt: make 3.81
 # compares whole seconds, so a newer stamp alone could be missed.
@@ -76,10 +76,10 @@ nightshift-tests: tests/check.m $(SHARED) $(LOGIC)
 logic-tests: tests/logic.m $(LOGIC)
 	clang $(CFLAGS) -I. -o $@ tests/logic.m NightshiftLogic.m
 
-# The CLI with NIGHTSHIFT_TEST_KEYS: takes its license public key from the
+# The CLI with WARMTH_TEST_KEYS: takes its license public key from the
 # environment. For server/prove.js only; never installed or packaged.
 nightshift-testkey: main.m $(SHARED) $(LOGIC)
-	clang $(CFLAGS) -DNIGHTSHIFT_TEST_KEYS $(LDLIBS) -o $@ main.m NightShift.m NightshiftLogic.m
+	clang $(CFLAGS) -DWARMTH_TEST_KEYS $(LDLIBS) -o $@ main.m NightShift.m NightshiftLogic.m
 
 # Checks LICENSE_SERVER with the app's own rule, for make package.
 license-server-check: scripts/license-server-check.m $(LOGIC)

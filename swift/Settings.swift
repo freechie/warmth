@@ -420,11 +420,11 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     window.contentViewController = contentController
     window.setContentSize(NSSize(width: 680, height: 600))
     window.contentMinSize = NSSize(width: 640, height: 520)
-    window.identifier = NSUserInterfaceItemIdentifier("NightshiftSettings")
+    window.identifier = NSUserInterfaceItemIdentifier("WarmthSettings")
     window.title = "Warmth Settings"
     window.titlebarAppearsTransparent = false
     window.toolbarStyle = .preference
-    let toolbar = NSToolbar(identifier: "NightshiftSettingsToolbar")
+    let toolbar = NSToolbar(identifier: "WarmthSettingsToolbar")
     toolbar.delegate = self
     toolbar.displayMode = .iconAndLabel
     toolbar.allowsUserCustomization = false
@@ -1355,9 +1355,9 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     return format.string(from: date)
   }
 
-  private static let updateAutoKey = "nightshift.update.auto"
-  private static let updateCheckedKey = "nightshift.update.checkedAt"
-  private static let updateMessageKey = "nightshift.update.message"
+  private static let updateAutoKey = "warmth.update.auto"
+  private static let updateCheckedKey = "warmth.update.checkedAt"
+  private static let updateMessageKey = "warmth.update.message"
 
   private static func fetchUpdateNotice(local: String) async -> String? {
     guard let url = URL(string: "https://api.github.com/repos/freechie/warmth/releases/latest") else { return nil }

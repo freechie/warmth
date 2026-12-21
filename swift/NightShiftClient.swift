@@ -1,7 +1,7 @@
 import CNightshift
 import os
 
-private let log = Logger(subsystem: "io.github.freechie.nightshift.swift", category: "warmth")
+private let log = Logger(subsystem: "io.github.freechie.warmth", category: "warmth")
 
 @MainActor
 final class NightShiftClient: WarmthSource {

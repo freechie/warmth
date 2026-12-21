@@ -60,7 +60,7 @@ void forgetInstallIdentityForTests(void);
 // "ramp:<install-id>:<day>" for that install; unbound "ramp" and
 // "ramp:<day>" are refused. Does not check expiry.
 NSString *rampPayloadDay(NSString *payload, NSString *installID);
-// The seconds a signed "nightshift-time:<install-id>:<unix seconds>" token
+// The seconds a signed "warmth-time:<install-id>:<unix seconds>" token
 // carries for installID, or -1 when it is malformed, for another install
 // or not signed with the license key.
 long long rampServerTimeFromToken(NSString *token, NSString *installID);

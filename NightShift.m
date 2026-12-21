@@ -210,7 +210,7 @@ static int gHourCycle = 0;
 
 static NSString *clockPath(void) {
   return [[NSHomeDirectory()
-      stringByAppendingPathComponent:@"Library/Application Support/nightshift"]
+      stringByAppendingPathComponent:@"Library/Application Support/warmth"]
       stringByAppendingPathComponent:@"clock"];
 }
 
@@ -295,14 +295,14 @@ void useRampPublicKeyForTests(const uint8_t *key) {
   gUseTestRampKey = YES;
 }
 
-#ifdef NIGHTSHIFT_TEST_KEYS
+#ifdef WARMTH_TEST_KEYS
 // Test builds only (make nightshift-testkey, used by server/prove.js): the
-// public key comes from NIGHTSHIFT_TEST_PUBLIC_KEY (64 hex digits), so the
+// public key comes from WARMTH_TEST_PUBLIC_KEY (64 hex digits), so the
 // proof can sign with a throwaway key. Release builds never read it.
 static void useTestKeyFromEnvironment(void) {
   static dispatch_once_t once;
   dispatch_once(&once, ^{
-    const char *hex = getenv("NIGHTSHIFT_TEST_PUBLIC_KEY");
+    const char *hex = getenv("WARMTH_TEST_PUBLIC_KEY");
     if (hex == NULL || strlen(hex) != 64) {
       return;
     }
@@ -325,7 +325,7 @@ NSString *rampOffer(void) {
 
 static NSString *supportDir(void) {
   return [NSHomeDirectory()
-      stringByAppendingPathComponent:@"Library/Application Support/nightshift"];
+      stringByAppendingPathComponent:@"Library/Application Support/warmth"];
 }
 
 static NSString *licensePath(void) {
@@ -438,7 +438,7 @@ static BOOL rampPayloadCurrent(NSData *payload) {
 }
 
 static const uint8_t *rampPublicKey(void) {
-#ifdef NIGHTSHIFT_TEST_KEYS
+#ifdef WARMTH_TEST_KEYS
   useTestKeyFromEnvironment();
 #endif
   return gUseTestRampKey ? gTestRampKey : kRampPublicKey;
@@ -649,7 +649,7 @@ static NSString *readSupportFile(NSString *name) {
 }
 
 // The clock-rollback fix: the hourly refresh carries a server time signed
-// with the license key, "nightshift-time:<install-id>:<unix seconds>", in
+// with the license key, "warmth-time:<install-id>:<unix seconds>", in
 // the same "<payload>.<signature>" form as a license. Bound to the install,
 // so one Mac's time can't be replayed on another.
 long long rampServerTimeFromToken(NSString *token, NSString *installID) {
@@ -660,7 +660,7 @@ long long rampServerTimeFromToken(NSString *token, NSString *installID) {
   }
   NSString *text = [[NSString alloc] initWithData:payload encoding:NSUTF8StringEncoding];
   NSString *prefix =
-      [NSString stringWithFormat:@"nightshift-time:%@:", installID.lowercaseString];
+      [NSString stringWithFormat:@"warmth-time:%@:", installID.lowercaseString];
   if (![text hasPrefix:prefix]) {
     return -1;
   }
@@ -973,14 +973,14 @@ BOOL rampSaveInstallSecret(NSString *value, BOOL replace, NSString **error) {
 // only for 127.0.0.1 and localhost, and only in test-key builds. A build
 // without a valid origin has no license server: buying and renewing report
 // that it can't be reached.
-#ifndef NIGHTSHIFT_LICENSE_SERVER
-#ifdef NIGHTSHIFT_TEST_KEYS
-#define NIGHTSHIFT_LICENSE_SERVER "http://127.0.0.1:8787"
+#ifndef WARMTH_LICENSE_SERVER
+#ifdef WARMTH_TEST_KEYS
+#define WARMTH_LICENSE_SERVER "http://127.0.0.1:8787"
 #else
-#define NIGHTSHIFT_LICENSE_SERVER ""
+#define WARMTH_LICENSE_SERVER ""
 #endif
 #endif
-#ifdef NIGHTSHIFT_TEST_KEYS
+#ifdef WARMTH_TEST_KEYS
 static const bool kLoopbackLicenseServer = true;
 #else
 static const bool kLoopbackLicenseServer = false;
@@ -1017,7 +1017,7 @@ static NSString *checkedOrigin(NSString *origin) {
 
 NSString *rampServerOrigin(void) {
   NSString *saved = checkedOrigin(readSupportFile(@"server"));
-  return saved != nil ? saved : checkedOrigin(@NIGHTSHIFT_LICENSE_SERVER);
+  return saved != nil ? saved : checkedOrigin(@WARMTH_LICENSE_SERVER);
 }
 
 NSURL *rampPurchasePage(NSString *url) {
@@ -1053,7 +1053,7 @@ BOOL rampPurchaseURLAllowed(NSString *url) {
 }
 
 // Review v2: license-server requests never follow a redirect, so the
-// X-Nightshift-Secret header only ever goes to the checked origin. The 3xx
+// X-Warmth-Secret header only ever goes to the checked origin. The 3xx
 // itself comes back as the answer, which every caller treats as a failure.
 @interface RampNoRedirects : NSObject <NSURLSessionTaskDelegate>
 @end
@@ -1101,7 +1101,7 @@ static NSData *httpJSON(NSString *method, NSString *urlString, NSData *body,
     [request setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
   }
   if (secret != nil) {
-    [request setValue:secret forHTTPHeaderField:@"X-Nightshift-Secret"];
+    [request setValue:secret forHTTPHeaderField:@"X-Warmth-Secret"];
   }
   dispatch_semaphore_t gate = dispatch_semaphore_create(0);
   __block NSData *data = nil;
@@ -1116,7 +1116,7 @@ static NSData *httpJSON(NSString *method, NSString *urlString, NSData *body,
             data = received;
             if ([response isKindOfClass:[NSHTTPURLResponse class]]) {
               code = ((NSHTTPURLResponse *)response).statusCode;
-              time = [(NSHTTPURLResponse *)response valueForHTTPHeaderField:@"X-Nightshift-Time"];
+              time = [(NSHTTPURLResponse *)response valueForHTTPHeaderField:@"X-Warmth-Time"];
             }
           }
           dispatch_semaphore_signal(gate);

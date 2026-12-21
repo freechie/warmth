@@ -134,7 +134,7 @@ final class WarmthHotKeys {
   }
 
   private static let shortcutsPath =
-    NSHomeDirectory() + "/Library/Application Support/nightshift/shortcuts"
+    NSHomeDirectory() + "/Library/Application Support/warmth/shortcuts"
 
   fileprivate func handle(kind: UInt32, hotKey: EventHotKeyID, eventTime: EventTime) {
     let id = Int(hotKey.id)

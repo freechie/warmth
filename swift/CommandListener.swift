@@ -16,14 +16,14 @@ import Darwin
 import Foundation
 import os
 
-private let log = Logger(subsystem: "io.github.freechie.nightshift.swift", category: "command")
+private let log = Logger(subsystem: "io.github.freechie.warmth", category: "command")
 
-/// Owns nightshiftd.lock and nightshiftd.sock so the existing nightshift command
+/// Owns warmthd.lock and warmthd.sock so the existing warmth command
 /// can talk to this app. Accept on a serial queue; handle on the main queue.
 final class CommandListener: @unchecked Sendable {
   private var lockFD: Int32 = -1
   private var listenFD: Int32 = -1
-  private let acceptQueue = DispatchQueue(label: "io.github.freechie.nightshift.swift.command")
+  private let acceptQueue = DispatchQueue(label: "io.github.freechie.warmth.command")
   private let state = NSLock()
   private var running = false
   private var sockPath: String?
@@ -44,7 +44,7 @@ final class CommandListener: @unchecked Sendable {
       log.info("command lock held; CLI keeps talking to the other process")
       return false
     }
-    let path = (dir as NSString).appendingPathComponent("nightshiftd.sock")
+    let path = (dir as NSString).appendingPathComponent("warmthd.sock")
     guard let fd = listenSocket(path: path) else {
       releaseLock()
       log.error("command socket bind failed")
@@ -57,7 +57,7 @@ final class CommandListener: @unchecked Sendable {
     running = true
     state.unlock()
     acceptLoop(fd: fd)
-    log.info("listening on nightshiftd.sock")
+    log.info("listening on warmthd.sock")
     return true
   }
 
@@ -80,11 +80,11 @@ final class CommandListener: @unchecked Sendable {
   }
 
   private static func supportDir() -> String {
-    NSHomeDirectory() + "/Library/Application Support/nightshift"
+    NSHomeDirectory() + "/Library/Application Support/warmth"
   }
 
   private func holdLock(in dir: String) -> Bool {
-    let path = (dir as NSString).appendingPathComponent("nightshiftd.lock")
+    let path = (dir as NSString).appendingPathComponent("warmthd.lock")
     let fd = open(path, O_RDWR | O_CREAT | O_CLOEXEC, S_IRUSR | S_IWUSR)
     guard fd >= 0 else { return false }
     if flock(fd, LOCK_EX | LOCK_NB) != 0 {
