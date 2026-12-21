@@ -1,6 +1,6 @@
 // Unit tests for NightshiftLogic. Plain C so it also builds off macOS:
-//   cc -x c -std=c11 -I. tests/logic.m -x c NightshiftLogic.m -lm
-#include "NightshiftLogic.h"
+//   cc -x c -std=c11 -I. tests/logic.m -x c WarmthLogic.m -lm
+#include "WarmthLogic.h"
 
 #include <stdio.h>
 #include <stdlib.h>

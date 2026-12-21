@@ -16,7 +16,7 @@
 // Plain C on purpose (no Objective-C), so tests/logic.m can build it with any
 // C compiler. Named .m only so the existing clang -fobjc-arc rules apply.
 
-#include "NightshiftLogic.h"
+#include "WarmthLogic.h"
 #include <limits.h>
 #include <errno.h>
 

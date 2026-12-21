@@ -13,8 +13,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#import "NightShift.h"
-#import "NightshiftLogic.h"
+#import "Warmth.h"
+#import "WarmthLogic.h"
 #import <mach-o/dyld.h>
 #import <stdio.h>
 #import <stdlib.h>

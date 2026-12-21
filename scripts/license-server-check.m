@@ -5,7 +5,7 @@
 //
 //   license-server-check package  refuses (exit 1) without a usable server
 //   license-server-check install  warns (exit 0) without one
-#include "NightshiftLogic.h"
+#include "WarmthLogic.h"
 
 #include <stdio.h>
 #include <stdlib.h>

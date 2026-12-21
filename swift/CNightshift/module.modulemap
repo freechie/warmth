@@ -1,6 +1,6 @@
 module CNightshift {
-  header "../../NightShift.h"
+  header "../../Warmth.h"
   header "MenuBridge.h"
-  header "../../NightshiftLogic.h"
+  header "../../WarmthLogic.h"
   export *
 }

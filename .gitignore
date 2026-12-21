@@ -1,9 +1,9 @@
 warmth
 nightshift
 nightshiftd
-nightshift-tests
+warmth-tests
 logic-tests
-nightshift-testkey
+warmth-testkey
 socket-main-check
 license-server-check
 .license-server

@@ -26,7 +26,7 @@ const storeDir = mkdtempSync(join(tmpdir(), "nsstore-"));
 process.env.WARMTH_LICENSE_STORE = join(storeDir, "licenses.json");
 
 // Finding 14: a throwaway key, never ~/.nightshift/license.pem. The client
-// under test is the test-key build (make nightshift-testkey), which takes
+// under test is the test-key build (make warmth-testkey), which takes
 // the public half from WARMTH_TEST_PUBLIC_KEY; release builds ignore it.
 const { publicKey, privateKey } = generateKeyPairSync("ed25519");
 process.env.WARMTH_LICENSE_KEY = join(storeDir, "throwaway.pem");
@@ -39,7 +39,7 @@ process.env.WARMTH_TEST_PUBLIC_KEY = publicKey
   .export({ type: "spki", format: "der" })
   .subarray(-32)
   .toString("hex");
-const client = process.env.WARMTH_PROVE_BIN || join(repo, "nightshift-testkey");
+const client = process.env.WARMTH_PROVE_BIN || join(repo, "warmth-testkey");
 
 const secret = "whsec_nightshift_prove";
 process.env.STRIPE_WEBHOOK_SECRET = secret;

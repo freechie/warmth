@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CLIENT = ROOT / "swift" / "NightShiftClient.swift"
 PANEL = ROOT / "swift" / "MenuPanel.swift"
 APP = ROOT / "swift" / "App.swift"
-NIGHTSHIFT = ROOT / "NightShift.m"
+NIGHTSHIFT = ROOT / "Warmth.m"
 
 PROPERTY = "AlreadyLiveStaysUncommitted"
 

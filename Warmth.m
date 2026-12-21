@@ -13,8 +13,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#import "NightShift.h"
-#import "NightshiftLogic.h"
+#import "Warmth.h"
+#import "WarmthLogic.h"
 #import <Security/Security.h>
 #import <objc/runtime.h>
 #import <stdlib.h>
@@ -296,7 +296,7 @@ void useRampPublicKeyForTests(const uint8_t *key) {
 }
 
 #ifdef WARMTH_TEST_KEYS
-// Test builds only (make nightshift-testkey, used by server/prove.js): the
+// Test builds only (make warmth-testkey, used by server/prove.js): the
 // public key comes from WARMTH_TEST_PUBLIC_KEY (64 hex digits), so the
 // proof can sign with a throwaway key. Release builds never read it.
 static void useTestKeyFromEnvironment(void) {

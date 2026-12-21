@@ -75,12 +75,12 @@ BEGIN {
   if (index(opener, "rampWorkspaceURL") == 0) fail("openAllowed does not call rampWorkspaceURL")
   if (index(opener, "NSWorkspace.shared.open") == 0) fail("openAllowed does not open")
 
-  page = grab_c("NightShift.m", "rampWorkspaceURL")
+  page = grab_c("Warmth.m", "rampWorkspaceURL")
   if (index(page, "nsWorkspaceOpenAllowed(") == 0) {
     fail("rampWorkspaceURL does not call nsWorkspaceOpenAllowed")
   }
 
-  allowed = grab_c("NightshiftLogic.m", "nsWorkspaceOpenAllowed")
+  allowed = grab_c("WarmthLogic.m", "nsWorkspaceOpenAllowed")
   if (allowed == "") fail("nsWorkspaceOpenAllowed is missing")
   purchase = index(allowed, "nsPurchaseURLVerdict(")
   origin = index(allowed, "nsLicenseOriginVerdict(")
