@@ -38,12 +38,6 @@ protocol WarmthSource {
   func stage(_ warmth: Warmth)
 }
 
-// What the menu shows for a source, or for none at all.
-@MainActor
-func currentReading(_ source: (any WarmthSource)?) -> WarmthReading {
-  source?.read() ?? .unavailable
-}
-
 // The slider for a reading. A nil value leaves the slider where it is.
 struct SliderState: Equatable {
   let isEnabled: Bool

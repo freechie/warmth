@@ -18,5 +18,17 @@
 	<string>15.0</string>
 	<key>LSUIElement</key>
 	<true/>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>io.github.freechie.nightshift.license</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>nightshift</string>
+				<string>warmth</string>
+			</array>
+		</dict>
+	</array>
 </dict>
 </plist>

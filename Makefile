@@ -19,7 +19,7 @@ SERVER_FLAGS = $(if $(LICENSE_SERVER),-DNIGHTSHIFT_LICENSE_SERVER="\"$$LICENSE_S
 # compares whole seconds, so a newer stamp alone could be missed.
 LICENSE_STAMP := .license-server
 LICENSE_QUOTED := '$(subst ','\'',$(LICENSE_SERVER))'
-$(shell printf '%s\n' $(LICENSE_QUOTED) | cmp -s - $(LICENSE_STAMP) || { rm -f warmth; printf '%s\n' $(LICENSE_QUOTED) > $(LICENSE_STAMP); })
+$(shell printf '%s\n' $(LICENSE_QUOTED) | cmp -s - $(LICENSE_STAMP) || { rm -f warmth warmth-swift build/swift/NightShift-app.o; printf '%s\n' $(LICENSE_QUOTED) > $(LICENSE_STAMP); })
 DIST := dist
 STAGE := $(DIST)/root
 ZIP := $(DIST)/Warmth.zip
@@ -91,12 +91,16 @@ $(SWIFT_BUILD)/%.o: %.m $(SHARED) $(LOGIC)
 	mkdir -p $(SWIFT_BUILD)
 	clang $(CFLAGS) $(SWIFT_TARGET) -c -o $@ $<
 
+$(SWIFT_BUILD)/NightShift-app.o: NightShift.m $(SHARED) $(LOGIC) $(LICENSE_STAMP)
+	mkdir -p $(SWIFT_BUILD)
+	clang $(CFLAGS) $(SERVER_FLAGS) $(SWIFT_TARGET) -c -o $@ NightShift.m
+
 $(SWIFT_BUILD)/menu_bridge.o: swift/menu_bridge.m swift/CNightshift/MenuBridge.h $(SHARED)
 	mkdir -p $(SWIFT_BUILD)
 	clang $(CFLAGS) $(SWIFT_TARGET) -c -o $@ swift/menu_bridge.m
 
-warmth-swift: $(SWIFT_SRC) swift/CNightshift/module.modulemap swift/CNightshift/MenuBridge.h $(SWIFT_BUILD)/NightShift.o $(SWIFT_BUILD)/NightshiftLogic.o $(SWIFT_BUILD)/menu_bridge.o
-	swiftc $(SWIFTFLAGS) -F$(SDK)/System/Library/PrivateFrameworks -I swift/CNightshift $(LDLIBS) -framework AppKit -framework Carbon -framework SkyLight -framework ServiceManagement -Xlinker -dead_strip -o $@ $(SWIFT_SRC) $(SWIFT_BUILD)/NightShift.o $(SWIFT_BUILD)/NightshiftLogic.o $(SWIFT_BUILD)/menu_bridge.o
+warmth-swift: $(SWIFT_SRC) swift/CNightshift/module.modulemap swift/CNightshift/MenuBridge.h $(SWIFT_BUILD)/NightShift-app.o $(SWIFT_BUILD)/NightshiftLogic.o $(SWIFT_BUILD)/menu_bridge.o
+	swiftc $(SWIFTFLAGS) -F$(SDK)/System/Library/PrivateFrameworks -I swift/CNightshift $(LDLIBS) -framework AppKit -framework Carbon -framework SkyLight -framework ServiceManagement -Xlinker -dead_strip -o $@ $(SWIFT_SRC) $(SWIFT_BUILD)/NightShift-app.o $(SWIFT_BUILD)/NightshiftLogic.o $(SWIFT_BUILD)/menu_bridge.o
 
 # Links the C ramp math the app uses, so the tests check the same glide.
 swift-tests: swift/Tests/main.swift swift/Warmth.swift swift/WarmthHold.swift swift/Ramp.swift swift/MenuModel.swift swift/CommandWire.swift swift/CNightshift/module.modulemap $(SWIFT_BUILD)/NightShift.o $(SWIFT_BUILD)/NightshiftLogic.o

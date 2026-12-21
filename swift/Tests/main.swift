@@ -91,9 +91,6 @@ final class FakeSource: WarmthSource, RampHardware {
   func minuteNow() -> Minute? { Minute(13 * 60) }
 }
 
-check(currentReading(nil) == .unavailable, "no client reads as unavailable")
-check(currentReading(FakeSource(.off)) == .off, "a client's reading is shown as it is")
-
 check(statusItemTitle(for: .on(Warmth(12)!), showWarmthInBar: true) == "12%", "the bar shows 12%")
 check(statusItemTitle(for: .off, showWarmthInBar: true) == "Off", "the bar shows Off")
 check(statusItemTitle(for: .on(Warmth(0)!), showWarmthInBar: true) == "0%", "the bar shows 0% when warmth is on at 0")
@@ -108,7 +105,7 @@ check(menuBarTitleReveal(current: "", previous: "50%", visible: true) == MenuBar
 check(menuBarTitleSeconds == 3, "the bar percent hides after 3 seconds")
 check(menuBarWarmthShown(in: "") && menuBarWarmthShown(in: "icon horizon\n"), "a menubar file without warmth stays shown")
 check(menuBarWarmthShown(in: "warmth off\n") == false, "warmth off hides the bar percent")
-check(menuBarText(settingWarmth: false, in: "icon horizon\n") == "icon horizon\nwarmth off\n", "warmth off keeps the other menubar lines")
+check(menuBarText(setting: "warmth", value: "off", in: "icon horizon\n") == "icon horizon\nwarmth off\n", "warmth off keeps the other menubar lines")
 check(barTint(in: "") == .accent && barTint(in: "icon horizon\n") == .accent, "a menubar file without tint follows the accent")
 check(barTint(in: "tint accent\n") == .accent, "tint accent follows the accent")
 check(barTint(in: "tint blue\n") == .primary(.blue), "tint blue is the blue primary")
@@ -117,23 +114,19 @@ check(barTint(in: "tint custom ff8000\n") == .custom(red: 255, green: 128, blue:
 check(barTint(in: "tint custom FF00AA\n") == .custom(red: 255, green: 0, blue: 170), "a custom tint accepts uppercase hex")
 check(barTint(in: "tint nope\n") == .accent && barTint(in: "tint custom zz\n") == .accent, "a bad tint line follows the accent")
 check(
-  menuBarText(settingTint: .primary(.red), in: "icon horizon\nwarmth on\n") == "icon horizon\ntint red\nwarmth on\n",
+  menuBarText(setting: "tint", value: barTintText(.primary(.red)), in: "icon horizon\nwarmth on\n") == "icon horizon\ntint red\nwarmth on\n",
   "a primary tint keeps the other menubar lines"
 )
 check(
-  menuBarText(settingTint: .custom(red: 1, green: 2, blue: 3), in: "warmth off\n") == "tint custom 010203\nwarmth off\n",
+  menuBarText(setting: "tint", value: barTintText(.custom(red: 1, green: 2, blue: 3)), in: "warmth off\n") == "tint custom 010203\nwarmth off\n",
   "a custom tint is saved as hex"
 )
 check(
-  menuBarText(settingWarmth: false, in: "tint blue\n") == "tint blue\nwarmth off\n",
+  menuBarText(setting: "warmth", value: "off", in: "tint blue\n") == "tint blue\nwarmth off\n",
   "warmth off keeps the tint line"
 )
 
-check(ScheduleMode.off.segment == 0 && ScheduleMode.off.rawValue == 0, "Off is the first segment and mode 0")
-check(ScheduleMode.custom.segment == 1 && ScheduleMode.custom.rawValue == 2, "Custom is the second segment and mode 2")
-check(ScheduleMode.sunsetToSunrise.segment == 2 && ScheduleMode.sunsetToSunrise.rawValue == 1, "Sunset to Sunrise is the third segment and mode 1")
-check(ScheduleMode(segment: 0) == .off && ScheduleMode(segment: 1) == .custom && ScheduleMode(segment: 2) == .sunsetToSunrise, "segments map back onto modes")
-check(ScheduleMode(segment: -1) == nil && ScheduleMode(segment: 3) == nil, "any other segment is not a schedule")
+check(ScheduleMode.off.rawValue == 0 && ScheduleMode.sunsetToSunrise.rawValue == 1 && ScheduleMode.custom.rawValue == 2, "schedule raw values match CoreBrightness modes")
 
 check(rampControls(licensed: false, schedule: .custom) == RampControls(maxEnabled: false, fullAtEnabled: false, showsPro: true), "an unlicensed ramp is locked and badged")
 check(rampControls(licensed: true, schedule: .off) == RampControls(maxEnabled: true, fullAtEnabled: false, showsPro: false), "a licensed Off schedule enables Max only")
@@ -456,7 +449,7 @@ do {
   check(second == 50, "hold tick 45 -> 50")
   let commit = hold.release()
   check(commit == 50, "release commits 50")
-  check(!hold.isHolding, "hold cleared")
+  check(hold.direction == 0, "hold cleared")
 }
 
 do {
@@ -694,9 +687,9 @@ check(licenseLineToShow(licensed: false, until: nil, renewingSoon: false, held: 
 let seat = LicenseLine.notice("Use this code on the other Mac.", .secondary)
 check(licenseLineText(seat) == "Use this code on the other Mac." && licenseLineTone(seat) == .secondary, "a seat code tells the user to use it on the other Mac")
 let freeMacs = otherMacsShown(licensed: false)
-check(!freeMacs.addAnother && !freeMacs.redeemHere, "a free Mac does not show Other Macs")
+check(!freeMacs.addAnother, "a free Mac does not show Other Macs")
 let activeMac = otherMacsShown(licensed: true)
-check(activeMac.addAnother && !activeMac.redeemHere, "an active token adds a Mac and hides the code field")
+check(activeMac.addAnother, "an active token can add a Mac")
 
 let trialFull = licenseLineToShow(licensed: false, until: nil, renewingSoon: false, trialDaysLeft: 14, held: nil)
 check(trialFull == .trial(14) && licenseLineText(trialFull) == "Free trial · 14 days left" && licenseLineTone(trialFull) == .green, "a 14-day trial shows green days left")

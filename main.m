@@ -86,7 +86,7 @@ static BOOL startDaemon(void) {
 
 static const int kReplyTimeout = 2;
 
-static int talk(const char *line, char *reply, size_t cap, BOOL whole) {
+static int talk(const char *line, char *reply, size_t cap) {
   NSString *sock = [[NSHomeDirectory()
       stringByAppendingPathComponent:@"Library/Application Support/nightshift"]
       stringByAppendingPathComponent:@"nightshiftd.sock"];
@@ -127,41 +127,28 @@ static int talk(const char *line, char *reply, size_t cap, BOOL whole) {
     return 1;
   }
 
-  size_t used = 0;
-  while (used + 1 < cap) {
-    ssize_t n;
-    do {
-      n = read(fd, reply + used, cap - 1 - used);
-    } while (n < 0 && errno == EINTR);
-    if (n <= 0) {
-      break;
-    }
-    used += (size_t)n;
-    if (!whole) {
-      break;
-    }
-  }
+  ssize_t n;
+  do {
+    n = read(fd, reply, cap - 1);
+  } while (n < 0 && errno == EINTR);
   close(fd);
-  if (used == 0) {
+  if (n <= 0) {
     return 1;
   }
-  reply[used] = '\0';
+  reply[(size_t)n] = '\0';
   char *nl = strchr(reply, '\n');
   if (nl == NULL) {
     return 1;
   }
-  if (!whole) {
-    *nl = '\0';
-  }
-  if (reply[0] == '\0' || strcmp(reply, "failed") == 0 ||
-      strncmp(reply, "failed\n", 7) == 0) {
+  *nl = '\0';
+  if (reply[0] == '\0' || strcmp(reply, "failed") == 0) {
     return 1;
   }
   return 0;
 }
 
-static int askMode(const char *line, char *reply, size_t cap, BOOL whole) {
-  int sent = talk(line, reply, cap, whole);
+static int ask(const char *line, char *reply, size_t cap) {
+  int sent = talk(line, reply, cap);
   if (sent != -1) {
     return sent;
   }
@@ -170,16 +157,12 @@ static int askMode(const char *line, char *reply, size_t cap, BOOL whole) {
   }
   for (int i = 0; i < 50; i++) {
     usleep(100000);
-    sent = talk(line, reply, cap, whole);
+    sent = talk(line, reply, cap);
     if (sent != -1) {
       return sent;
     }
   }
   return -1;
-}
-
-static int ask(const char *line, char *reply, size_t cap) {
-  return askMode(line, reply, cap, NO);
 }
 
 static void printReply(const char *reply) {
@@ -261,6 +244,7 @@ static void help(void) {
       "  warmth max 60          Set the warmth the evening ramp climbs to\n"
       "  warmth ramp 8:30pm     Reach the max at 8:30 PM\n"
       "  warmth license         Show whether the ramp is unlocked\n"
+      "  warmth license <code>  Redeem a 10-character join code, or save a token\n"
       "  warmth license id      Show this Mac's install ID, for support\n"
       "  warmth license secret [--replace]\n"
       "                         Enter the install secret support gave you\n"
@@ -284,7 +268,8 @@ static void help(void) {
       "License:\n"
       "  Setting a warmth is free. The evening ramp is paid: warmth max,\n"
       "  warmth ramp, and the climb to the max. warmth buy opens\n"
-      "  checkout and saves the token. warmth license <token> saves one\n"
+      "  checkout and saves the token. warmth license <code> redeems a\n"
+      "  15-minute join code from another Mac (up to 3 Macs) or saves a token\n"
       "  you already have. warmth license secret reads a secret from\n"
       "  support from the keyboard (not shown) or one line of a pipe, never\n"
       "  the command line, saves it, and fetches the license. It won't\n"
@@ -385,29 +370,19 @@ static int licenseSecret(BOOL replace) {
   return 1;
 }
 
-static BOOL parseValue(const char *s, long min, long max, long *out) {
-  char *end = NULL;
-  long value = strtol(s, &end, 10);
-  if (end == s || *end != '\0' || value < min || value > max) {
-    return NO;
-  }
-  *out = value;
-  return YES;
-}
-
 int main(int argc, const char *argv[]) {
   @autoreleasepool {
     readHourCycle();
     if (argc == 1) {
       char reply[64];
-      int sent = talk("status\n", reply, sizeof(reply), NO);
+      int sent = talk("status\n", reply, sizeof(reply));
       if (sent == 0) {
         printStatus(reply);
         return 0;
       }
       fprintf(stderr, sent < 0 ? "Warmth isn't running\n"
                                  "Open Warmth.app, or set a warmth with warmth <0-100>\n"
-                               : "failed to reach Nightshift\n");
+                               : "failed to reach Warmth\n");
       return 1;
     }
 
@@ -459,7 +434,9 @@ int main(int argc, const char *argv[]) {
                                       [NSCharacterSet whitespaceAndNewlineCharacterSet]];
         NSString *out = nil;
         NSString *err = nil;
-        int saved = rampInstallReported(token, &out, &err);
+        int saved = rampSeatCodeWellFormed(token)
+                        ? (rampRedeemSeatCode(token, &out, &err) == 0 ? 0 : 1)
+                        : rampInstallReported(token, &out, &err);
         if (out != nil) {
           printf("%s\n", out.UTF8String);
         }
@@ -551,7 +528,7 @@ int main(int argc, const char *argv[]) {
 
     if (argc == 3 && strcmp(argv[1], "max") == 0) {
       long value = 0;
-      if (!parseValue(argv[2], 1, 100, &value)) {
+      if (!parseNumber(argv[2], 1, 100, &value)) {
         usage();
         return 1;
       }
@@ -597,7 +574,7 @@ int main(int argc, const char *argv[]) {
       }
       if (sent == 0) {
         long saved = 0;
-        if (parseValue(reply, 0, 1439, &saved) && saved == minute) {
+        if (parseNumber(reply, 0, 1439, &saved) && saved == minute) {
           printf("Full at %s\n", clockString(minute).UTF8String);
           return 0;
         }
@@ -624,7 +601,7 @@ int main(int argc, const char *argv[]) {
       }
       char line[32];
       char reply[32];
-      snprintf(line, sizeof(line), argc == 2 ? "schedule\n" : "schedule %s\n",
+      snprintf(line, sizeof(line), "schedule%s%s\n", argc == 2 ? "" : " ",
                argc == 2 ? "" : argv[2]);
       return finishReply(ask(line, reply, sizeof(reply)), reply,
                          "failed to set the schedule", argc == 3);
@@ -637,7 +614,7 @@ int main(int argc, const char *argv[]) {
       }
       char line[16];
       char reply[16];
-      snprintf(line, sizeof(line), argc == 2 ? "clock\n" : "clock %s\n",
+      snprintf(line, sizeof(line), "clock%s%s\n", argc == 2 ? "" : " ",
                argc == 2 ? "" : argv[2]);
       return finishReply(ask(line, reply, sizeof(reply)), reply,
                          "failed to set the clock", argc == 3);
@@ -650,7 +627,7 @@ int main(int argc, const char *argv[]) {
       }
       char line[16];
       char reply[16];
-      snprintf(line, sizeof(line), argc == 2 ? "login\n" : "login %s\n",
+      snprintf(line, sizeof(line), "login%s%s\n", argc == 2 ? "" : " ",
                argc == 2 ? "" : argv[2]);
       return finishReply(ask(line, reply, sizeof(reply)), reply,
                          "failed to set login", argc == 3);
@@ -663,7 +640,7 @@ int main(int argc, const char *argv[]) {
       }
       char line[16];
       char reply[16];
-      snprintf(line, sizeof(line), argc == 2 ? "dark\n" : "dark %s\n",
+      snprintf(line, sizeof(line), "dark%s%s\n", argc == 2 ? "" : " ",
                argc == 2 ? "" : argv[2]);
       return finishReply(ask(line, reply, sizeof(reply)), reply,
                          "failed to set Dark mode", argc == 3);
@@ -676,7 +653,7 @@ int main(int argc, const char *argv[]) {
       }
       char line[16];
       char reply[16];
-      snprintf(line, sizeof(line), argc == 2 ? "tone\n" : "tone %s\n",
+      snprintf(line, sizeof(line), "tone%s%s\n", argc == 2 ? "" : " ",
                argc == 2 ? "" : argv[2]);
       return finishReply(ask(line, reply, sizeof(reply)), reply,
                          "failed to set True Tone", argc == 3);
@@ -687,7 +664,7 @@ int main(int argc, const char *argv[]) {
       return 1;
     }
     long value = 0;
-    if (!parseValue(argv[1], 0, 100, &value)) {
+    if (!parseNumber(argv[1], 0, 100, &value)) {
       usage();
       return 1;
     }

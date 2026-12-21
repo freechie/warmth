@@ -16,10 +16,6 @@
 // Plain C on purpose (no Objective-C), so tests/logic.m can build it with any
 // C compiler. Named .m only so the existing clang -fobjc-arc rules apply.
 
-#if !defined(__APPLE__) && !defined(_POSIX_C_SOURCE)
-#define _POSIX_C_SOURCE 200809L  // mkstemp and fchmod under -std=c11 on glibc
-#endif
-
 #include "NightshiftLogic.h"
 #include <limits.h>
 #include <errno.h>
@@ -27,8 +23,6 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
-#include <sys/stat.h>
-#include <unistd.h>
 
 static int between(int from, int to) { return (to - from + 1440) % 1440; }
 
@@ -103,29 +97,6 @@ int nsCommandWarmthDirection(unsigned hotKeyID) {
     return 1;
   }
   return 0;
-}
-
-long nsCommandWarmthStep(void) {
-  return 5;
-}
-
-long nsCommandWarmthNext(long percent, int direction) {
-  if (percent < 0) {
-    percent = 0;
-  }
-  if (percent > 100) {
-    percent = 100;
-  }
-  if (direction == 1 || direction == -1) {
-    percent += direction * nsCommandWarmthStep();
-  }
-  if (percent < 0) {
-    percent = 0;
-  }
-  if (percent > 100) {
-    percent = 100;
-  }
-  return percent;
 }
 
 double nsCommandWarmthRepeatGap(double seconds) {
@@ -299,14 +270,6 @@ static bool parseUnsigned(const char *text, unsigned *out) {
 }
 
 unsigned nsShortcutsParse(const char *text, NSShortcut out[2]) {
-  return nsShortcutsParseRefused(text, out, NULL);
-}
-
-unsigned nsShortcutsParseRefused(const char *text, NSShortcut out[2], char refused[][40]) {
-  if (refused != NULL) {
-    refused[0][0] = '\0';
-    refused[1][0] = '\0';
-  }
   nsShortcutDefault(1, &out[0]);
   nsShortcutDefault(2, &out[1]);
   unsigned found = 0;
@@ -339,23 +302,11 @@ unsigned nsShortcutsParseRefused(const char *text, NSShortcut out[2], char refus
           if (nsShortcutMake(keyCode, modifiers, key, &made)) {
             out[i] = made;
             found |= 1u << i;
-          } else if (refused != NULL && refused[i][0] == '\0' && keyCode < 128 &&
-                     (modifiers & ~kShortcutModifiers) == 0 &&
-                     !nsShortcutAllowed(keyCode, modifiers) &&
-                     !nsShortcutName(keyCode, modifiers, key, refused[i], 40)) {
-            refused[i][0] = '\0';
           }
         }
       }
     }
     line = nl != NULL ? nl + 1 : NULL;
-  }
-  if (refused != NULL) {
-    for (unsigned i = 0; i < 2; i++) {
-      if (found & (1u << i)) {
-        refused[i][0] = '\0';
-      }
-    }
   }
   if (nsShortcutSame(&out[0], &out[1])) {
     nsShortcutDefault(1, &out[0]);
@@ -367,62 +318,6 @@ unsigned nsShortcutsParseRefused(const char *text, NSShortcut out[2], char refus
 
 static bool named(const char *name) {
   return name != NULL && name[0] != '\0';
-}
-
-int nsShortcutDroppedNotice(const char *oldLower, const char *nowLower, const char *oldRaise,
-                            const char *nowRaise, char *buf, size_t size) {
-  bool lower = named(oldLower);
-  bool raise = named(oldRaise);
-  if (lower && raise) {
-    return snprintf(buf, size,
-                    "Your shortcuts %s and %s no longer work. Now using %s and %s.", oldLower,
-                    oldRaise, nowLower != NULL ? nowLower : "", nowRaise != NULL ? nowRaise : "");
-  }
-  if (lower || raise) {
-    const char *now = lower ? nowLower : nowRaise;
-    return snprintf(buf, size, "Your shortcut %s no longer works. Now using %s.",
-                    lower ? oldLower : oldRaise, now != NULL ? now : "");
-  }
-  if (size > 0) {
-    buf[0] = '\0';
-  }
-  return 0;
-}
-
-bool nsShortcutSuggest(unsigned keyCode, unsigned modifiers, const char *key,
-                       const NSShortcut *other, NSShortcutUsable usable, void *context,
-                       NSShortcut *out) {
-  static const unsigned candidates[4] = {
-      kNSHotKeyControl | kNSHotKeyOption,
-      kNSHotKeyOption | kNSHotKeyCommand,
-      kNSHotKeyControl | kNSHotKeyCommand,
-      kNSHotKeyControl | kNSHotKeyOption | kNSHotKeyCommand,
-  };
-  if (out == NULL) {
-    return false;
-  }
-  unsigned pressed = modifiers & kShortcutStrong;
-  unsigned shift = modifiers & kNSHotKeyShift;
-  // First the candidates that keep every pressed modifier (⌘K suggests
-  // ⌥⌘K), then the rest; the list is already fewest modifiers first.
-  for (int pass = 0; pass < 2; pass++) {
-    for (int i = 0; i < 4; i++) {
-      bool keeps = (candidates[i] & pressed) == pressed;
-      if (keeps != (pass == 0)) {
-        continue;
-      }
-      unsigned mods = candidates[i] | shift;
-      NSShortcut made;
-      if (mods == modifiers || !nsShortcutMake(keyCode, mods, key, &made) ||
-          (other != NULL && nsShortcutSame(&made, other)) ||
-          (usable != NULL && !usable(&made, context))) {
-        continue;
-      }
-      *out = made;
-      return true;
-    }
-  }
-  return false;
 }
 
 int nsShortcutRefusal(NSShortcutRefusal why, const char *pressed, const char *suggestion,
@@ -467,37 +362,6 @@ int nsShortcutsFormat(const NSShortcut shortcuts[2], char *buf, size_t size) {
                   shortcuts[0].keyCode, shortcuts[0].modifiers, shortcuts[0].key,
                   kShortcutWords[1], shortcuts[1].keyCode, shortcuts[1].modifiers,
                   shortcuts[1].key);
-}
-
-const char *nsShortcutStateLabel(NSShortcutState state) {
-  switch (state) {
-    case kNSShortcutReady: return "On";
-    case kNSShortcutTakenBySystem: return "Used by macOS";
-    case kNSShortcutTakenByApp: return "Used by another app";
-    case kNSShortcutFailed: return "Couldn't turn on";
-  }
-  return "Couldn't turn on";
-}
-
-int nsShortcutNotice(unsigned hotKeyID, const char *name, NSShortcutState state, char *buf,
-                     size_t size) {
-  const char *what = hotKeyID == 1 ? "lower warmth" : hotKeyID == 2 ? "raise warmth" : "warmth";
-  const char *shown = name != NULL && name[0] != '\0' ? name : "A warmth shortcut";
-  switch (state) {
-    case kNSShortcutReady:
-      if (size > 0) {
-        buf[0] = '\0';
-      }
-      return 0;
-    case kNSShortcutTakenBySystem:
-      return snprintf(buf, size, "%s (%s) is a macOS shortcut. Pick another in Settings.", shown,
-                      what);
-    case kNSShortcutTakenByApp:
-      return snprintf(buf, size, "%s (%s) is already used by another app.", shown, what);
-    case kNSShortcutFailed:
-      break;
-  }
-  return snprintf(buf, size, "%s (%s) couldn't be turned on.", shown, what);
 }
 
 // MARK: Daemon socket commands
@@ -561,71 +425,6 @@ NSDaemonCommand nsDaemonCommand(const char *line) {
     return kNSCommandWarmth;
   }
   return kNSCommandUnknown;
-}
-
-// MARK: Saved settings
-
-bool nsReadSavedNumber(const char *path, long lo, long hi, long *value) {
-  if (path == NULL || value == NULL) {
-    return false;
-  }
-  FILE *file = fopen(path, "r");
-  if (file == NULL) {
-    return false;
-  }
-  char text[64];
-  size_t used = fread(text, 1, sizeof(text) - 1, file);
-  bool more = fgetc(file) != EOF;
-  fclose(file);
-  if (more) {
-    return false;
-  }
-  text[used] = '\0';
-  if (strlen(text) != used) {
-    return false;
-  }
-  char *end = NULL;
-  long parsed = strtol(text, &end, 10);
-  if (end == text) {
-    return false;
-  }
-  while (*end == ' ' || *end == '\n' || *end == '\r') {
-    end++;
-  }
-  if (*end != '\0' || parsed < lo || parsed > hi) {
-    return false;
-  }
-  *value = parsed;
-  return true;
-}
-
-bool nsWriteSavedNumber(const char *path, long value) {
-  if (path == NULL) {
-    return false;
-  }
-  char temp[1100];
-  if (snprintf(temp, sizeof(temp), "%s.XXXXXX", path) >= (int)sizeof(temp)) {
-    return false;
-  }
-  int fd = mkstemp(temp);
-  if (fd < 0) {
-    return false;
-  }
-  char text[32];
-  int length = snprintf(text, sizeof(text), "%ld\n", value);
-  bool ok = length > 0 && write(fd, text, (size_t)length) == (ssize_t)length &&
-            fchmod(fd, S_IRUSR | S_IWUSR) == 0;
-  ok = close(fd) == 0 && ok;
-  if (!ok || rename(temp, path) != 0) {
-    unlink(temp);
-    return false;
-  }
-  return true;
-}
-
-bool nsSectionKept(const char *name) {
-  return name != NULL && (strcmp(name, "schedule") == 0 || strcmp(name, "ramp") == 0 ||
-                          strcmp(name, "appearance") == 0);
 }
 
 // MARK: License server and purchase pages

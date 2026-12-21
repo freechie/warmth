@@ -177,8 +177,6 @@ final class WarmthHotKeys {
   private func finishHold() {
     if let commit = hold.release() {
       onCommit?(commit)
-    } else if let now = currentPercent?() {
-      onCommit?(now)
     }
   }
 

@@ -1254,7 +1254,7 @@ final class MenuPanel: NSView {
   @objc private func currentChanged(_ sender: NSSlider) {
     guard let slider = sender as? ReleaseSlider else { return }
     let value = slider.snapToMid()
-    currentValue.stringValue = "\(value)%"
+    currentValue.stringValue = value == 0 ? "Off" : "\(value)%"
     guard !rendering, slider.shouldCommit, let warmth = Warmth(value) else { return }
     let enabled = rampControls(licensed: snapshot.rampLicensed, schedule: snapshot.schedule).maxEnabled
     if slider.isSettling {

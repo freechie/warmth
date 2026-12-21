@@ -178,7 +178,10 @@ final class CommandListener: @unchecked Sendable {
       return
     }
     var buf = [CChar](repeating: 0, count: 128)
-    let n = read(client, &buf, buf.count - 1)
+    var n = 0
+    repeat {
+      n = read(client, &buf, buf.count - 1)
+    } while n < 0 && errno == EINTR
     guard n > 0 else { return }
     buf[Int(n)] = 0
     guard let nl = buf.firstIndex(of: Int8(UInt8(ascii: "\n"))), nl > 0 else {

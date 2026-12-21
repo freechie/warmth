@@ -150,6 +150,20 @@ if grep -F -q "8:30pm;id" "$err" || grep -F -q "8:30pm;id" "$out"; then
 fi
 rm -f "$out" "$err"
 
+# A 10-character hex code goes to seat redemption; anything else is checked as a token.
+reject "license bad token" "that license was rejected" license not-a-token
+home_code=$(mktemp -d)
+out=$(mktemp)
+err=$(mktemp)
+HOME="$home_code" CFFIXED_USER_HOME="$home_code" "$BIN" license 0123456789 >"$out" 2>"$err"
+code=$?
+if [ "$code" -ne 1 ] || ! grep -F -q "could not reach the license server" "$err" || [ -s "$out" ]; then
+  echo "fail license join code: exit $code"
+  cat "$err" >&2
+  fail=$((fail + 1))
+fi
+rm -rf "$out" "$err" "$home_code"
+
 # Plain nightshift only reports: with no app reachable it says so and
 # starts nothing. A fresh home (CFFIXED_USER_HOME) has no socket.
 home=$(mktemp -d)

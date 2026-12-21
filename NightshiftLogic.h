@@ -41,12 +41,8 @@ int nsDefaultFullAt(int start, int end, int rampClock, int now);
 
 // Hotkey id 1 lowers Night Shift intensity, id 2 raises it.
 // 0 is any other id. The chord is a Carbon hotkey, which does not repeat,
-// so a hold repeats on a timer. The value is the Current slider: whole
-// percents, clamped to 0...100, one step of nsCommandWarmthStep.
+// so a hold repeats on a timer.
 int nsCommandWarmthDirection(unsigned hotKeyID);
-long nsCommandWarmthStep(void);
-// One step of that size, then clamped to 0...100. direction 0 only clamps.
-long nsCommandWarmthNext(long percent, int direction);
 // Seconds between hold repeats. Never faster than 0.02s, so a hold cannot
 // spin the run loop if the system repeat interval is tiny.
 double nsCommandWarmthRepeatGap(double seconds);
@@ -106,26 +102,6 @@ bool nsShortcutName(unsigned keyCode, unsigned modifiers, const char *key, char 
 // line keeps that id's default; the same shortcut on both lines keeps both
 // defaults. Returns a bit per id (1 << (id - 1)) read from text.
 unsigned nsShortcutsParse(const char *text, NSShortcut out[2]);
-// nsShortcutsParse, and refused[i] is the name of id i + 1's line when it was
-// well formed but this build's rule refuses it (an old lone ⌃K, ⌘⇧K, ⌥⇧K),
-// so its default is in use; "" otherwise. refused may be NULL.
-unsigned nsShortcutsParseRefused(const char *text, NSShortcut out[2], char refused[][40]);
-// The one notice for refused saved lines: "Your shortcut ⌃K no longer works.
-// Now using ⌃⌥⌘=." or, for both, "Your shortcuts ⌃K and ⌃J no longer work.
-// Now using ⌃⌥⌘− and ⌃⌥⌘=." NULL or "" old names are skipped; 0 and "" when
-// none. Returns the full length, like snprintf.
-int nsShortcutDroppedNotice(const char *oldLower, const char *nowLower, const char *oldRaise,
-                            const char *nowRaise, char *buf, size_t size);
-// Whether a candidate shortcut is free right now (no macOS or app clash).
-typedef bool (*NSShortcutUsable)(const NSShortcut *shortcut, void *context);
-// A shortcut to suggest instead of keyCode with modifiers: the same key (and
-// ⇧, if pressed) with ⌃⌥, ⌥⌘, ⌃⌘ or ⌃⌥⌘, those that keep every pressed
-// modifier first, fewest added first. Each must pass nsShortcutMake, differ
-// from what was pressed and from other (may be NULL), and pass usable (may
-// be NULL). false, out untouched, when none does.
-bool nsShortcutSuggest(unsigned keyCode, unsigned modifiers, const char *key,
-                       const NSShortcut *other, NSShortcutUsable usable, void *context,
-                       NSShortcut *out);
 // Why the recorder refused a key, for the note under the shortcut.
 typedef enum {
   kNSRefusalOtherApps = 0,  // lone ⌘: "Other apps use ⌘K."
@@ -145,19 +121,6 @@ int nsShortcutRefusal(NSShortcutRefusal why, const char *pressed, const char *su
 // full length, like snprintf.
 int nsShortcutsFormat(const NSShortcut shortcuts[2], char *buf, size_t size);
 bool nsShortcutSame(const NSShortcut *a, const NSShortcut *b);
-
-typedef enum {
-  kNSShortcutReady = 0,
-  kNSShortcutTakenBySystem,  // a macOS shortcut (CopySymbolicHotKeys)
-  kNSShortcutTakenByApp,     // eventHotKeyExistsErr: another app has it
-  kNSShortcutFailed,         // any other registration error
-} NSShortcutState;
-// Short status for Settings: "On" when ready.
-const char *nsShortcutStateLabel(NSShortcutState state);
-// The notice for id's shortcut in state, NUL-terminated and cut to fit.
-// Returns the full length, like snprintf; 0 and "" for ready.
-int nsShortcutNotice(unsigned hotKeyID, const char *name, NSShortcutState state, char *buf,
-                     size_t size);
 
 // MARK: Daemon socket commands
 
@@ -183,25 +146,6 @@ typedef enum {
   kNSCommandWarmth,
 } NSDaemonCommand;
 NSDaemonCommand nsDaemonCommand(const char *line);
-
-// MARK: Saved settings
-
-// The warmth settings in the support folder are one number per file: max
-// (1-100) and full (Full at, minutes 0-1439). Older builds also left a
-// "brightness" file there, and "brightness" in the sections file. Nothing
-// reads the brightness file any more; it is left in place, never parsed,
-// and never rewritten, so it cannot affect warmth.
-//
-// Reads path: one decimal number, optional trailing spaces and newlines,
-// within lo...hi. False for a missing, empty or malformed file.
-bool nsReadSavedNumber(const char *path, long lo, long hi, long *value);
-// Writes "value\n" to path through a temporary file and a rename, owner
-// read/write only. False when any step fails; the old file then stays.
-bool nsWriteSavedNumber(const char *path, long value);
-// Whether a name from the collapsed-sections file is a menu section that
-// still exists ("schedule", "ramp", "appearance"). The old "brightness" is
-// not, so it is dropped on load and gone after the next save.
-bool nsSectionKept(const char *name);
 
 // MARK: License server and purchase pages
 

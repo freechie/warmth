@@ -8,6 +8,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
   private var panel: MenuPanel?
   private var rampTimer: Timer?
+  private var licenseTimer: Timer?
+  private var licenseRefreshing = false
   private var barTitleTimer: Timer?
   private var barTitleText = ""
   private var barTitleVisible = false
@@ -86,12 +88,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     wireHotKeys()
     WarmthHotKeys.shared.start()
     startRampTimer()
+    startLicenseRefreshTimer()
   }
 
   func applicationWillTerminate(_ notification: Notification) {
     barTitleTimer?.invalidate()
+    licenseTimer?.invalidate()
     commands.stop()
     WarmthHotKeys.shared.stop()
+  }
+
+  func application(_ application: NSApplication, open urls: [URL]) {
+    var installed = false
+    for url in urls {
+      guard let scheme = url.scheme?.lowercased(),
+        scheme == "nightshift" || scheme == "warmth",
+        url.host?.lowercased() == "license",
+        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
+        let token = items.first(where: { $0.name == "token" })?.value,
+        !token.isEmpty
+      else { continue }
+      if rampInstallReported(token, nil, nil) == 0 {
+        installed = true
+      }
+    }
+    if installed {
+      let snap = menuFacade?.snapshot() ?? .unavailable
+      show(snap)
+      settings.refresh(snap)
+    }
   }
 
   // After max/full are loaded into RampEngine, before the first tick owns the
@@ -136,6 +161,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     RunLoop.main.add(timer, forMode: .default)
     rampTimer = timer
     timer.fire()
+  }
+
+  private func startLicenseRefreshTimer() {
+    let timer = Timer(
+      timeInterval: 3600,
+      target: self,
+      selector: #selector(licenseRefreshTimerFired(_:)),
+      userInfo: nil,
+      repeats: true
+    )
+    RunLoop.main.add(timer, forMode: .default)
+    licenseTimer = timer
+    refreshLicenseIfNeeded()
+  }
+
+  @objc private func licenseRefreshTimerFired(_ timer: Timer) {
+    refreshLicenseIfNeeded()
+  }
+
+  private func refreshLicenseIfNeeded() {
+    guard !licenseRefreshing, rampLicenseNeedsRefresh() else { return }
+    licenseRefreshing = true
+    DispatchQueue.global(qos: .utility).async { [weak self] in
+      let updated = rampTakeLicenseUpdate(nil, nil) == 0
+      DispatchQueue.main.async {
+        MainActor.assumeIsolated {
+          guard let self else { return }
+          self.licenseRefreshing = false
+          if updated {
+            let snap = self.menuFacade?.snapshot() ?? .unavailable
+            self.show(snap)
+            self.settings.refresh(snap)
+          }
+        }
+      }
+    }
   }
 
   @objc private func rampTickTimerFired(_ timer: Timer) {
@@ -191,7 +252,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
       self.menuFacade?.stageWarmth(warmth)
       if let button = self.statusItem.button {
         let shown = self.menuFacade?.showWarmthInBar ?? true
-        self.applyBarTitle(shown ? "\(percent)%" : "", to: button)
+        let reading: WarmthReading = percent == 0 ? .off : .on(warmth)
+        self.applyBarTitle(statusItemTitle(for: reading, showWarmthInBar: shown), to: button)
       }
     }
     keys.onCommit = { [weak self] percent in

@@ -1,16 +1,10 @@
 // Unit tests for NightshiftLogic. Plain C so it also builds off macOS:
 //   cc -x c -std=c11 -I. tests/logic.m -x c NightshiftLogic.m -lm
-#if !defined(__APPLE__) && !defined(_POSIX_C_SOURCE)
-#define _POSIX_C_SOURCE 200809L  // mkdtemp under -std=c11 on glibc
-#endif
-
 #include "NightshiftLogic.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
-#include <unistd.h>
 
 static int gFailures = 0;
 static int gChecks = 0;
@@ -87,7 +81,6 @@ static void checkCommandWarmth(void) {
   CHECK_EQ(nsCommandWarmthDirection(2), 1);
   CHECK_EQ(nsCommandWarmthDirection(0), 0);
   CHECK_EQ(nsCommandWarmthDirection(3), 0);
-  CHECK_EQ(nsCommandWarmthStep(), 5);
   CHECK(nsCommandWarmthRepeatGap(0.5) == 0.5);
   CHECK(nsCommandWarmthRepeatGap(0.02) == 0.02);
   CHECK(nsCommandWarmthRepeatGap(0.019) == 0.02);
@@ -115,41 +108,6 @@ static void checkCommandWarmth(void) {
   // once the menu closes instead of being lost.
   CHECK(!nsHotKeyDuringMenu(101.7, 100.0, 108.5, false));
   CHECK(!nsHotKeyDuringMenu(101.7, 100.0, 50.0, false));
-
-  CHECK_EQ(nsCommandWarmthNext(50, 1), 55);
-  CHECK_EQ(nsCommandWarmthNext(50, -1), 45);
-  CHECK_EQ(nsCommandWarmthNext(0, -1), 0);
-  CHECK_EQ(nsCommandWarmthNext(100, 1), 100);
-  CHECK_EQ(nsCommandWarmthNext(3, -1), 0);
-  CHECK_EQ(nsCommandWarmthNext(98, 1), 100);
-  CHECK_EQ(nsCommandWarmthNext(97, 1), 100);
-  CHECK_EQ(nsCommandWarmthNext(2, -1), 0);
-  CHECK_EQ(nsCommandWarmthNext(50, 0), 50);
-  CHECK_EQ(nsCommandWarmthNext(-4, 0), 0);
-  CHECK_EQ(nsCommandWarmthNext(140, 0), 100);
-  CHECK_EQ(nsCommandWarmthNext(140, 1), 100);
-  CHECK_EQ(nsCommandWarmthNext(-8, -1), 0);
-
-  long percent = 0;
-  for (int i = 0; i < 30; i++) {
-    long next = nsCommandWarmthNext(percent, 1);
-    CHECK(next >= 0 && next <= 100);
-    CHECK(next >= percent);
-    CHECK(next - percent == 5 || next == 100);
-    percent = next;
-  }
-  CHECK_EQ(percent, 100);
-  CHECK_EQ(nsCommandWarmthNext(percent, 1), 100);
-  percent = 100;
-  for (int i = 0; i < 30; i++) {
-    long next = nsCommandWarmthNext(percent, -1);
-    CHECK(next >= 0 && next <= 100);
-    CHECK(next <= percent);
-    CHECK(percent - next == 5 || next == 0);
-    percent = next;
-  }
-  CHECK_EQ(percent, 0);
-  CHECK_EQ(nsCommandWarmthNext(percent, -1), 0);
 }
 
 // The string's own length; NULL stays NULL.
@@ -562,137 +520,15 @@ static void checkWarmthShortcuts(void) {
   CHECK(nsShortcutSame(&back[0], &lower));
   CHECK_EQ(nsShortcutsParse("raise 8 4096 C\n", back), 0);
   CHECK(nsShortcutSame(&back[1], &raise));
-  // And the load can say which line it dropped, once, in plain words.
-  char refused[2][40];
-  CHECK_EQ(nsShortcutsParseRefused("lower 40 4096 K\nraise 11 6144 B\n", back, refused), 2);
-  CHECK(strcmp(refused[0], "\u2303K") == 0);
-  CHECK(strcmp(refused[1], "") == 0);
-  CHECK_EQ(nsShortcutsParseRefused("lower 11 768 B\nraise 40 2560 K\n", back, refused), 0);
-  CHECK(strcmp(refused[0], "\u21E7\u2318B") == 0);
-  CHECK(strcmp(refused[1], "\u2325\u21E7K") == 0);
-  // Garbage is not a refused shortcut, and a later good line wins.
-  CHECK_EQ(nsShortcutsParseRefused("lower 999 256 B\nraise 11 6144 B extra\n", back, refused), 0);
-  CHECK(refused[0][0] == '\0' && refused[1][0] == '\0');
-  CHECK_EQ(nsShortcutsParseRefused("lower 40 4096 K\nlower 11 6144 B\n", back, refused), 1);
-  CHECK(refused[0][0] == '\0');
-  CHECK_EQ(nsShortcutsParseRefused(NULL, back, refused), 0);
-  CHECK(refused[0][0] == '\0' && refused[1][0] == '\0');
   // The defaults themselves pass the new rule.
   CHECK(nsShortcutAllowed(lower.keyCode, lower.modifiers));
   CHECK(nsShortcutAllowed(raise.keyCode, raise.modifiers));
-  char notice[200];
-  n = nsShortcutDroppedNotice("\u2303K", lower.name, "", raise.name, notice, sizeof notice);
-  CHECK(strcmp(notice, "Your shortcut \u2303K no longer works. Now using \u2303\u2325\u2318\u2212.") == 0);
-  CHECK_EQ(n, (long)strlen(notice));
-  nsShortcutDroppedNotice(NULL, lower.name, "\u2303J", raise.name, notice, sizeof notice);
-  CHECK(strcmp(notice, "Your shortcut \u2303J no longer works. Now using \u2303\u2325\u2318=.") == 0);
-  nsShortcutDroppedNotice("\u2303K", lower.name, "\u2303J", raise.name, notice, sizeof notice);
-  CHECK(strcmp(notice, "Your shortcuts \u2303K and \u2303J no longer work. Now using "
-                       "\u2303\u2325\u2318\u2212 and \u2303\u2325\u2318=.") == 0);
-  CHECK_EQ(nsShortcutDroppedNotice("", lower.name, NULL, raise.name, notice, sizeof notice), 0);
-  CHECK(notice[0] == '\0');
   char tiny[4];
   n = nsShortcutsFormat(pair, tiny, sizeof tiny);
   CHECK(n > 3 && tiny[3] == '\0');
-
-  // Each failure says which key and why.
-  char buf[160];
-  CHECK_EQ(nsShortcutNotice(1, lower.name, kNSShortcutReady, buf, sizeof buf), 0);
-  CHECK(buf[0] == '\0');
-  nsShortcutNotice(1, lower.name, kNSShortcutTakenBySystem, buf, sizeof buf);
-  CHECK(strcmp(buf, "\u2303\u2325\u2318\u2212 (lower warmth) is a macOS shortcut. Pick "
-                    "another in Settings.") == 0);
-  nsShortcutNotice(2, raise.name, kNSShortcutTakenByApp, buf, sizeof buf);
-  CHECK(strcmp(buf, "\u2303\u2325\u2318= (raise warmth) is already used by another app.") == 0);
-  n = nsShortcutNotice(9, NULL, kNSShortcutFailed, buf, sizeof buf);
-  CHECK(strcmp(buf, "A warmth shortcut (warmth) couldn't be turned on.") == 0);
-  CHECK_EQ(n, (long)strlen(buf));
-  n = nsShortcutNotice(2, raise.name, kNSShortcutTakenByApp, tiny, sizeof tiny);
-  CHECK(n > 3 && tiny[3] == '\0');
-  CHECK(strcmp(nsShortcutStateLabel(kNSShortcutReady), "On") == 0);
-  CHECK(strcmp(nsShortcutStateLabel(kNSShortcutTakenBySystem), "Used by macOS") == 0);
-  CHECK(strcmp(nsShortcutStateLabel(kNSShortcutTakenByApp), "Used by another app") == 0);
-  CHECK(strcmp(nsShortcutStateLabel(kNSShortcutFailed), "Couldn't turn on") == 0);
-}
-
-// Pretend clashes for nsShortcutSuggest: the shortcuts named in a NULL-ended
-// list are taken. Counts each probe.
-typedef struct {
-  const char *const *taken;
-  int probes;
-} Clashes;
-
-static bool notTaken(const NSShortcut *shortcut, void *context) {
-  Clashes *clashes = context;
-  clashes->probes++;
-  for (const char *const *t = clashes->taken; *t != NULL; t++) {
-    if (strcmp(*t, shortcut->name) == 0) {
-      return false;
-    }
-  }
-  return true;
 }
 
 static void checkShortcutRefusals(void) {
-  const unsigned C = kNSHotKeyControl, O = kNSHotKeyOption, M = kNSHotKeyCommand,
-                 S = kNSHotKeyShift;
-  const unsigned K = 0x28, Q = 0x0C;
-  const char *const none[] = {NULL};
-  Clashes clear = {none, 0};
-  NSShortcut tryThis;
-
-  // Each refusal's first choice.
-  CHECK(nsShortcutSuggest(K, M, "K", NULL, notTaken, &clear, &tryThis));  // ⌘K
-  CHECK(strcmp(tryThis.name, "\u2325\u2318K") == 0);
-  CHECK(nsShortcutSuggest(K, 0, "K", NULL, notTaken, &clear, &tryThis));  // K
-  CHECK(strcmp(tryThis.name, "\u2303\u2325K") == 0);
-  CHECK(nsShortcutSuggest(K, C, "K", NULL, notTaken, &clear, &tryThis));  // ⌃K
-  CHECK(strcmp(tryThis.name, "\u2303\u2325K") == 0);
-  CHECK(nsShortcutSuggest(K, O, "K", NULL, notTaken, &clear, &tryThis));  // ⌥K
-  CHECK(strcmp(tryThis.name, "\u2303\u2325K") == 0);
-  CHECK(nsShortcutSuggest(Q, C | M, "Q", NULL, notTaken, &clear, &tryThis));  // ⌃⌘Q
-  CHECK(strcmp(tryThis.name, "\u2303\u2325\u2318Q") == 0);
-  CHECK(nsShortcutSuggest(K, O | M, "K", NULL, notTaken, &clear, &tryThis));  // ⌥⌘K
-  CHECK(strcmp(tryThis.name, "\u2303\u2325\u2318K") == 0);
-  // ⇧ stays, since the typed label came with it.
-  CHECK(nsShortcutSuggest(K, C | S, "K", NULL, notTaken, &clear, &tryThis));
-  CHECK(strcmp(tryThis.name, "\u2303\u2325\u21E7K") == 0);
-  // Every suggestion passes the rule itself.
-  for (unsigned code = 0; code < 128; code++) {
-    for (unsigned m = 0; m <= (C | O | M | S); m += 256) {
-      if ((m & ~(C | O | M | S)) != 0) {
-        continue;
-      }
-      if (nsShortcutSuggest(code, m, "K", NULL, NULL, NULL, &tryThis)) {
-        CHECK(nsShortcutAllowed(tryThis.keyCode, tryThis.modifiers));
-        CHECK(tryThis.keyCode == code && tryThis.modifiers != m);
-      }
-    }
-  }
-
-  // A taken candidate is skipped for the next one; the other key's too.
-  const char *const takenTwo[] = {"\u2325\u2318K", "\u2303\u2318K", NULL};
-  Clashes some = {takenTwo, 0};
-  CHECK(nsShortcutSuggest(K, M, "K", NULL, notTaken, &some, &tryThis));
-  CHECK(strcmp(tryThis.name, "\u2303\u2325\u2318K") == 0);
-  CHECK_EQ(some.probes, 3);
-  NSShortcut other;
-  CHECK(nsShortcutMake(K, C | O | M, "K", &other));
-  some.probes = 0;
-  CHECK(nsShortcutSuggest(K, M, "K", &other, notTaken, &some, &tryThis));
-  CHECK(strcmp(tryThis.name, "\u2303\u2325K") == 0);  // after the keepers, the rest
-  // None free: no suggestion, out untouched.
-  const char *const takenAll[] = {"\u2303\u2325K", "\u2325\u2318K", "\u2303\u2318K",
-                                  "\u2303\u2325\u2318K", NULL};
-  Clashes all = {takenAll, 0};
-  NSShortcut untouched = other;
-  CHECK(!nsShortcutSuggest(K, M, "K", NULL, notTaken, &all, &untouched));
-  CHECK(nsShortcutSame(&untouched, &other));
-  CHECK_EQ(all.probes, 4);
-  // A key with no label has no suggestion.
-  CHECK(!nsShortcutSuggest(0x0B, M, "", NULL, NULL, NULL, &tryThis));
-  CHECK(!nsShortcutSuggest(0x0B, M, NULL, NULL, NULL, NULL, &tryThis));
-
   // The notes, word for word.
   char buf[160];
   int n = nsShortcutRefusal(kNSRefusalOtherApps, "\u2318K", "\u2325\u2318K", buf, sizeof buf);
@@ -723,99 +559,6 @@ static void checkShortcutRefusals(void) {
   char tiny[4];
   n = nsShortcutRefusal(kNSRefusalApp, "\u2325\u2318K", "\u2303\u2325\u2318K", tiny, sizeof tiny);
   CHECK(n > 3 && tiny[3] == '\0');
-}
-
-// A pretend panel. sticky reads ignore writes (a cached brightness). echo
-static bool writeFile(const char *dir, const char *name, const char *text) {
-  char path[1024];
-  snprintf(path, sizeof(path), "%s/%s", dir, name);
-  FILE *file = fopen(path, "w");
-  if (file == NULL) {
-    return false;
-  }
-  bool ok = fputs(text, file) >= 0;
-  return fclose(file) == 0 && ok;
-}
-
-static bool fileIs(const char *dir, const char *name, const char *want) {
-  char path[1024];
-  snprintf(path, sizeof(path), "%s/%s", dir, name);
-  FILE *file = fopen(path, "r");
-  if (file == NULL) {
-    return false;
-  }
-  char got[256];
-  size_t used = fread(got, 1, sizeof(got) - 1, file);
-  fclose(file);
-  got[used] = '\0';
-  return strcmp(got, want) == 0;
-}
-
-// A support folder left by a build that still had brightness: per-display
-// brightness in "brightness" and a collapsed "brightness" menu section.
-// Warmth (max, full) must load from it unchanged, the old section name must
-// drop out, and the next save must succeed without touching the old file.
-static void checkOldBrightnessSettings(void) {
-  char dir[] = "/tmp/nightshift-logic-XXXXXX";
-  CHECK(mkdtemp(dir) != NULL);
-  const char *oldBrightness = "1552 41001 0 55\n610 41159 16843009 30 combined\n";
-  CHECK(writeFile(dir, "max", "40\n"));
-  CHECK(writeFile(dir, "full", "1260\n"));
-  CHECK(writeFile(dir, "brightness", oldBrightness));
-  CHECK(writeFile(dir, "sections", "appearance\nbrightness\nramp\n"));
-  char maxPath[1024];
-  char fullPath[1024];
-  char brightPath[1024];
-  snprintf(maxPath, sizeof(maxPath), "%s/max", dir);
-  snprintf(fullPath, sizeof(fullPath), "%s/full", dir);
-  snprintf(brightPath, sizeof(brightPath), "%s/brightness", dir);
-
-  long max = -1;
-  long full = -1;
-  CHECK(nsReadSavedNumber(maxPath, 1, 100, &max));
-  CHECK_EQ(max, 40);
-  CHECK(nsReadSavedNumber(fullPath, 0, 1439, &full));
-  CHECK_EQ(full, 1260);
-  // The brightness file is not a warmth number and is never taken as one.
-  long stray = -1;
-  CHECK(!nsReadSavedNumber(brightPath, 1, 100, &stray));
-  CHECK_EQ(stray, -1);
-
-  CHECK(nsSectionKept("schedule"));
-  CHECK(nsSectionKept("ramp"));
-  CHECK(nsSectionKept("appearance"));
-  CHECK(!nsSectionKept("brightness"));
-  CHECK(!nsSectionKept(""));
-  CHECK(!nsSectionKept(NULL));
-
-  // The next save works, round-trips, is owner-only, and leaves the rest.
-  CHECK(nsWriteSavedNumber(maxPath, 45));
-  max = -1;
-  CHECK(nsReadSavedNumber(maxPath, 1, 100, &max));
-  CHECK_EQ(max, 45);
-  CHECK(fileIs(dir, "max", "45\n"));
-  struct stat info;
-  CHECK(stat(maxPath, &info) == 0 && (info.st_mode & 0777) == 0600);
-  CHECK(nsWriteSavedNumber(fullPath, 1290));
-  CHECK(nsReadSavedNumber(fullPath, 0, 1439, &full));
-  CHECK_EQ(full, 1290);
-  CHECK(fileIs(dir, "brightness", oldBrightness));
-
-  // Malformed and out-of-range values are refused, never half-read.
-  CHECK(writeFile(dir, "max", "0\n"));
-  CHECK(!nsReadSavedNumber(maxPath, 1, 100, &max));
-  CHECK(writeFile(dir, "max", "40 brightness\n"));
-  CHECK(!nsReadSavedNumber(maxPath, 1, 100, &max));
-  CHECK(!nsReadSavedNumber("/nonexistent/nightshift/max", 1, 100, &max));
-  CHECK(!nsWriteSavedNumber("/nonexistent/nightshift/max", 40));
-
-  const char *names[] = {"max", "full", "brightness", "sections"};
-  for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
-    char path[1024];
-    snprintf(path, sizeof(path), "%s/%s", dir, names[i]);
-    unlink(path);
-  }
-  CHECK(rmdir(dir) == 0);
 }
 
 // The socket's commands after brightness came out. The removed brightness
@@ -849,7 +592,6 @@ int main(void) {
   checkShortcutRefusals();
   checkRamp();
   checkCommandWarmth();
-  checkOldBrightnessSettings();
   checkDaemonCommands();
   checkHosts();
   checkWorkspaceOpens();

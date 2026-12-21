@@ -23,8 +23,6 @@ struct WarmthHold: Equatable {
   var keyCode: UInt32 = 0
   var keyReadable = false
 
-  var isHolding: Bool { direction != 0 }
-
   // Returns the percent to preview, or nil when nothing changed.
   mutating func press(
     direction newDirection: Int,

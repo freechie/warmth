@@ -6,24 +6,6 @@ enum ScheduleMode: Int, Equatable {
   case off = 0
   case sunsetToSunrise = 1
   case custom = 2
-
-  // Segment order is Off, Custom, Sunset to Sunrise.
-  var segment: Int {
-    switch self {
-    case .off: 0
-    case .custom: 1
-    case .sunsetToSunrise: 2
-    }
-  }
-
-  init?(segment: Int) {
-    switch segment {
-    case 0: self = .off
-    case 1: self = .custom
-    case 2: self = .sunsetToSunrise
-    default: return nil
-    }
-  }
 }
 
 enum MenuSection: String, Hashable {
@@ -157,10 +139,6 @@ func menuBarWarmthShown(in text: String) -> Bool {
   return value == "on"
 }
 
-func menuBarText(settingWarmth shown: Bool, in existing: String) -> String {
-  menuBarText(setting: "warmth", value: shown ? "on" : "off", in: existing)
-}
-
 // Accent follows System Settings. A primary is one of the system colors.
 // Custom is the color from the macOS color picker, stored as rrggbb.
 enum BarPrimary: String, Equatable, CaseIterable {
@@ -203,10 +181,6 @@ func barTintText(_ tint: BarTint) -> String {
   case .custom(let red, let green, let blue):
     String(format: "custom %02x%02x%02x", red, green, blue)
   }
-}
-
-func menuBarText(settingTint tint: BarTint, in existing: String) -> String {
-  menuBarText(setting: "tint", value: barTintText(tint), in: existing)
 }
 
 func menuBarPrefs(in text: String) -> [String: String] {
@@ -290,16 +264,14 @@ enum LicenseLine: Equatable {
   case notice(String, LicenseTone)
 }
 
-// Other Macs is only the licensed Mac adding a seat. A free Mac sees nothing.
-// A Mac that already holds the token does not enter a code on this page.
-// Hiding the field does not license the ramp.
+// Other Macs is only the licensed Mac adding a seat. A free Mac sees nothing;
+// the second Mac redeems the code via `warmth license <code>`.
 struct OtherMacsShown: Equatable {
   var addAnother: Bool
-  var redeemHere: Bool
 }
 
 func otherMacsShown(licensed: Bool) -> OtherMacsShown {
-  OtherMacsShown(addAnother: licensed, redeemHere: false)
+  OtherMacsShown(addAnother: licensed)
 }
 
 func licenseLineToShow(

@@ -84,19 +84,6 @@ static void checkParsers(void) {
   expectBool(@"parseNumber empty", parseNumber("", 0, 100, &number), NO);
   expectBool(@"parseNumber null", parseNumber(NULL, 0, 100, &number), NO);
 
-  long maxv = 0;
-  expectBool(@"parseMax 60", parseMaxText(@"60", &maxv), YES);
-  expectLong(@"parseMax 60 value", maxv, 60);
-  expectBool(@"parseMax percent", parseMaxText(@"60%", &maxv), YES);
-  expectLong(@"parseMax percent value", maxv, 60);
-  expectBool(@"parseMax spaced", parseMaxText(@" 60 % ", &maxv), YES);
-  expectLong(@"parseMax spaced value", maxv, 60);
-  expectBool(@"parseMax 1", parseMaxText(@"1", &maxv), YES);
-  expectBool(@"parseMax 100", parseMaxText(@"100", &maxv), YES);
-  expectBool(@"parseMax 0", parseMaxText(@"0", &maxv), NO);
-  expectBool(@"parseMax 101", parseMaxText(@"101", &maxv), NO);
-  expectBool(@"parseMax inject", parseMaxText(@"60;reboot", &maxv), NO);
-
   int minute = -1;
   expectBool(@"clock 8:30pm", parseClockText(@"8:30pm", &minute), YES);
   expectLong(@"clock 8:30pm value", minute, 20 * 60 + 30);
@@ -124,12 +111,6 @@ static void checkMath(void) {
   expectBool(@"window inside", insideWindow(22 * 60, 6 * 60, 23 * 60), YES);
   expectBool(@"window end", insideWindow(22 * 60, 6 * 60, 6 * 60), NO);
   expectBool(@"window empty", insideWindow(10 * 60, 10 * 60, 10 * 60), NO);
-  expectBool(@"before full at", holdingFullAt(18 * 60, 8 * 60, 22 * 60, 21 * 60), NO);
-  expectBool(@"at full at", holdingFullAt(18 * 60, 8 * 60, 22 * 60, 22 * 60), YES);
-  expectBool(@"after full at", holdingFullAt(18 * 60, 8 * 60, 22 * 60, 23 * 60 + 30), YES);
-  expectBool(@"holding next morning", holdingFullAt(18 * 60, 8 * 60, 22 * 60, 7 * 60), YES);
-  expectBool(@"holding outside", holdingFullAt(18 * 60, 8 * 60, 22 * 60, 12 * 60), NO);
-  expectBool(@"full at outside", holdingFullAt(18 * 60, 8 * 60, 10 * 60, 23 * 60), NO);
 
   expectLong(@"glide unset", glideWarmth(-1, 120, 1, 90, 0), -1);
   expectLong(@"glide done", glideWarmth(0, 0, 1, 90, 0), 90);
@@ -137,36 +118,6 @@ static void checkMath(void) {
   expectLong(@"glide down", glideWarmth(0, 90, 60, 40, 30), 54);
   expectLong(@"glide floor", glideWarmth(0, 10, 0, 5, 0), 1);
   expectLong(@"glide cap", glideWarmth(0, 2, 100, 200, 1), 100);
-  expectLong(@"now stays below max", warmthCappedByMax(40, 90), 40);
-  expectLong(@"now stays at max", warmthCappedByMax(90, 90), 90);
-  expectLong(@"now follows max down", warmthCappedByMax(70, 40), 40);
-  expectLong(@"off stays off", warmthCappedByMax(0, 1), 0);
-  expectLong(@"now follows max to 1", warmthCappedByMax(100, 1), 1);
-
-  int hour = 0;
-  int min = 0;
-  BOOL pm = NO;
-  splitClock(0, NO, &hour, &min, &pm);
-  expectLong(@"split 12am hour", hour, 12);
-  expectLong(@"split 12am min", min, 0);
-  expectBool(@"split 12am pm", pm, NO);
-  expectLong(@"join 12am", joinClock(NO, 12, 0, NO), 0);
-
-  splitClock(12 * 60, NO, &hour, &min, &pm);
-  expectLong(@"split 12pm hour", hour, 12);
-  expectBool(@"split 12pm pm", pm, YES);
-  expectLong(@"join 12pm", joinClock(NO, 12, 0, YES), 12 * 60);
-
-  splitClock(20 * 60 + 30, NO, &hour, &min, &pm);
-  expectLong(@"split 8:30 hour", hour, 8);
-  expectLong(@"split 8:30 min", min, 30);
-  expectBool(@"split 8:30 pm", pm, YES);
-  expectLong(@"join 8:30", joinClock(NO, 8, 30, YES), 20 * 60 + 30);
-
-  splitClock(20 * 60 + 30, YES, &hour, &min, &pm);
-  expectLong(@"split 20:30 hour", hour, 20);
-  expectLong(@"split 20:30 min", min, 30);
-  expectLong(@"join 20:30", joinClock(YES, 20, 30, NO), 20 * 60 + 30);
 }
 
 static void checkSentences(void) {

@@ -118,21 +118,6 @@ BOOL parseNumber(const char *s, long min, long max, long *out) {
   return YES;
 }
 
-BOOL parseMaxText(NSString *text, long *out) {
-  if (!onlyChars(text, @"0123456789% \t", 8)) {
-    return NO;
-  }
-  NSString *trimmed = [text
-      stringByTrimmingCharactersInSet:[NSCharacterSet
-                                           whitespaceAndNewlineCharacterSet]];
-  if ([trimmed hasSuffix:@"%"]) {
-    trimmed = [[trimmed substringToIndex:trimmed.length - 1]
-        stringByTrimmingCharactersInSet:
-            [NSCharacterSet whitespaceAndNewlineCharacterSet]];
-  }
-  return parseNumber(trimmed.UTF8String, 1, 100, out);
-}
-
 BOOL parseClockText(NSString *text, int *out) {
   if (out == NULL ||
       !onlyChars(text, @"0123456789:apmAPM. \u00a0\u202f\u2007\u2009", 32)) {
@@ -201,18 +186,6 @@ BOOL insideWindow(int start, int end, int now) {
   return minutesBetween(start, now) < length;
 }
 
-BOOL holdingFullAt(int start, int end, int fullAt, int now) {
-  int length = minutesBetween(start, end);
-  if (fullAt < 0 || now < 0 || length == 0 || !insideWindow(start, end, now)) {
-    return NO;
-  }
-  int untilFull = minutesBetween(start, fullAt);
-  if (untilFull > length) {
-    return NO;
-  }
-  return minutesBetween(start, now) >= untilFull;
-}
-
 long glideWarmth(int fromMinute, int toMinute, long fromValue, long maxv,
                  int now) {
   if (fromMinute < 0 || toMinute < 0) {
@@ -231,33 +204,6 @@ long glideWarmth(int fromMinute, int toMinute, long fromValue, long maxv,
     return 100;
   }
   return value;
-}
-
-long warmthCappedByMax(long now, long maxv) {
-  return maxv < now ? maxv : now;
-}
-
-void splitClock(int minute, BOOL h24, int *hour, int *min, BOOL *pm) {
-  int h = minute / 60;
-  *min = minute % 60;
-  *pm = h >= 12;
-  if (h24) {
-    *hour = h;
-    return;
-  }
-  int hr = h % 12;
-  *hour = hr == 0 ? 12 : hr;
-}
-
-int joinClock(BOOL h24, int hour, int min, BOOL pm) {
-  if (h24) {
-    return hour * 60 + min;
-  }
-  int h = hour % 12;
-  if (pm) {
-    h += 12;
-  }
-  return h * 60 + min;
 }
 
 static int gHourCycle = 0;
@@ -654,21 +600,13 @@ NSString *rampLicenseUntil(void) {
 
 BOOL rampLicenseRenewingSoon(void) {
   NSString *until = rampLicenseUntil();
-  if (until == nil) {
+  time_t end = 0;
+  time_t today = 0;
+  if (until == nil || !parseUTCDay(until, &end) || !parseUTCDay(rampToday(), &today)) {
     return NO;
   }
-  NSDateFormatter *fmt = [[NSDateFormatter alloc] init];
-  fmt.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
-  fmt.timeZone = [NSTimeZone timeZoneWithAbbreviation:@"UTC"];
-  fmt.dateFormat = @"yyyy-MM-dd";
-  fmt.lenient = NO;
-  NSDate *end = [fmt dateFromString:until];
-  NSDate *today = [fmt dateFromString:[fmt stringFromDate:[NSDate date]]];
-  if (end == nil || today == nil) {
-    return NO;
-  }
-  NSTimeInterval gap = [end timeIntervalSinceDate:today];
-  return gap >= 0 && gap <= 14 * 24 * 60 * 60;
+  long long gap = (long long)end - (long long)today;
+  return gap >= 0 && gap <= 14LL * 24 * 60 * 60;
 }
 
 BOOL rampLicenseNeedsRefresh(void) {
@@ -1150,6 +1088,9 @@ static NSData *httpJSON(NSString *method, NSString *urlString, NSData *body,
                         NSString *secret, NSInteger *status, NSString **serverTime) {
   NSURL *url = urlString != nil ? [NSURL URLWithString:urlString] : nil;
   if (url == nil) {
+    if (status != NULL) {
+      *status = -1;
+    }
     return nil;
   }
   NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
@@ -1167,7 +1108,7 @@ static NSData *httpJSON(NSString *method, NSString *urlString, NSData *body,
   __block NSInteger code = 0;
   __block NSString *time = nil;
   __block NSError *failed = nil;
-  [[licenseSession()
+  NSURLSessionDataTask *task = [licenseSession()
       dataTaskWithRequest:request
         completionHandler:^(NSData *received, NSURLResponse *response, NSError *error) {
           failed = error;
@@ -1179,9 +1120,14 @@ static NSData *httpJSON(NSString *method, NSString *urlString, NSData *body,
             }
           }
           dispatch_semaphore_signal(gate);
-        }] resume];
-  if (dispatch_semaphore_wait(gate, dispatch_time(DISPATCH_TIME_NOW, 20 * NSEC_PER_SEC)) != 0 ||
-      failed != nil) {
+        }];
+  [task resume];
+  BOOL timedOut =
+      dispatch_semaphore_wait(gate, dispatch_time(DISPATCH_TIME_NOW, 20 * NSEC_PER_SEC)) != 0;
+  if (timedOut) {
+    [task cancel];
+  }
+  if (timedOut || failed != nil) {
     if (status != NULL) {
       *status = -1;
     }

@@ -320,11 +320,8 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
   private let buyButton = NSButton(title: "Buy", target: nil, action: nil)
   private var licenseCheckout: NSTextField?
   private let addMacButton = NSButton(title: "Add a Mac", target: nil, action: nil)
-  private let redeemButton = NSButton(title: "Add this Mac", target: nil, action: nil)
   private let seatCode = NSTextField(labelWithString: "")
-  private let seatField = NSTextField(string: "")
   private var addSection: NSView?
-  private var redeemSection: NSView?
   // Same width as the Settings cards, centered in the License page.
   private let licenseCardWidth: CGFloat = 480
   private let updateAuto = NSButton(checkboxWithTitle: "Automatically Check For Updates", target: nil, action: nil)
@@ -339,6 +336,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
   private var keyMonitor: Any?
   // Checkout in flight. Refresh keeps "Waiting for checkout…" while unlicensed.
   private var licenseHeld: LicenseLine?
+  private var checkoutPollGeneration = 0
   // Setting the Full at picker to the ramp's minute must not save it.
   private var refreshing = false
 
@@ -528,15 +526,8 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     addMacButton.target = self
     addMacButton.action = #selector(addMac(_:))
     addMacButton.bezelStyle = .rounded
-    redeemButton.target = self
-    redeemButton.action = #selector(redeemMac(_:))
-    redeemButton.bezelStyle = .rounded
     seatCode.font = .monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
     seatCode.isSelectable = true
-    seatField.placeholderString = "Code from your other Mac"
-    seatField.font = .monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
-    seatField.alignment = .center
-    seatField.widthAnchor.constraint(equalToConstant: 180).isActive = true
   }
 
   private func show(page: SettingsPage) {
@@ -673,6 +664,8 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
 
   @objc private func buy(_ sender: NSButton) {
     sender.isEnabled = false
+    checkoutPollGeneration += 1
+    let generation = checkoutPollGeneration
     licenseHeld = .waitingForCheckout
     applyLicenseLine(.waitingForCheckout)
     DispatchQueue.global(qos: .userInitiated).async {
@@ -682,10 +675,17 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
       var stderrLine: NSString?
       let code = rampBeginPurchase(&openURL, &portal, &stdoutLine, &stderrLine)
       let url = openURL as String?
+      let isPortal = portal.boolValue
       let message = stderrLine as String?
       DispatchQueue.main.async {
         MainActor.assumeIsolated {
-          self.finishPurchase(code: Int(code), url: url, message: message)
+          self.finishPurchase(
+            code: Int(code),
+            url: url,
+            portal: isPortal,
+            message: message,
+            generation: generation
+          )
         }
       }
     }
@@ -803,11 +803,24 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     showShortcuts()
   }
 
-  private func finishPurchase(code: Int, url: String?, message: String?) {
-    if code == 1, let url {
+  private func finishPurchase(
+    code: Int,
+    url: String?,
+    portal: Bool,
+    message: String?,
+    generation: Int
+  ) {
+    if code == 0 {
+      licenseHeld = nil
+      onRefresh?()
+    } else if code == 1, let url {
       openAllowed(url)
-    }
-    if code == 2 {
+      if portal {
+        licenseHeld = nil
+      } else {
+        pollCheckoutLicense(generation: generation, remaining: 90)
+      }
+    } else {
       licenseHeld = nil
     }
     buyButton.isEnabled = true
@@ -816,6 +829,55 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     }
     if code == 2, let message, !message.isEmpty {
       applyLicenseLine(.notice(message, .orange))
+    }
+  }
+
+  private func pollCheckoutLicense(generation: Int, remaining: Int) {
+    guard generation == checkoutPollGeneration, licenseHeld == .waitingForCheckout else { return }
+    if rampPaidLicensed() {
+      licenseHeld = nil
+      onRefresh?()
+      if let snapshot = facade?.snapshot() {
+        refresh(snapshot)
+      }
+      return
+    }
+    guard remaining > 0 else {
+      licenseHeld = nil
+      if let snapshot = facade?.snapshot() {
+        refresh(snapshot)
+      }
+      return
+    }
+    DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 2) { [weak self] in
+      var stdoutLine: NSString?
+      var stderrLine: NSString?
+      let got = Int(rampTakeLicenseUpdate(&stdoutLine, &stderrLine))
+      let err = stderrLine as String?
+      DispatchQueue.main.async {
+        MainActor.assumeIsolated {
+          guard let self, generation == self.checkoutPollGeneration else { return }
+          if got == 0 || rampPaidLicensed() {
+            self.licenseHeld = nil
+            self.onRefresh?()
+            if let snapshot = self.facade?.snapshot() {
+              self.refresh(snapshot)
+            }
+            return
+          }
+          if got == 2 {
+            self.licenseHeld = nil
+            if let snapshot = self.facade?.snapshot() {
+              self.refresh(snapshot)
+            }
+            if let err, !err.isEmpty {
+              self.applyLicenseLine(.notice(err, .orange))
+            }
+            return
+          }
+          self.pollCheckoutLicense(generation: generation, remaining: remaining - 1)
+        }
+      }
     }
   }
 
@@ -861,7 +923,6 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     buyButton.title = (paid && soon) ? "Renew" : "Buy"
     let macs = otherMacsShown(licensed: paid)
     addSection?.isHidden = !macs.addAnother
-    redeemSection?.isHidden = !macs.redeemHere
     if !paid {
       seatCode.isHidden = true
       seatCode.stringValue = ""
@@ -1046,25 +1107,20 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     addControls.orientation = .vertical
     addControls.alignment = .trailing
     addControls.spacing = 6
-    let add = row("Another Mac", caption: "A code for the other Mac. It lasts 15 minutes.", control: addControls, width: licenseCardWidth)
-    let redeemLine = NSStackView(views: [seatField, redeemButton])
-    redeemLine.orientation = .horizontal
-    redeemLine.alignment = .centerY
-    redeemLine.spacing = 8
-    let redeem = row("This Mac", caption: nil, control: redeemLine, width: licenseCardWidth)
+    let add = row(
+      "Another Mac",
+      caption: "Run warmth license <code> on the other Mac. Lasts 15 minutes.",
+      control: addControls,
+      width: licenseCardWidth
+    )
     let adding = section("Other Macs", rows: [add], footer: "One purchase covers 3 Macs.", width: licenseCardWidth)
-    let joining = section("Other Macs", rows: [redeem], footer: "One purchase covers 3 Macs.", width: licenseCardWidth)
     addSection = adding
-    redeemSection = joining
-    for card in [adding, joining] {
-      card.setContentHuggingPriority(.required, for: .horizontal)
-      card.setContentCompressionResistancePriority(.required, for: .horizontal)
-      card.widthAnchor.constraint(equalToConstant: licenseCardWidth).isActive = true
-    }
+    adding.setContentHuggingPriority(.required, for: .horizontal)
+    adding.setContentCompressionResistancePriority(.required, for: .horizontal)
+    adding.widthAnchor.constraint(equalToConstant: licenseCardWidth).isActive = true
     return [
       top,
       adding,
-      joining,
     ]
   }
 
@@ -1084,22 +1140,6 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     }
   }
 
-  @objc private func redeemMac(_ sender: NSButton) {
-    let typed = seatField.stringValue
-    sender.isEnabled = false
-    DispatchQueue.global(qos: .userInitiated).async {
-      var stdoutLine: NSString?
-      var stderrLine: NSString?
-      let result = rampRedeemSeatCode(typed, &stdoutLine, &stderrLine)
-      let message = (stderrLine as String?) ?? (stdoutLine as String?)
-      DispatchQueue.main.async {
-        MainActor.assumeIsolated {
-          self.finishRedeem(ok: result == 0, message: message)
-        }
-      }
-    }
-  }
-
   private func finishAddMac(ok: Bool, code: String?, message: String?) {
     addMacButton.isEnabled = true
     if ok, let code, !code.isEmpty {
@@ -1109,20 +1149,6 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
       return
     }
     if let message, !message.isEmpty {
-      applyLicenseLine(.notice(message, .orange))
-    }
-  }
-
-  private func finishRedeem(ok: Bool, message: String?) {
-    redeemButton.isEnabled = true
-    if ok {
-      seatField.stringValue = ""
-      onRefresh?()
-    }
-    if let snapshot = facade?.snapshot() {
-      refresh(snapshot)
-    }
-    if !ok, let message, !message.isEmpty {
       applyLicenseLine(.notice(message, .orange))
     }
   }
@@ -1334,7 +1360,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
   private static let updateMessageKey = "nightshift.update.message"
 
   private static func fetchUpdateNotice(local: String) async -> String? {
-    guard let url = URL(string: "https://api.github.com/repos/freechie/nightshift/releases/latest") else { return nil }
+    guard let url = URL(string: "https://api.github.com/repos/freechie/warmth/releases/latest") else { return nil }
     var request = URLRequest(url: url)
     request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
     request.timeoutInterval = 20
@@ -1394,7 +1420,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     let kind = NSTextField(labelWithString: "Standalone variant")
     kind.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
     kind.textColor = .secondaryLabelColor
-    let message = "This is the standalone Nightshift build. Open source builds are not available yet."
+    let message = "This is the standalone Warmth build. Open source builds are not available yet."
     let text = NSTextField(wrappingLabelWithString: message)
     text.font = .systemFont(ofSize: NSFont.systemFontSize)
     text.preferredMaxLayoutWidth = 252
