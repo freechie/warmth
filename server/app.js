@@ -321,12 +321,13 @@ async function withStoreAsync(change) {
 }
 
 export function saveLicense(installId, fields) {
+  const id = typeof installId === "string" ? installId.toLowerCase() : installId;
   return withStore((store) => {
-    store.installs[installId] = {
-      ...(store.installs[installId] || {}),
+    store.installs[id] = {
+      ...(store.installs[id] || {}),
       ...fields,
     };
-    return store.installs[installId];
+    return store.installs[id];
   });
 }
 
@@ -338,8 +339,12 @@ function utcToday() {
 // install and the row's day counts (finding 6, N2): rows holding an old
 // unbound "ramp:<day>" token were test rows and are not served.
 export function licenseFor(installId) {
-  const row = readStore().installs[installId];
-  return liveLicense(row, installId) ? row : null;
+  if (typeof installId !== "string" || !idPattern.test(installId)) {
+    return null;
+  }
+  const id = installId.toLowerCase();
+  const row = readStore().installs[id];
+  return liveLicense(row, id) ? row : null;
 }
 
 // Whether a row holds a license that is in force today: active, not
@@ -585,8 +590,12 @@ export function resetSecret(installId) {
 }
 
 export function revokeLicense(installId) {
+  if (!idPattern.test(installId || "")) {
+    return null;
+  }
+  const id = installId.toLowerCase();
   return withStore((store) => {
-    const row = store.installs[installId];
+    const row = store.installs[id];
     if (!row) {
       return null;
     }
@@ -711,13 +720,6 @@ function mintSeatCodeInStore(store, installId, presentedHash) {
   return { code, seats: seats.length, cap: seatCap };
 }
 
-export function mintSeatCode(installId, presentedHash) {
-  if (!idPattern.test(installId || "") || !presentedHash) {
-    return { error: "install_id" };
-  }
-  return withStore((store) => mintSeatCodeInStore(store, installId, presentedHash));
-}
-
 async function mintSeatCodeAsync(installId, presentedHash) {
   if (!idPattern.test(installId || "") || !presentedHash) {
     return { error: "install_id" };
@@ -779,17 +781,6 @@ function redeemSeatInStore(store, installId, presentedHash, hash) {
   return { token: seat.token, until: seat.until };
 }
 
-export function redeemSeat(installId, presentedHash, code) {
-  if (!idPattern.test(installId || "") || !presentedHash) {
-    return { error: "install_id" };
-  }
-  const hash = codeHash(code);
-  if (!hash) {
-    return { error: "code" };
-  }
-  return withStore((store) => redeemSeatInStore(store, installId, presentedHash, hash));
-}
-
 async function redeemSeatAsync(installId, presentedHash, code) {
   if (!idPattern.test(installId || "") || !presentedHash) {
     return { error: "install_id" };
@@ -820,10 +811,6 @@ function noteEventInStore(store, eventId) {
   events[eventId] = now;
   store.events = events;
   return true;
-}
-
-export function noteEvent(eventId) {
-  return withStore((store) => noteEventInStore(store, eventId));
 }
 
 async function noteEventAsync(eventId) {
@@ -896,6 +883,7 @@ export async function rememberPaid(installId, untilUnix, details = {}) {
   if (!idPattern.test(installId || "") || !untilUnix) {
     return null;
   }
+  installId = installId.toLowerCase();
   const until = utcDate(untilUnix);
   const { subscription = null, customer = null, secret = null } = details;
   return withStoreAsync((store) => {
@@ -1045,7 +1033,7 @@ export function grantLicense(installId, day, { keepSecret = false } = {}) {
 // its subscriptions is live, on that subscription's day.
 function rememberCanceledInStore(store, installId, subscription) {
   const index = subscriptionIndex(store);
-  let id = installId;
+  let id = typeof installId === "string" ? installId.toLowerCase() : null;
   if (subscription && Object.hasOwn(index, subscription)) {
     if (index[subscription] == null) {
       return null;
@@ -1055,7 +1043,7 @@ function rememberCanceledInStore(store, installId, subscription) {
     // Never attached: a payment for it that arrives later is ignored.
     index[subscription] = null;
   }
-  const row = store.installs[id];
+  const row = id ? store.installs[id] : null;
   if (!row) {
     return null;
   }
@@ -1079,18 +1067,14 @@ function rememberCanceledInStore(store, installId, subscription) {
   return settled;
 }
 
-export function rememberCanceled(installId, subscription) {
-  if (!idPattern.test(installId || "")) {
-    return null;
-  }
-  return withStore((store) => rememberCanceledInStore(store, installId, subscription));
-}
-
 async function rememberCanceledAsync(installId, subscription) {
-  if (!idPattern.test(installId || "")) {
+  const validId = typeof installId === "string" && idPattern.test(installId);
+  if (!validId && !subscription) {
     return null;
   }
-  return withStoreAsync((store) => rememberCanceledInStore(store, installId, subscription));
+  return withStoreAsync((store) =>
+    rememberCanceledInStore(store, validId ? installId.toLowerCase() : null, subscription),
+  );
 }
 
 function idOf(value) {
@@ -1481,25 +1465,26 @@ export function createApp(stripe = stripeClient()) {
       const url = new URL(req.url, publicBase());
       if (req.method === "POST" && url.pathname === "/checkout") {
         const body = JSON.parse((await collect(req)).toString("utf8") || "{}");
-        if (!idPattern.test(body.install_id || "")) {
+        if (typeof body.install_id !== "string" || !idPattern.test(body.install_id)) {
           send(res, 400, { error: "install_id" });
           return;
         }
+        const installId = body.install_id.toLowerCase();
         const presented = secretHash(req.headers["x-nightshift-secret"]);
         if (!presented) {
           send(res, 400, { error: "install secret" });
           return;
         }
-        const stored = readStore().installs[body.install_id];
+        const stored = readStore().installs[installId];
         const owned = Boolean(stored && sameHash(presented, stored.secret_hash));
         // v5 H1, v6 M1: an install whose row holds a secret (or is in use)
         // belongs to that secret. Anyone else is refused before any Stripe
         // call, with a reply that says nothing about it.
-        if (stored && !owned && rowClaimed(stored, body.install_id)) {
+        if (stored && !owned && rowClaimed(stored, installId)) {
           send(res, 409, { error: "contact support" });
           return;
         }
-        const existing = owned ? licenseFor(body.install_id) : null;
+        const existing = owned && liveLicense(stored, installId) ? stored : null;
         // v5 H1: an owned install with no license in force (lapsed, or after
         // reset-secret) buys again; its purchase attaches to its row.
         if (owned && existing) {
@@ -1531,12 +1516,12 @@ export function createApp(stripe = stripeClient()) {
         }
         const session = await stripe.checkout.sessions.create({
           mode: "subscription",
-          client_reference_id: body.install_id,
+          client_reference_id: installId,
           line_items: [{ price: process.env.STRIPE_PRICE_ID, quantity: 1 }],
           success_url: `${publicBase()}/success?session_id={CHECKOUT_SESSION_ID}`,
           cancel_url: `${publicBase()}/cancel`,
           subscription_data: {
-            metadata: { install_id: body.install_id, secret_hash: presented },
+            metadata: { install_id: installId, secret_hash: presented },
           },
         });
         send(res, 200, { url: session.url });
@@ -1547,12 +1532,13 @@ export function createApp(stripe = stripeClient()) {
       // a header with a POST (finding 10). There is no lookup by install id
       // alone, and no GET: install ids aren't secret.
       if (req.method === "POST" && url.pathname === "/license") {
-        const installId =
+        const rawInstallId =
           JSON.parse((await collect(req)).toString("utf8") || "{}").install_id || "";
-        if (typeof installId !== "string" || !idPattern.test(installId)) {
+        if (typeof rawInstallId !== "string" || !idPattern.test(rawInstallId)) {
           send(res, 400, "");
           return;
         }
+        const installId = rawInstallId.toLowerCase();
         // Every reply, lapsed ones included, carries the signed server
         // time in a header: a 204 can't carry a body.
         const time = serverTimeToken(installId);

@@ -1620,5 +1620,29 @@ await check("a second Mac rides the paying Mac's purchase", async () => {
   assert.equal((await license(S3)).status, 204);
 });
 
+await check("uppercase install_id normalizes to lowercase across paid, license, checkout, and revoke", async () => {
+  const U = "57777777-aaaa-4bbb-8ccc-dddddddddddd";
+  const U_UP = U.toUpperCase();
+  subscriptions.sub_u1 = {
+    status: "active",
+    metadata: { install_id: U_UP, secret_hash: sha(secretFor(U)) },
+    customer: "cus_5777",
+  };
+  await webhook(paid(U_UP, "sub_u1", unix(2028, 7, 1)));
+  const got = await license(U_UP, secretFor(U));
+  assert.equal(got.status, 200);
+  assert.ok(verifies(got.body.token, `ramp:${U}:2028-07-01`));
+  assert.equal(licenseFor(U_UP)?.until, "2028-07-01");
+  const co = await fetch(`${base}/checkout`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Nightshift-Secret": secretFor(U) },
+    body: JSON.stringify({ install_id: U_UP }),
+  });
+  assert.equal(co.status, 409);
+  assert.equal((await co.json()).error, "already licensed");
+  app.revokeLicense(U_UP);
+  assert.equal((await license(U_UP, secretFor(U))).status, 410);
+});
+
 server.close();
 console.log(`server ok (${passed} checks)`);
