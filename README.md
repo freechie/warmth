@@ -1,46 +1,58 @@
-# Night Shift
+# Warmth
 
-Change your Night Shift intensity from the menu bar or the CLI.
-Set a max value to create a ramp that glides Night Shift to it throughout the day, reaching the climax at the time you choose.
+Control macOS Night Shift warmth live from your menu bar or terminal, and glide smoothly to your peak warmth with **Evening Ramp**.
 
-The evening ramp is available as a one-time purchase for pro users.
+Website: [warmth.jrmolina.workers.dev](https://warmth.jrmolina.workers.dev/) · Downloads: [GitHub Releases](https://github.com/freechie/warmth/releases/latest)
 
 ## Menu bar
 
-Release the **Color temperature** slider to set the warmth intensity. Release the **Max** slider to set the max intensity.
-
-**Full at** is when the warmth intensity reaches the max value pro users set. You have the option of **24-hour** time in Settings.
+- **Color temperature** updates display warmth live as you drag.
+- **Max** sets the peak warmth for Evening Ramp when you release the slider.
+- **Full at** sets the time warmth reaches your max (12-hour or 24-hour clock in Settings).
+- Customize accent color tinting and global keyboard shortcuts in **Warmth Settings**.
 
 ## Evening Ramp
 
-Warmth applies your schedule and **current** warmth intensity from System Settings.
+Warmth reads your schedule and current warmth intensity from System Settings.
 
-The Evening Ramp, once purchased, glides toward your max and reaches it at the time you set. With no time set, that climax is 8 hours from now, or the end of the schedule when that comes first.
+When enabled, Evening Ramp glides from your starting warmth to your **Max** and reaches it at your **Full at** time. With no time set, it targets 8 hours from now (or the end of your schedule, whichever comes first). Sunset to Sunrise schedules work as-is.
 
-Until you set a new max warmth, the current warmth is the max. Sunset to Sunrise works as is.
-
-
-## Commands
+## CLI
 
 ```sh
-warmth              # where the warmth intensity currently is
+warmth              # show current warmth intensity and status
 warmth 40           # set warmth to 40 and turn Night Shift on
 warmth 0            # turn Night Shift off
 warmth max 60       # set the ramp's max
 warmth ramp 8:30pm  # reach the max at 8:30 PM
-warmth -h           # the rest of the commands
+warmth -h           # show all commands
 ```
 
-A warmth is a whole number from `0` to `100`. A max is from `1` to `100`.
+Warmth values are whole numbers from `0` to `100`. Max values are from `1` to `100`.
 
-## Pro Users
+## Warmth Pro
 
-Setting warmth intensity will always be free.
+Manual Night Shift control from the menu bar and CLI is free forever.
 
-The evening ramp is a one-time Pro user purchase for up to 3 devices.
+Evening Ramp includes a 14-day free trial and is unlocked with a **Warmth Pro** subscription covering up to **3 Macs** with no account required:
 
-`warmth buy` opens checkout. `warmth license` prints the date the ramp runs through.
+- `warmth buy` — open checkout
+- `warmth license` — show license status and expiration date
+- `warmth license <code>` — link a second or third Mac using a one-time join code
 
-## Customer Support
+## Build & Test
 
-Please contact support with your receipt and the output of `warmth license id` from your favorite terminal.
+```sh
+make all      # build warmth CLI and Warmth.app
+make install  # install to /usr/local
+make test     # run all checks and test suites
+open Warmth.app
+```
+
+## Support
+
+For license support, include your receipt and the output of `warmth license id`. For bugs or feedback, open an issue on [GitHub](https://github.com/freechie/warmth/issues).
+
+## License
+
+Licensed under the [Apache License 2.0](LICENSE).
