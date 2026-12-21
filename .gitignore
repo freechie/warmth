@@ -1,3 +1,4 @@
+warmth
 nightshift
 nightshiftd
 nightshift-tests
@@ -6,6 +7,7 @@ nightshift-testkey
 socket-main-check
 license-server-check
 .license-server
+Warmth.app/
 Nightshift.app/
 dist/
 license.pem
@@ -22,7 +24,17 @@ AGENTS.md
 CLAUDE.md
 graphify-out/
 docs/superpowers/
+warmth-swift
 nightshift-swift
 swift-tests
 NightshiftSwift.app/
 build/
+
+# wrangler files
+.wrangler
+.dev.vars*
+!.dev.vars.example
+.env*
+!.env.example
+.cloudflare/
+node_modules/

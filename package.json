@@ -1,0 +1,15 @@
+{
+  "name": "warmth",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "cf": "^1.2.0",
+    "typescript": "^7.1.2",
+    "wrangler": "^4.176.2"
+  },
+  "scripts": {
+    "deploy": "cf deploy docs",
+    "dev": "cf dev",
+    "build": "cf build"
+  }
+}
