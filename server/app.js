@@ -239,7 +239,7 @@ function readStore() {
 function writeStore(store) {
   const path = storeFile();
   mkdirSync(dirname(path), { recursive: true });
-  const tmp = `${path}.${process.pid}.tmp`;
+  const tmp = `${path}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
   writeFileSync(tmp, `${JSON.stringify(store, null, 2)}\n`, { mode: 0o600 });
   renameSync(tmp, path);
 }
@@ -262,7 +262,7 @@ function withStore(change) {
       } catch {
         age = 0;
       }
-      if (age > 5000) {
+      if (age > 30000) {
         rmSync(lock, { recursive: true, force: true });
         continue;
       }
@@ -300,7 +300,7 @@ async function withStoreAsync(change) {
       } catch {
         age = 0;
       }
-      if (age > 5000) {
+      if (age > 30000) {
         rmSync(lock, { recursive: true, force: true });
         continue;
       }
