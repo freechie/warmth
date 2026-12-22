@@ -127,16 +127,31 @@ static int talk(const char *line, char *reply, size_t cap) {
     return 1;
   }
 
-  ssize_t n;
-  do {
-    n = read(fd, reply, cap - 1);
-  } while (n < 0 && errno == EINTR);
+  size_t used = 0;
+  char *nl = NULL;
+  while (used < cap - 1) {
+    ssize_t n = read(fd, reply + used, cap - 1 - used);
+    if (n < 0) {
+      if (errno == EINTR) {
+        continue;
+      }
+      close(fd);
+      return 1;
+    }
+    if (n == 0) {
+      break;
+    }
+    used += (size_t)n;
+    nl = memchr(reply, '\n', used);
+    if (nl != NULL) {
+      break;
+    }
+  }
   close(fd);
-  if (n <= 0) {
+  if (used == 0) {
     return 1;
   }
-  reply[(size_t)n] = '\0';
-  char *nl = strchr(reply, '\n');
+  reply[used] = '\0';
   if (nl == NULL) {
     return 1;
   }

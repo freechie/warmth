@@ -24,6 +24,7 @@ final class CommandListener: @unchecked Sendable {
   private var lockFD: Int32 = -1
   private var listenFD: Int32 = -1
   private let acceptQueue = DispatchQueue(label: "io.github.freechie.warmth.command")
+  private let clientQueue = DispatchQueue(label: "io.github.freechie.warmth.command.client", attributes: .concurrent)
   private let state = NSLock()
   private var running = false
   private var sockPath: String?
@@ -36,6 +37,7 @@ final class CommandListener: @unchecked Sendable {
     let dir = Self.supportDir()
     do {
       try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+      _ = chmod(dir, S_IRWXU)
     } catch {
       log.error("command support dir failed")
       return false
@@ -160,7 +162,13 @@ final class CommandListener: @unchecked Sendable {
           if errno == EINTR { continue }
           break
         }
-        self?.serve(client: client)
+        guard let self else {
+          close(client)
+          break
+        }
+        self.clientQueue.async {
+          self.serve(client: client)
+        }
       }
     }
   }
@@ -178,13 +186,28 @@ final class CommandListener: @unchecked Sendable {
       return
     }
     var buf = [CChar](repeating: 0, count: 128)
-    var n = 0
-    repeat {
-      n = read(client, &buf, buf.count - 1)
-    } while n < 0 && errno == EINTR
-    guard n > 0 else { return }
-    buf[Int(n)] = 0
-    guard let nl = buf.firstIndex(of: Int8(UInt8(ascii: "\n"))), nl > 0 else {
+    var used = 0
+    var nlIndex: Int?
+    while used < buf.count - 1 {
+      let n = buf.withUnsafeMutableBufferPointer { ptr -> Int in
+        guard let base = ptr.baseAddress else { return -1 }
+        return read(client, base + used, ptr.count - 1 - used)
+      }
+      if n < 0 {
+        if errno == EINTR { continue }
+        return
+      }
+      if n == 0 { break }
+      let prev = used
+      used += n
+      if let found = buf[prev..<used].firstIndex(of: Int8(UInt8(ascii: "\n"))) {
+        nlIndex = found
+        break
+      }
+    }
+    guard used > 0 else { return }
+    buf[used] = 0
+    guard let nl = nlIndex, nl > 0 else {
       _ = "failed\n".withCString { write(client, $0, 7) }
       return
     }
