@@ -209,6 +209,22 @@ final class ReleaseSlider: NSSlider {
     didSet { applyBarFill() }
   }
 
+  override func viewDidMoveToWindow() {
+    super.viewDidMoveToWindow()
+    if window != nil {
+      if #available(macOS 26.0, *) {
+        tintProminence = .primary
+        syncNeutral()
+      }
+      applyBarFill()
+    }
+  }
+
+  override func viewDidChangeEffectiveAppearance() {
+    super.viewDidChangeEffectiveAppearance()
+    applyBarFill()
+  }
+
   // A disabled bar stays gray. An enabled bar uses the Settings color.
   private func applyBarFill() {
     if #available(macOS 26.0, *) {
@@ -355,11 +371,81 @@ final class ProBadge: NSView {
 // Appearance rows. The stock button tracks until mouseUp, and that loop does
 // not send the action while a menu is tracking.
 final class MenuActionButton: NSButton {
+  private var hoverArea: NSTrackingArea?
+  private var isHovered = false
+  private var restingTitle: NSAttributedString?
+  private var restingTint: NSColor?
+
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
   override func mouseDown(with event: NSEvent) {
     guard isEnabled else { return }
     sendAction(action, to: target)
+  }
+
+  override func updateTrackingAreas() {
+    super.updateTrackingAreas()
+    if let hoverArea {
+      removeTrackingArea(hoverArea)
+    }
+    let area = NSTrackingArea(
+      rect: bounds,
+      options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+      owner: self,
+      userInfo: nil
+    )
+    addTrackingArea(area)
+    hoverArea = area
+  }
+
+  override func mouseEntered(with event: NSEvent) {
+    guard isEnabled, !isHovered else { return }
+    isHovered = true
+    restingTitle = attributedTitle
+    restingTint = contentTintColor
+    let highlighted = NSMutableAttributedString(attributedString: attributedTitle)
+    highlighted.addAttribute(
+      .foregroundColor,
+      value: NSColor.alternateSelectedControlTextColor,
+      range: NSRange(location: 0, length: highlighted.length)
+    )
+    attributedTitle = highlighted
+    contentTintColor = .alternateSelectedControlTextColor
+    needsDisplay = true
+  }
+
+  override func mouseExited(with event: NSEvent) {
+    clearHover()
+  }
+
+  override func viewDidMoveToWindow() {
+    super.viewDidMoveToWindow()
+    if window == nil {
+      clearHover()
+    }
+  }
+
+  private func clearHover() {
+    guard isHovered else { return }
+    isHovered = false
+    if let restingTitle {
+      attributedTitle = restingTitle
+      self.restingTitle = nil
+    }
+    contentTintColor = restingTint
+    restingTint = nil
+    needsDisplay = true
+  }
+
+  override func draw(_ dirtyRect: NSRect) {
+    if isHovered && isEnabled {
+      NSColor.selectedContentBackgroundColor.setFill()
+      NSBezierPath(roundedRect: bounds.insetBy(dx: 0, dy: 1), xRadius: 6, yRadius: 6).fill()
+    }
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current?.cgContext.translateBy(x: 6, y: 0)
+    super.draw(dirtyRect)
+    NSGraphicsContext.restoreGraphicsState()
   }
 }
 
@@ -629,10 +715,22 @@ final class SymbolWell: NSView {
 
   override var wantsUpdateLayer: Bool { true }
 
+  private var highlighted = false
+
+  func setHighlighted(_ on: Bool) {
+    highlighted = on
+    imageView.contentTintColor = on ? .alternateSelectedControlTextColor : .labelColor
+    needsDisplay = true
+  }
+
   override func updateLayer() {
     super.updateLayer()
     layer?.cornerRadius = 11
-    layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.12).cgColor
+    layer?.backgroundColor = (
+      highlighted
+        ? NSColor.alternateSelectedControlTextColor.withAlphaComponent(0.2)
+        : NSColor.labelColor.withAlphaComponent(0.12)
+    ).cgColor
   }
 }
 
@@ -647,6 +745,8 @@ final class ScheduleRow: MenuHitControl {
   private let well: SymbolWell
   private let chevron: NSImageView?
   private var selected = false
+  private var hoverArea: NSTrackingArea?
+  private var isHovered = false
 
   init(title: String, symbol: String, showsChevron: Bool) {
     titleField = NSTextField(labelWithString: title)
@@ -745,11 +845,58 @@ final class ScheduleRow: MenuHitControl {
     needsDisplay = true
   }
 
+  override func updateTrackingAreas() {
+    super.updateTrackingAreas()
+    if let hoverArea {
+      removeTrackingArea(hoverArea)
+    }
+    let area = NSTrackingArea(
+      rect: bounds,
+      options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+      owner: self,
+      userInfo: nil
+    )
+    addTrackingArea(area)
+    hoverArea = area
+  }
+
+  override func mouseEntered(with event: NSEvent) {
+    isHovered = true
+    syncHover()
+  }
+
+  override func mouseExited(with event: NSEvent) {
+    isHovered = false
+    syncHover()
+  }
+
+  override func viewDidMoveToWindow() {
+    super.viewDidMoveToWindow()
+    if window == nil {
+      isHovered = false
+      syncHover()
+    }
+  }
+
+  private func syncHover() {
+    titleField.textColor = isHovered ? .alternateSelectedControlTextColor : .labelColor
+    detailField.textColor = isHovered
+      ? .alternateSelectedControlTextColor.withAlphaComponent(0.85)
+      : .secondaryLabelColor
+    mark.contentTintColor = isHovered ? .alternateSelectedControlTextColor : .labelColor
+    chevron?.contentTintColor = isHovered ? .alternateSelectedControlTextColor : .secondaryLabelColor
+    well.setHighlighted(isHovered)
+    needsDisplay = true
+  }
+
   override func draw(_ dirtyRect: NSRect) {
-    super.draw(dirtyRect)
-    guard selected else { return }
-    NSColor.labelColor.withAlphaComponent(0.08).setFill()
-    NSBezierPath(roundedRect: bounds.insetBy(dx: 0, dy: 1), xRadius: 6, yRadius: 6).fill()
+    if isHovered {
+      NSColor.selectedContentBackgroundColor.setFill()
+      NSBezierPath(roundedRect: bounds.insetBy(dx: 0, dy: 1), xRadius: 6, yRadius: 6).fill()
+    } else if selected {
+      NSColor.labelColor.withAlphaComponent(0.08).setFill()
+      NSBezierPath(roundedRect: bounds.insetBy(dx: 0, dy: 1), xRadius: 6, yRadius: 6).fill()
+    }
   }
 
   override func menuClick() {
@@ -1079,6 +1226,7 @@ final class MenuPanel: NSView {
     button.font = .systemFont(ofSize: NSFont.systemFontSize)
     button.translatesAutoresizingMaskIntoConstraints = false
     button.widthAnchor.constraint(equalToConstant: MenuLayout.content).isActive = true
+    button.heightAnchor.constraint(equalToConstant: 30).isActive = true
   }
 
   private func styleCheck(_ button: NSButton, title: String, symbol: String, on: Bool) {

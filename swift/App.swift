@@ -219,6 +219,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   }
 
   func menuWillOpen(_ menu: NSMenu) {
+    NSApp.activate(ignoringOtherApps: true)
     menuOpen = true
     show(menuFacade?.snapshot() ?? .unavailable)
     WarmthHotKeys.shared.menuWillOpen()
@@ -277,6 +278,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   }
 
   private func show(_ snapshot: MenuSnapshot) {
+    let appearance = NSAppearance(named: snapshot.darkModeOn ? .darkAqua : .aqua)
+    statusItem.menu?.appearance = appearance
+    panel?.appearance = appearance
     panel?.render(snapshot)
     guard let button = statusItem.button else { return }
     button.toolTip = menuHeaderTitle(rampLicensed: snapshot.rampLicensed)

@@ -322,8 +322,8 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
   private let addMacButton = NSButton(title: "Add a Mac", target: nil, action: nil)
   private let seatCode = NSTextField(labelWithString: "")
   private var addSection: NSView?
-  // Same width as the Settings cards, centered in the License page.
-  private let licenseCardWidth: CGFloat = 480
+  // Same width as the Settings cards, centered on both pages.
+  private let cardWidth: CGFloat = 480
   private let updateAuto = NSButton(checkboxWithTitle: "Automatically Check For Updates", target: nil, action: nil)
   private let updateLast = NSTextField(labelWithString: "Last check: Never")
   private let updateStatus = NSTextField(labelWithString: "Not checked yet.")
@@ -414,7 +414,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
 
     let window = NSWindow(
       contentRect: NSRect(x: 0, y: 0, width: 680, height: 600),
-      styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+      styleMask: [.titled, .closable, .miniaturizable, .resizable],
       backing: .buffered,
       defer: false
     )
@@ -425,6 +425,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     window.title = "Warmth Settings"
     window.titlebarAppearsTransparent = false
     window.toolbarStyle = .preference
+    window.titlebarSeparatorStyle = .line
     let toolbar = NSToolbar(identifier: "WarmthSettingsToolbar")
     toolbar.delegate = self
     toolbar.displayMode = .iconAndLabel
@@ -523,7 +524,6 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     buyButton.target = self
     buyButton.action = #selector(buy(_:))
     buyButton.bezelStyle = .rounded
-    buyButton.controlSize = .large
     addMacButton.target = self
     addMacButton.action = #selector(addMac(_:))
     addMacButton.bezelStyle = .rounded
@@ -541,7 +541,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
         NSLayoutConstraint.activate([
           view.leadingAnchor.constraint(equalTo: pages.leadingAnchor),
           view.trailingAnchor.constraint(equalTo: pages.trailingAnchor),
-          view.topAnchor.constraint(equalTo: pages.safeAreaLayoutGuide.topAnchor),
+          view.topAnchor.constraint(equalTo: pages.topAnchor),
           view.bottomAnchor.constraint(equalTo: pages.bottomAnchor),
         ])
       }
@@ -1084,7 +1084,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     ])
     buyButton.setContentHuggingPriority(.required, for: .horizontal)
     buyButton.setContentCompressionResistancePriority(.required, for: .horizontal)
-    let textWidth = licenseCardWidth - 48 - 96 - 16
+    let textWidth = cardWidth - 20 - 96 - 16
     let about = SettingsFormCaption(wrappingLabelWithString: "Unlock your evening ramp today")
     about.font = .systemFont(ofSize: NSFont.systemFontSize)
     about.textColor = .secondaryLabelColor
@@ -1119,12 +1119,12 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     identity.orientation = .horizontal
     identity.alignment = .top
     identity.spacing = 16
-    identity.widthAnchor.constraint(equalToConstant: licenseCardWidth - 48).isActive = true
+    identity.widthAnchor.constraint(equalToConstant: cardWidth - 20).isActive = true
     let column = NSStackView(views: [identity])
     column.orientation = .vertical
     column.alignment = .leading
-    column.edgeInsets = NSEdgeInsets(top: 8, left: 24, bottom: 8, right: 24)
-    column.widthAnchor.constraint(equalToConstant: licenseCardWidth).isActive = true
+    column.edgeInsets = NSEdgeInsets(top: 8, left: 10, bottom: 8, right: 10)
+    column.widthAnchor.constraint(equalToConstant: cardWidth).isActive = true
     column.setContentHuggingPriority(.required, for: .horizontal)
     column.setContentCompressionResistancePriority(.required, for: .horizontal)
     let top = column
@@ -1137,13 +1137,13 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
       "Another Mac",
       caption: "Run warmth license <code> on the other Mac. Lasts 15 minutes.",
       control: addControls,
-      width: licenseCardWidth
+      width: cardWidth
     )
-    let adding = section("Other Macs", rows: [add], footer: "One purchase covers 3 Macs.", width: licenseCardWidth)
+    let adding = section("Other Macs", rows: [add], footer: "One purchase covers 3 Macs.", width: cardWidth)
     addSection = adding
     adding.setContentHuggingPriority(.required, for: .horizontal)
     adding.setContentCompressionResistancePriority(.required, for: .horizontal)
-    adding.widthAnchor.constraint(equalToConstant: licenseCardWidth).isActive = true
+    adding.widthAnchor.constraint(equalToConstant: cardWidth).isActive = true
     return [
       top,
       adding,
@@ -1239,11 +1239,11 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     NSLayoutConstraint.activate([
       rule.topAnchor.constraint(equalTo: footer.topAnchor),
       rule.centerXAnchor.constraint(equalTo: footer.centerXAnchor),
-      rule.widthAnchor.constraint(equalToConstant: licenseCardWidth),
+      rule.widthAnchor.constraint(equalToConstant: cardWidth),
       content.topAnchor.constraint(equalTo: rule.bottomAnchor, constant: 14),
       content.centerXAnchor.constraint(equalTo: footer.centerXAnchor),
-      content.widthAnchor.constraint(equalToConstant: licenseCardWidth - 48),
-      content.bottomAnchor.constraint(equalTo: footer.bottomAnchor, constant: -18),
+      content.widthAnchor.constraint(equalToConstant: cardWidth - 20),
+      content.bottomAnchor.constraint(equalTo: footer.bottomAnchor, constant: -20),
     ])
     return footer
   }
