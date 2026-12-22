@@ -16,12 +16,23 @@
 #import "../Warmth.h"
 #import "CNightshift/MenuBridge.h"
 
+#import <dlfcn.h>
 #import <objc/runtime.h>
 #import <string.h>
 
-extern int SLSGetAppearanceThemeLegacy(void);
-extern void SLSSetAppearanceThemeLegacy(int theme);
-extern void SLSSetAppearanceThemeSwitchesAutomatically(int automatic);
+static int (*sGetAppearanceTheme)(void);
+static void (*sSetAppearanceTheme)(int theme);
+static void (*sSetAppearanceAuto)(int automatic);
+
+static void loadSkyLightSymbols(void) {
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    sGetAppearanceTheme = (int (*)(void))dlsym(RTLD_DEFAULT, "SLSGetAppearanceThemeLegacy");
+    sSetAppearanceTheme = (void (*)(int))dlsym(RTLD_DEFAULT, "SLSSetAppearanceThemeLegacy");
+    sSetAppearanceAuto =
+        (void (*)(int))dlsym(RTLD_DEFAULT, "SLSSetAppearanceThemeSwitchesAutomatically");
+  });
+}
 
 @interface CBBlueLightClient (NightshiftMenu)
 - (BOOL)setMode:(int)mode;
@@ -74,7 +85,18 @@ static CBTrueToneClient *toneClient(void) {
   static CBTrueToneClient *client = nil;
   static dispatch_once_t once;
   dispatch_once(&once, ^{
-    client = [[CBTrueToneClient alloc] init];
+    Class cls = NSClassFromString(@"CBTrueToneClient");
+    if (cls == Nil) {
+      return;
+    }
+    CBTrueToneClient *candidate = [[cls alloc] init];
+    if (candidate != nil &&
+        encodingMatches(candidate, @selector(supported), "B16@0:8") &&
+        encodingMatches(candidate, @selector(available), "B16@0:8") &&
+        encodingMatches(candidate, @selector(enabled), "B16@0:8") &&
+        encodingMatches(candidate, @selector(setEnabled:), "B20@0:8B16")) {
+      client = candidate;
+    }
   });
   return client;
 }
@@ -99,10 +121,16 @@ BOOL nsSwiftSetTrueTone(BOOL on) {
 }
 
 BOOL nsSwiftDarkMode(void) {
-  return SLSGetAppearanceThemeLegacy() == 1;
+  loadSkyLightSymbols();
+  return sGetAppearanceTheme != NULL && sGetAppearanceTheme() == 1;
 }
 
 void nsSwiftSetDarkMode(BOOL on) {
-  SLSSetAppearanceThemeSwitchesAutomatically(0);
-  SLSSetAppearanceThemeLegacy(on ? 1 : 0);
+  loadSkyLightSymbols();
+  if (sSetAppearanceAuto != NULL) {
+    sSetAppearanceAuto(0);
+  }
+  if (sSetAppearanceTheme != NULL) {
+    sSetAppearanceTheme(on ? 1 : 0);
+  }
 }

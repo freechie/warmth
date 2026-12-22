@@ -449,20 +449,95 @@ static const uint8_t *rampPublicKey(void) {
 // install binding are still checked each time. Any thread.
 static NSMutableSet<NSString *> *gVerifiedTokens;
 
+static id tokenLock(void) {
+  static NSObject *lock = nil;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    lock = [[NSObject alloc] init];
+  });
+  return lock;
+}
+
+static id identityLock(void) {
+  static NSObject *lock = nil;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    lock = [[NSObject alloc] init];
+  });
+  return lock;
+}
+
+typedef struct {
+  BOOL valid;
+  ino_t ino;
+  off_t size;
+  time_t mtimeSec;
+  long mtimeNsec;
+  __unsafe_unretained NSString *text;
+} CachedFile;
+
+static NSString *gCachedLicenseText;
+static CachedFile gCachedLicenseMeta;
+static NSString *gCachedServerTimeText;
+static CachedFile gCachedServerTimeMeta;
+
+static void invalidateHotFileCache(void) {
+  @synchronized(tokenLock()) {
+    gCachedLicenseMeta.valid = NO;
+    gCachedLicenseText = nil;
+    gCachedServerTimeMeta.valid = NO;
+    gCachedServerTimeText = nil;
+  }
+}
+
+static NSString *readCachedSupportFile(NSString *name, NSString * __strong *slot,
+                                       CachedFile *meta) {
+  NSString *path = [supportDir() stringByAppendingPathComponent:name];
+  struct stat st;
+  BOOL hasStat = stat(path.fileSystemRepresentation, &st) == 0;
+  @synchronized(tokenLock()) {
+    if (!hasStat) {
+      meta->valid = NO;
+      *slot = nil;
+      return nil;
+    }
+    if (meta->valid && meta->ino == st.st_ino && meta->size == st.st_size &&
+        meta->mtimeSec == st.st_mtimespec.tv_sec &&
+        meta->mtimeNsec == st.st_mtimespec.tv_nsec) {
+      return *slot;
+    }
+    NSString *text = [[NSString stringWithContentsOfFile:path
+                                                encoding:NSUTF8StringEncoding
+                                                   error:NULL]
+        stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    meta->valid = YES;
+    meta->ino = st.st_ino;
+    meta->size = st.st_size;
+    meta->mtimeSec = st.st_mtimespec.tv_sec;
+    meta->mtimeNsec = st.st_mtimespec.tv_nsec;
+    *slot = text;
+    return text;
+  }
+}
+
 static void forgetVerifiedTokens(void) {
-  @synchronized([NSString class]) {
+  @synchronized(tokenLock()) {
     gVerifiedTokens = nil;
+    gCachedLicenseMeta.valid = NO;
+    gCachedLicenseText = nil;
+    gCachedServerTimeMeta.valid = NO;
+    gCachedServerTimeText = nil;
   }
 }
 
 static BOOL tokenVerifiedBefore(NSString *token) {
-  @synchronized([NSString class]) {
+  @synchronized(tokenLock()) {
     return [gVerifiedTokens containsObject:token];
   }
 }
 
 static void rememberVerifiedToken(NSString *token) {
-  @synchronized([NSString class]) {
+  @synchronized(tokenLock()) {
     if (gVerifiedTokens == nil || gVerifiedTokens.count > 16) {
       gVerifiedTokens = [NSMutableSet set];
     }
@@ -537,12 +612,12 @@ BOOL rampLicenseAllows(NSString *token) {
   return signatureValid(token, payload, signature);
 }
 
+static NSString *cachedLicenseText(void) {
+  return readCachedSupportFile(@"license", &gCachedLicenseText, &gCachedLicenseMeta);
+}
+
 BOOL rampPaidLicensed(void) {
-  NSString *text = [NSString stringWithContentsOfFile:licensePath()
-                                              encoding:NSUTF8StringEncoding
-                                                 error:NULL];
-  return rampLicenseAllows([text stringByTrimmingCharactersInSet:
-                                    [NSCharacterSet whitespaceAndNewlineCharacterSet]]);
+  return rampLicenseAllows(cachedLicenseText());
 }
 
 BOOL rampLicensed(void) {
@@ -565,7 +640,9 @@ BOOL installRampLicense(NSString *token) {
                      error:NULL]) {
     return NO;
   }
-  return chmod(licensePath().fileSystemRepresentation, S_IRUSR | S_IWUSR) == 0;
+  BOOL ok = chmod(licensePath().fileSystemRepresentation, S_IRUSR | S_IWUSR) == 0;
+  invalidateHotFileCache();
+  return ok;
 }
 
 static NSString *tokenPayload(NSString *token) {
@@ -592,10 +669,7 @@ NSString *rampLicenseUntilToken(NSString *token) {
 }
 
 NSString *rampLicenseUntil(void) {
-  NSString *text = [NSString stringWithContentsOfFile:licensePath()
-                                              encoding:NSUTF8StringEncoding
-                                                 error:NULL];
-  return rampLicenseUntilToken(text);
+  return rampLicenseUntilToken(cachedLicenseText());
 }
 
 BOOL rampLicenseRenewingSoon(void) {
@@ -682,7 +756,8 @@ long long rampServerTimeFromToken(NSString *token, NSString *installID) {
 // The saved server time, or -1 when the file is missing, garbled or fails
 // verification; then expiry falls back to the local clock.
 long long rampSavedServerTime(void) {
-  return rampServerTimeFromToken(readSupportFile(@"server-time"), rampInstallID());
+  NSString *text = readCachedSupportFile(@"server-time", &gCachedServerTimeText, &gCachedServerTimeMeta);
+  return rampServerTimeFromToken(text, rampInstallID());
 }
 
 // Saves a verified server time beside the license, only when it is newer
@@ -701,7 +776,9 @@ BOOL rampSaveServerTime(NSString *token) {
                                                        error:NULL]) {
     return NO;
   }
-  return chmod(path.fileSystemRepresentation, S_IRUSR | S_IWUSR) == 0;
+  BOOL ok = chmod(path.fileSystemRepresentation, S_IRUSR | S_IWUSR) == 0;
+  invalidateHotFileCache();
+  return ok;
 }
 
 // N3: the install ID and secret are created once and never replaced. A
@@ -768,13 +845,13 @@ static const NSInteger kRampTrialDays = 14;
 static NSString *gTestTrialToday;
 
 void useTrialTodayForTests(NSString *day) {
-  @synchronized([NSString class]) {
+  @synchronized(tokenLock()) {
     gTestTrialToday = [day copy];
   }
 }
 
 static NSString *trialToday(void) {
-  @synchronized([NSString class]) {
+  @synchronized(tokenLock()) {
     if (gTestTrialToday != nil) {
       return gTestTrialToday;
     }
@@ -834,7 +911,7 @@ NSString *rampTrialUntil(void) {
 static NSString *gInstallID;
 
 void forgetInstallIdentityForTests(void) {
-  @synchronized([NSUUID class]) {
+  @synchronized(identityLock()) {
     gInstallID = nil;
   }
 }
@@ -846,7 +923,7 @@ NSString *rampInstallIDPath(void) {
 // Serialized and cached: license checks run on the main thread and on
 // background queues, and the ramp tick asks on every pass.
 NSString *rampInstallID(void) {
-  @synchronized([NSUUID class]) {
+  @synchronized(identityLock()) {
     if (gInstallID == nil) {
       NSString *text = readOrCreateOnce(
           @"install-id",
@@ -894,7 +971,7 @@ static BOOL validInstallSecret(NSString *text) {
 // Read from the file every time, not cached: `warmth license secret
 // --replace` can change it under a running app.
 NSString *rampInstallSecret(void) {
-  @synchronized([NSUUID class]) {
+  @synchronized(identityLock()) {
     return readOrCreateOnce(@"install-secret", ^BOOL(NSString *existing) {
       return validInstallSecret(existing);
     }, ^NSString * {
@@ -925,7 +1002,7 @@ BOOL rampSaveInstallSecret(NSString *value, BOOL replace, NSString **error) {
     }
     return NO;
   }
-  @synchronized([NSUUID class]) {
+  @synchronized(identityLock()) {
     if (!replace) {
       BOOL exists = NO;
       if (createSupportFileOnce(@"install-secret", secret, &exists)) {
@@ -1077,7 +1154,7 @@ static NSURLSession *licenseSession(void) {
   static dispatch_once_t once;
   dispatch_once(&once, ^{
     session = [NSURLSession
-        sessionWithConfiguration:[NSURLSessionConfiguration defaultSessionConfiguration]
+        sessionWithConfiguration:[NSURLSessionConfiguration ephemeralSessionConfiguration]
                         delegate:[[RampNoRedirects alloc] init]
                    delegateQueue:nil];
   });
@@ -1584,28 +1661,45 @@ NSString *clockString(int minute) {
   if (minute < 0 || minute >= 1440) {
     return @"";
   }
-  NSDateFormatter *fmt = [[NSDateFormatter alloc] init];
-  if (gHourCycle == 24) {
-    fmt.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
-    fmt.dateFormat = @"HH:mm";
-  } else if (gHourCycle == 12) {
-    fmt.locale = [NSLocale currentLocale];
-    fmt.dateFormat = @"h:mm a";
-  } else {
-    fmt.timeStyle = NSDateFormatterShortStyle;
-    fmt.dateStyle = NSDateFormatterNoStyle;
+  static NSDateFormatter *sFmt24 = nil;
+  static NSDateFormatter *sFmt12 = nil;
+  static NSDateFormatter *sFmtSystem = nil;
+  static NSString *sLocaleID = nil;
+  static NSCalendar *sCalendar = nil;
+  @synchronized(tokenLock()) {
+    NSLocale *current = [NSLocale currentLocale];
+    NSString *localeID = current.localeIdentifier;
+    if (sCalendar == nil) {
+      sCalendar = [NSCalendar currentCalendar];
+    }
+    if (sFmt24 == nil) {
+      sFmt24 = [[NSDateFormatter alloc] init];
+      sFmt24.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
+      sFmt24.dateFormat = @"HH:mm";
+    }
+    if (sLocaleID == nil || ![sLocaleID isEqualToString:localeID]) {
+      sLocaleID = [localeID copy];
+      sFmt12 = [[NSDateFormatter alloc] init];
+      sFmt12.locale = current;
+      sFmt12.dateFormat = @"h:mm a";
+      sFmtSystem = [[NSDateFormatter alloc] init];
+      sFmtSystem.timeStyle = NSDateFormatterShortStyle;
+      sFmtSystem.dateStyle = NSDateFormatterNoStyle;
+    }
+    NSDateFormatter *fmt =
+        gHourCycle == 24 ? sFmt24 : (gHourCycle == 12 ? sFmt12 : sFmtSystem);
+    NSDateComponents *parts = [[NSDateComponents alloc] init];
+    parts.year = 2026;
+    parts.month = 1;
+    parts.day = 1;
+    parts.hour = minute / 60;
+    parts.minute = minute % 60;
+    NSDate *date = [sCalendar dateFromComponents:parts];
+    if (date == nil) {
+      return @"";
+    }
+    return [fmt stringFromDate:date];
   }
-  NSDateComponents *parts = [[NSDateComponents alloc] init];
-  parts.year = 2026;
-  parts.month = 1;
-  parts.day = 1;
-  parts.hour = minute / 60;
-  parts.minute = minute % 60;
-  NSDate *date = [[NSCalendar currentCalendar] dateFromComponents:parts];
-  if (date == nil) {
-    return @"";
-  }
-  return [fmt stringFromDate:date];
 }
 
 NSString *warmthSentence(long now, long maxv, const char *state, int full) {

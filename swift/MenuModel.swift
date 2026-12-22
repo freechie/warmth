@@ -101,10 +101,55 @@ func shouldStaySnapped(raw: Int, snapped: Bool, mid: Int = 50, enter: Int = 2, e
 // cannot be one of those. showWarmthInBar defaults on; off leaves the title empty.
 // The shared menubar file. A missing warmth line stays shown, which is this
 // app's default. An explicit "warmth off" hides the percent.
+private final class MenuBarPrefsCache: @unchecked Sendable {
+  static let shared = MenuBarPrefsCache()
+  private let lock = NSLock()
+  private var valid = false
+  private var ino: ino_t = 0
+  private var size: off_t = 0
+  private var mtimeSec: Int = 0
+  private var mtimeNsec: Int = 0
+  private var cachedText = ""
+
+  func read(path: String) -> String {
+    var st = stat()
+    let hasStat = stat(path, &st) == 0
+    lock.lock()
+    defer { lock.unlock() }
+    if !hasStat {
+      valid = false
+      cachedText = ""
+      return ""
+    }
+    if valid, ino == st.st_ino, size == st.st_size,
+      mtimeSec == st.st_mtimespec.tv_sec, mtimeNsec == st.st_mtimespec.tv_nsec
+    {
+      return cachedText
+    }
+    let text = (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
+    valid = true
+    ino = st.st_ino
+    size = st.st_size
+    mtimeSec = st.st_mtimespec.tv_sec
+    mtimeNsec = st.st_mtimespec.tv_nsec
+    cachedText = text
+    return text
+  }
+
+  func invalidate() {
+    lock.lock()
+    valid = false
+    cachedText = ""
+    lock.unlock()
+  }
+}
+
+private func menuBarPrefsFile() -> String {
+  NSHomeDirectory() + "/Library/Application Support/warmth/menubar"
+}
+
 func menuBarWarmthShown() -> Bool {
-  let url = URL(fileURLWithPath: NSHomeDirectory() + "/Library/Application Support/warmth/menubar")
-  let text = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
-  return menuBarWarmthShown(in: text)
+  menuBarWarmthShown(in: MenuBarPrefsCache.shared.read(path: menuBarPrefsFile()))
 }
 
 func menuBarSetWarmthShown(_ shown: Bool) -> Bool {
@@ -112,9 +157,7 @@ func menuBarSetWarmthShown(_ shown: Bool) -> Bool {
 }
 
 func barTint() -> BarTint {
-  let url = URL(fileURLWithPath: NSHomeDirectory() + "/Library/Application Support/warmth/menubar")
-  let text = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
-  return barTint(in: text)
+  barTint(in: MenuBarPrefsCache.shared.read(path: menuBarPrefsFile()))
 }
 
 func menuBarSetTint(_ tint: BarTint) -> Bool {
@@ -122,7 +165,8 @@ func menuBarSetTint(_ tint: BarTint) -> Bool {
 }
 
 private func menuBarSet(_ key: String, _ value: String) -> Bool {
-  let url = URL(fileURLWithPath: NSHomeDirectory() + "/Library/Application Support/warmth/menubar")
+  let path = menuBarPrefsFile()
+  let url = URL(fileURLWithPath: path)
   let existing = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
   let text = menuBarText(setting: key, value: value, in: existing)
   do {
@@ -132,6 +176,7 @@ private func menuBarSet(_ key: String, _ value: String) -> Bool {
     )
     try Data(text.utf8).write(to: url, options: .atomic)
     try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+    MenuBarPrefsCache.shared.invalidate()
     return true
   } catch {
     return false
