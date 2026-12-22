@@ -1,3 +1,4 @@
+*.dSYM/
 Warmth.xcodeproj/
 warmth
 nightshift
