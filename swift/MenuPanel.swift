@@ -944,12 +944,14 @@ final class MenuPanel: NSView {
     stack.edgeInsets = NSEdgeInsets(top: 10, left: MenuLayout.margin, bottom: 4, right: MenuLayout.margin)
     self.stack = stack
     addSubview(stack)
+    let bottom = stack.bottomAnchor.constraint(equalTo: bottomAnchor)
+    bottom.priority = .init(999)
     NSLayoutConstraint.activate([
       widthAnchor.constraint(equalToConstant: MenuLayout.width),
       stack.leadingAnchor.constraint(equalTo: leadingAnchor),
       stack.trailingAnchor.constraint(equalTo: trailingAnchor),
       stack.topAnchor.constraint(equalTo: topAnchor),
-      stack.bottomAnchor.constraint(equalTo: bottomAnchor),
+      bottom,
     ])
   }
 
