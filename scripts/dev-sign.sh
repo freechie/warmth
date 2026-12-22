@@ -15,7 +15,23 @@ if [[ -z "$identity" ]]; then
   identity="-"
 fi
 
-codesign --force --options runtime --sign "$identity" "$app"
+if [[ "${DEBUG:-0}" == "1" ]]; then
+  entitlements="$(mktemp -t warmth-entitlements.XXXXXX)"
+  trap 'rm -f "$entitlements"' EXIT
+  cat > "$entitlements" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>com.apple.security.get-task-allow</key>
+  <true/>
+</dict>
+</plist>
+PLIST
+  codesign --force --options runtime --entitlements "$entitlements" --sign "$identity" "$app"
+else
+  codesign --force --options runtime --sign "$identity" "$app"
+fi
 
 if [[ "$identity" == "-" ]]; then
   echo "dev-sign: ad-hoc signature."

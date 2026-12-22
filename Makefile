@@ -1,5 +1,14 @@
+DEBUG ?= 0
+export DEBUG
+ifeq ($(DEBUG),1)
+OPT_CFLAGS := -O0
+OPT_SWIFTFLAGS := -Onone
+else
+OPT_CFLAGS := -O2
+OPT_SWIFTFLAGS := -O
+endif
 SDK := $(shell xcrun --show-sdk-path)
-CFLAGS := -fobjc-arc -Wall -Wextra -F$(SDK)/System/Library/PrivateFrameworks
+CFLAGS := -fobjc-arc -Wall -Wextra -g $(OPT_CFLAGS) -F$(SDK)/System/Library/PrivateFrameworks
 LDLIBS := -framework Foundation -framework CoreBrightness -framework Security
 PREFIX ?= /usr/local
 VERSION := $(shell /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' swift/Info.plist)
@@ -30,9 +39,12 @@ SWIFT_SRC := swift/main.swift swift/App.swift swift/NightShiftClient.swift swift
 # Needs Swift 6 (Xcode 16 or later) and an Apple silicon Mac: it builds
 # for arm64 only, and swift-tests runs on the build machine.
 SWIFT_TARGET := -target arm64-apple-macos15.0
-SWIFTFLAGS := -swift-version 6 -warnings-as-errors $(SWIFT_TARGET)
+SWIFTFLAGS := -swift-version 6 -warnings-as-errors -g $(OPT_SWIFTFLAGS) $(SWIFT_TARGET)
 
 all: warmth $(SWIFT_APP)/Contents/MacOS/warmth-swift
+
+debug:
+	$(MAKE) DEBUG=1 all
 
 test: socket-main-check secret-scan workspace-open-check warmth warmth-tests logic-tests server-test license-server-check warmth-swift swift-tests
 	./socket-main-check
@@ -143,4 +155,4 @@ clean:
 hooks:
 	git config core.hooksPath scripts/hooks
 
-.PHONY: all swift test server-test install package clean hooks secret-scan workspace-open-check
+.PHONY: all debug swift test server-test install package clean hooks secret-scan workspace-open-check
