@@ -633,6 +633,35 @@ func rampTests() {
   hw.isLicensed = false
   check(ramp.setFullAt(22 * 60) == .locked && ramp.setMax(30) == .locked, "an unlicensed ramp changes nothing")
   check(ramp.setMaxFromCommand(30) == .locked && ramp.setFullAtFromCommand(22 * 60) == .locked, "socket max and ramp stay locked when unlicensed")
+
+  // Early-ramp manual adjustments: turning off cancels .early; raising/setting retargets it.
+  do {
+    let earlyHW = FakeHardware()
+    earlyHW.mode = .custom
+    earlyHW.start = 22 * 60
+    earlyHW.end = 7 * 60
+    earlyHW.now = 19 * 60
+    earlyHW.current = 10
+    earlyHW.enabled = true
+    let earlyRamp = RampEngine(hardware: earlyHW, files: files, notify: { _ in })
+    check(earlyRamp.setMax(60) == .saved, "early test sets max 60")
+    check(earlyRamp.setFullAt(20 * 60) == .early, "Full at ahead of turn-on starts early ramp")
+    check(earlyRamp.applyWarmth(Warmth(0)!), "turning off during early ramp succeeds")
+    check(earlyRamp.phase == .idle, "turning off during early ramp clears phase to idle")
+    earlyHW.now = 19 * 60 + 1
+    let writesAfterOff = earlyHW.writes
+    earlyRamp.tick()
+    check(!earlyHW.enabled && earlyHW.writes == writesAfterOff, "tick after off during early ramp does not re-enable Night Shift")
+
+    earlyHW.now = 19 * 60
+    earlyHW.enabled = true
+    earlyHW.current = 10
+    check(earlyRamp.setFullAt(20 * 60) == .early, "re-entering early ramp succeeds")
+    check(earlyRamp.applyWarmth(Warmth(40)!), "manual warmth during early ramp succeeds")
+    earlyHW.now = 19 * 60 + 1
+    earlyRamp.tick()
+    check((earlyHW.current ?? 0) >= 40, "tick after manual warmth during early ramp does not overwrite with lower stale value")
+  }
 }
 
 check(updateNotice(local: "0.3.0", remoteTag: "v0.3.0") == "You're up to date.", "the same release is current")

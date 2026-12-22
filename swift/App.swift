@@ -92,6 +92,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   }
 
   func applicationWillTerminate(_ notification: Notification) {
+    rampTimer?.invalidate()
     barTitleTimer?.invalidate()
     licenseTimer?.invalidate()
     commands.stop()

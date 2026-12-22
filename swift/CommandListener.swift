@@ -228,8 +228,8 @@ final class CommandListener: @unchecked Sendable {
       var written = 0
       while written < len {
         let n = write(client, ptr + written, len - written)
-        if n < 0 {
-          if errno == EINTR { continue }
+        if n <= 0 {
+          if n < 0 && errno == EINTR { continue }
           break
         }
         written += n

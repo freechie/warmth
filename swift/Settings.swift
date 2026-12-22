@@ -337,6 +337,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
   // Checkout in flight. Refresh keeps "Waiting for checkout…" while unlicensed.
   private var licenseHeld: LicenseLine?
   private var checkoutPollGeneration = 0
+  private var checkoutInitialUntil: String?
   // Setting the Full at picker to the ramp's minute must not save it.
   private var refreshing = false
 
@@ -666,6 +667,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     sender.isEnabled = false
     checkoutPollGeneration += 1
     let generation = checkoutPollGeneration
+    checkoutInitialUntil = rampPaidLicensed() ? (rampLicenseUntil() as String?) : nil
     licenseHeld = .waitingForCheckout
     applyLicenseLine(.waitingForCheckout)
     DispatchQueue.global(qos: .userInitiated).async {
@@ -810,32 +812,50 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     message: String?,
     generation: Int
   ) {
+    var openFailed = false
     if code == 0 {
       licenseHeld = nil
+      checkoutInitialUntil = nil
       onRefresh?()
     } else if code == 1, let url {
-      openAllowed(url)
-      if portal {
-        licenseHeld = nil
+      if openAllowed(url) {
+        if portal {
+          licenseHeld = nil
+          checkoutInitialUntil = nil
+        } else {
+          pollCheckoutLicense(generation: generation, remaining: 90)
+        }
       } else {
-        pollCheckoutLicense(generation: generation, remaining: 90)
+        licenseHeld = nil
+        checkoutInitialUntil = nil
+        openFailed = true
       }
     } else {
       licenseHeld = nil
+      checkoutInitialUntil = nil
     }
     buyButton.isEnabled = true
     if let snapshot = facade?.snapshot() {
       refresh(snapshot)
     }
-    if code == 2, let message, !message.isEmpty {
+    if openFailed {
+      applyLicenseLine(.notice("Couldn't open checkout.", .orange))
+    } else if code == 2, let message, !message.isEmpty {
       applyLicenseLine(.notice(message, .orange))
     }
   }
 
+  private func checkoutCompleted() -> Bool {
+    guard rampPaidLicensed() else { return false }
+    guard let initial = checkoutInitialUntil else { return true }
+    return (rampLicenseUntil() as String?) != initial
+  }
+
   private func pollCheckoutLicense(generation: Int, remaining: Int) {
     guard generation == checkoutPollGeneration, licenseHeld == .waitingForCheckout else { return }
-    if rampPaidLicensed() {
+    if checkoutCompleted() {
       licenseHeld = nil
+      checkoutInitialUntil = nil
       onRefresh?()
       if let snapshot = facade?.snapshot() {
         refresh(snapshot)
@@ -844,6 +864,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     }
     guard remaining > 0 else {
       licenseHeld = nil
+      checkoutInitialUntil = nil
       if let snapshot = facade?.snapshot() {
         refresh(snapshot)
       }
@@ -857,8 +878,9 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
       DispatchQueue.main.async {
         MainActor.assumeIsolated {
           guard let self, generation == self.checkoutPollGeneration else { return }
-          if got == 0 || rampPaidLicensed() {
+          if got == 0 || self.checkoutCompleted() {
             self.licenseHeld = nil
+            self.checkoutInitialUntil = nil
             self.onRefresh?()
             if let snapshot = self.facade?.snapshot() {
               self.refresh(snapshot)
@@ -867,6 +889,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
           }
           if got == 2 {
             self.licenseHeld = nil
+            self.checkoutInitialUntil = nil
             if let snapshot = self.facade?.snapshot() {
               self.refresh(snapshot)
             }
@@ -904,17 +927,20 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     let soon = rampLicenseRenewingSoon()
     let trialDays = Int(rampTrialDaysLeft())
     let trialEnded = !paid && trialDays == 0 && rampTrialStarted()
-    if paid {
+    if paid && checkoutCompleted() {
       licenseHeld = nil
+      checkoutInitialUntil = nil
     }
-    let line = licenseLineToShow(
-      licensed: paid,
-      until: until,
-      renewingSoon: soon,
-      trialDaysLeft: trialDays,
-      trialEnded: trialEnded,
-      held: licenseHeld
-    )
+    let line = licenseHeld == .waitingForCheckout
+      ? LicenseLine.waitingForCheckout
+      : licenseLineToShow(
+        licensed: paid,
+        until: until,
+        renewingSoon: soon,
+        trialDaysLeft: trialDays,
+        trialEnded: trialEnded,
+        held: licenseHeld
+      )
     applyLicenseLine(line)
     licensePitch?.isHidden = paid
     let showBuy = !paid || soon
@@ -1178,7 +1204,11 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
   }
 
   private func aboutPage() -> NSView {
-    let body = scroll(sections: licenseSections())
+    let body = NSStackView(views: licenseSections())
+    body.orientation = .vertical
+    body.alignment = .centerX
+    body.spacing = 20
+    body.edgeInsets = NSEdgeInsets(top: 14, left: 20, bottom: 20, right: 20)
     let footer = updateFooter()
     let page = NSView()
     body.translatesAutoresizingMaskIntoConstraints = false
@@ -1189,7 +1219,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
       body.topAnchor.constraint(equalTo: page.topAnchor),
       body.leadingAnchor.constraint(equalTo: page.leadingAnchor),
       body.trailingAnchor.constraint(equalTo: page.trailingAnchor),
-      body.bottomAnchor.constraint(equalTo: footer.topAnchor),
+      body.bottomAnchor.constraint(lessThanOrEqualTo: footer.topAnchor),
       footer.leadingAnchor.constraint(equalTo: page.leadingAnchor),
       footer.trailingAnchor.constraint(equalTo: page.trailingAnchor),
       footer.bottomAnchor.constraint(equalTo: page.bottomAnchor),
@@ -1721,9 +1751,10 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     SMAppService.mainApp.status == .enabled
   }
 
-  private func openAllowed(_ text: String) {
-    guard let url = rampWorkspaceURL(text) as URL? else { return }
-    NSWorkspace.shared.open(url)
+  @discardableResult
+  private func openAllowed(_ text: String) -> Bool {
+    guard let url = rampWorkspaceURL(text) as URL? else { return false }
+    return NSWorkspace.shared.open(url)
   }
 
   private func licenseDay(_ until: String) -> String {

@@ -587,7 +587,6 @@ final class DisclosureBody: NSView {
   }
 
   private func measuredHeight() -> CGFloat {
-    content.layoutSubtreeIfNeeded()
     return max(0, content.fittingSize.height)
   }
 }
@@ -1035,7 +1034,6 @@ final class MenuPanel: NSView {
     // The stack's fitting size includes the section insets. The panel frame
     // is what the menu item uses as its height.
     let measured = stack ?? self
-    measured.layoutSubtreeIfNeeded()
     var size = measured.fittingSize
     if size.width < MenuLayout.width {
       size.width = MenuLayout.width

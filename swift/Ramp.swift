@@ -248,8 +248,9 @@ final class RampEngine {
       applied = nil
       if inWindow {
         phase = .suspended
-      } else if phase == .suspended {
+      } else {
         phase = .idle
+        tonight.fullAt = nil
       }
       return true
     }
@@ -257,6 +258,8 @@ final class RampEngine {
     if let scheduled, inWindow {
       ensureFullAt(scheduled.window, now: scheduled.now)
       retarget(scheduled.now, from: stored, end: scheduled.window.end)
+    } else if case .early = phase, let scheduled {
+      retarget(scheduled.now, from: stored, end: scheduled.window.end, early: true)
     } else if phase == .suspended {
       phase = .idle
     }
