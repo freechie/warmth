@@ -28,9 +28,13 @@ final class NightShiftClient: WarmthSource {
   // write. Off needs one full write to turn on.
   func stage(_ warmth: Warmth) {
     var status = BLStatus()
-    if warmth.percent >= 1, !liveOn, readStatus(client, &status), !status.enabled.boolValue {
-      _ = write(warmth)
-      return
+    if warmth.percent >= 1, !liveOn, readStatus(client, &status) {
+      if status.enabled.boolValue {
+        liveOn = true
+      } else {
+        _ = write(warmth)
+        return
+      }
     }
     if !previewStrength(client, warmth.percent) {
       log.error("previewStrength failed for \(warmth.percent, privacy: .public)%")

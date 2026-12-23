@@ -280,9 +280,9 @@ private final class TintChooser: NSStackView {
     var alpha: CGFloat = 0
     color.getRed(&red, green: &green, blue: &blue, alpha: &alpha)
     let tint = BarTint.custom(
-      red: Int((red * 255).rounded()),
-      green: Int((green * 255).rounded()),
-      blue: Int((blue * 255).rounded())
+      red: min(255, max(0, Int((red * 255).rounded()))),
+      green: min(255, max(0, Int((green * 255).rounded()))),
+      blue: min(255, max(0, Int((blue * 255).rounded())))
     )
     show(tint)
     onPick?(tint)
@@ -405,6 +405,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
   func windowWillClose(_ notification: Notification) {
     checkoutPollGeneration += 1
     licenseHeld = nil
+    buyButton.isEnabled = true
     stopRecording(resume: true)
     NSApp.setActivationPolicy(.accessory)
   }
@@ -810,6 +811,8 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     message: String?,
     generation: Int
   ) {
+    buyButton.isEnabled = true
+    guard generation == checkoutPollGeneration else { return }
     var openFailed = false
     if code == 0 {
       licenseHeld = nil
@@ -1751,16 +1754,24 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     return NSWorkspace.shared.open(url)
   }
 
-  private func licenseDay(_ until: String) -> String {
+  private static let licenseDayParser: DateFormatter = {
     let parse = DateFormatter()
     parse.locale = Locale(identifier: "en_US_POSIX")
     parse.timeZone = TimeZone(secondsFromGMT: 0)
     parse.dateFormat = "yyyy-MM-dd"
-    guard let date = parse.date(from: until) else { return until }
+    return parse
+  }()
+
+  private static let licenseDayDisplay: DateFormatter = {
     let show = DateFormatter()
-    show.timeZone = parse.timeZone
+    show.timeZone = TimeZone(secondsFromGMT: 0)
     show.dateStyle = .medium
     show.timeStyle = .none
-    return show.string(from: date)
+    return show
+  }()
+
+  private func licenseDay(_ until: String) -> String {
+    guard let date = Self.licenseDayParser.date(from: until) else { return until }
+    return Self.licenseDayDisplay.string(from: date)
   }
 }

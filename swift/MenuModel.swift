@@ -576,6 +576,7 @@ final class MenuFacade {
   private let changeCustomWindow: @MainActor (Int, Int) -> Bool
   // One status read for the whole snapshot. Tests omit it and use the closures.
   private let screen: (@MainActor () -> NightShiftScreen)?
+  private var collapsed: Set<MenuSection>
 
   init(
     warmth: any WarmthSource,
@@ -605,6 +606,11 @@ final class MenuFacade {
     self.changeCustomWindow = changeCustomWindow
     self.showWarmthInBar = showWarmthInBar
     self.screen = screen
+    self.collapsed = files.readCollapsed()
+  }
+
+  func currentWarmth() -> WarmthReading {
+    warmth.read()
   }
 
   func snapshot() -> MenuSnapshot {
@@ -624,7 +630,7 @@ final class MenuFacade {
       rampLicensed: ramp.isLicensed,
       maxPercent: ramp.settings.max?.percent ?? 0,
       fullAtMinute: fullAt,
-      collapsed: files.readCollapsed(),
+      collapsed: collapsed,
       showWarmthInBar: showWarmthInBar
     )
   }
@@ -776,7 +782,6 @@ final class MenuFacade {
   }
 
   private func toggle(_ section: MenuSection) {
-    var collapsed = files.readCollapsed()
     if collapsed.contains(section) {
       collapsed.remove(section)
     } else {

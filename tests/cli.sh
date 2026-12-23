@@ -195,6 +195,67 @@ if [ "$before_max" != "$after_max" ] || [ "$before_full" != "$after_full" ] ||
   fail=$((fail + 1))
 fi
 
+# Live CLI-to-socket wire protocol test against a mock Unix socket server.
+sock_home=$(mktemp -d /tmp/wcli.XXXXXX)
+sock_dir="$sock_home/Library/Application Support/warmth"
+mkdir -p "$sock_dir"
+sock_path="$sock_dir/warmthd.sock"
+python3 -c '
+import os, socket, sys
+sock_path = sys.argv[1]
+replies = {
+    "status": "50 75 idle 1320\n",
+    "50": "50\n",
+    "0": "0\n",
+    "schedule": "custom\n",
+    "clock 24": "24\n",
+    "max 80": "80\n",
+    "dark": "on\n",
+}
+if os.path.exists(sock_path):
+    os.unlink(sock_path)
+s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+s.bind(sock_path)
+s.listen(8)
+for _ in range(len(replies)):
+    conn, _ = s.accept()
+    data = conn.recv(256).decode("utf-8", "replace").strip()
+    conn.sendall(replies.get(data, "failed\n").encode("utf-8"))
+    conn.close()
+s.close()
+' "$sock_path" &
+mock_pid=$!
+for _ in $(seq 1 30); do
+  [ -S "$sock_path" ] && break
+  sleep 0.05
+done
+if [ ! -S "$sock_path" ]; then
+  kill "$mock_pid" 2>/dev/null || true
+  wait "$mock_pid" 2>/dev/null || true
+  rm -rf "$sock_home"
+  echo "fail live socket setup: mock socket did not bind at $sock_path" >&2
+  exit 1
+fi
+for cmd in "" "50" "0" "schedule" "clock 24" "max 80" "dark"; do
+  out=$(mktemp)
+  err=$(mktemp)
+  if [ -z "$cmd" ]; then
+    CFFIXED_USER_HOME="$sock_home" "$BIN" >"$out" 2>"$err"
+  else
+    # shellcheck disable=SC2086
+    CFFIXED_USER_HOME="$sock_home" "$BIN" $cmd >"$out" 2>"$err"
+  fi
+  code=$?
+  if [ "$code" -ne 0 ]; then
+    echo "fail live socket cmd '$cmd': exit $code"
+    cat "$err" >&2
+    fail=$((fail + 1))
+  fi
+  rm -f "$out" "$err"
+done
+wait "$mock_pid" 2>/dev/null || true
+rm -rf "$sock_home"
+
 if [ "$fail" -ne 0 ]; then
   echo "$fail failed"
   exit 1

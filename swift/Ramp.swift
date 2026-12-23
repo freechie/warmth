@@ -299,6 +299,11 @@ final class RampEngine {
 
     if !window.contains(now) {
       if case .early(let glide) = phase, settings.fullAtClock != nil {
+        guard status.enabled else {
+          phase = .suspended
+          applied = nil
+          return
+        }
         guard let current = hardware.strength() else { return }
         glideStep(now, glide, current: current, end: window.end, early: true)
         return

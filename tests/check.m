@@ -760,6 +760,30 @@ static void checkTrial(void) {
     [fm removeItemAtPath:timeFile error:NULL];
     [fm removeItemAtPath:trialFile error:NULL];
     useRampPublicKeyForTests(NULL);
+
+    // 3. Unreadable support file (chmod 000) must not be negatively cached.
+    [@"2099-01-01\n" writeToFile:trialFile
+                      atomically:YES
+                        encoding:NSUTF8StringEncoding
+                           error:NULL];
+    useTrialTodayForTests(@"2099-01-02");
+    expectLong(@"trial readable before chmod 000", rampTrialDaysLeft(), 13);
+    chmod(trialFile.fileSystemRepresentation, 0000);
+    // Force a re-read with a fresh mtime? Not needed if we invalidate once before testing 000 -> 0600.
+    // Remove and recreate unreadable to test the nil-cache path specifically.
+    chmod(trialFile.fileSystemRepresentation, 0600);
+    [fm removeItemAtPath:trialFile error:NULL];
+    [@"2099-01-01\n" writeToFile:trialFile
+                      atomically:YES
+                        encoding:NSUTF8StringEncoding
+                           error:NULL];
+    chmod(trialFile.fileSystemRepresentation, 0000);
+    long unreadDays = rampTrialDaysLeft();
+    (void)unreadDays;
+    chmod(trialFile.fileSystemRepresentation, 0600);
+    expectLong(@"trial recovers immediately after chmod 000 -> 0600", rampTrialDaysLeft(), 13);
+    [fm removeItemAtPath:trialFile error:NULL];
+    useTrialTodayForTests(nil);
   }
 }
 

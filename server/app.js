@@ -40,7 +40,10 @@ export function loadEnv() {
         process.env[match[1]] = value;
       }
     }
-  } catch {
+  } catch (error) {
+    if (error?.code !== "ENOENT") {
+      throw error;
+    }
     // A missing .env is fine when the variables are already set.
   }
 }
@@ -216,13 +219,37 @@ export function utcDate(unix) {
 
 class StoreError extends Error {}
 
+const storeCache = new Map();
+const MAX_ARCHIVED = 500;
+const MAX_HELD = 500;
+
 function readStore() {
   const path = storeFile();
+  let st;
+  try {
+    st = statSync(path);
+  } catch (error) {
+    if (error.code === "ENOENT") {
+      storeCache.delete(path);
+      return { installs: {} };
+    }
+    throw error;
+  }
+  const cached = storeCache.get(path);
+  if (
+    cached &&
+    cached.ino === st.ino &&
+    cached.mtimeMs === st.mtimeMs &&
+    cached.size === st.size
+  ) {
+    return structuredClone(cached.store);
+  }
   let text;
   try {
     text = readFileSync(path, "utf8");
   } catch (error) {
     if (error.code === "ENOENT") {
+      storeCache.delete(path);
       return { installs: {} };
     }
     throw error;
@@ -247,6 +274,12 @@ function readStore() {
   ) {
     throw new StoreError("license store is unreadable");
   }
+  storeCache.set(path, {
+    ino: st.ino,
+    mtimeMs: st.mtimeMs,
+    size: st.size,
+    store: structuredClone(store),
+  });
   return store;
 }
 
@@ -263,6 +296,17 @@ function writeStore(store) {
     closeSync(fd);
     fd = -1;
     renameSync(tmp, path);
+    try {
+      const st = statSync(path);
+      storeCache.set(path, {
+        ino: st.ino,
+        mtimeMs: st.mtimeMs,
+        size: st.size,
+        store: structuredClone(store),
+      });
+    } catch {
+      storeCache.delete(path);
+    }
   } catch (error) {
     if (fd >= 0) {
       try {
@@ -291,7 +335,16 @@ function tryBreakStaleLock(lock) {
     return false;
   }
   if (again.ino === st.ino && again.mtimeMs === st.mtimeMs) {
-    rmSync(lock, { recursive: true, force: true });
+    const retired = `${lock}.stale-${process.pid}-${Date.now()}-${randomBytes(4).toString("hex")}`;
+    try {
+      renameSync(lock, retired);
+    } catch (error) {
+      if (error.code === "ENOENT") {
+        return false;
+      }
+      throw error;
+    }
+    rmSync(retired, { recursive: true, force: true });
     return true;
   }
   return false;
@@ -467,17 +520,29 @@ export function listAlerts() {
   return alerts;
 }
 const deliveries = new Set();
+const alertDedupeCache = new Map();
+function knownAlertDedupes(file) {
+  let set = alertDedupeCache.get(file);
+  if (!set) {
+    set = new Set(listAlerts().map((alert) => alert.dedupe).filter(Boolean));
+    alertDedupeCache.set(file, set);
+  }
+  return set;
+}
 function raiseAlert(kind, key, message, details = {}) {
   const dedupe = `${kind}:${key}`;
   // The line is also logged, so it stays greppable in the server log.
   console.error(message);
   try {
-    if (listAlerts().some((alert) => alert.dedupe === dedupe)) {
+    const file = alertsFile();
+    const seen = knownAlertDedupes(file);
+    if (seen.has(dedupe)) {
       return false;
     }
     const alert = { at: new Date().toISOString(), kind, dedupe, message, ...details };
-    mkdirSync(dirname(alertsFile()), { recursive: true });
-    appendFileSync(alertsFile(), `${JSON.stringify(alert)}\n`, { mode: 0o600 });
+    mkdirSync(dirname(file), { recursive: true });
+    appendFileSync(file, `${JSON.stringify(alert)}\n`, { mode: 0o600 });
+    seen.add(dedupe);
     const hook = process.env.SUPPORT_ALERT_WEBHOOK_URL;
     if (hook) {
       const delivery = fetch(hook, {
@@ -532,6 +597,9 @@ function archiveRow(store, installId, reason) {
     reason,
     row,
   });
+  if (store.archived.length > MAX_ARCHIVED) {
+    store.archived.splice(0, store.archived.length - MAX_ARCHIVED);
+  }
   const index = subscriptionIndex(store);
   for (const subscription of [...Object.keys(row.periods || {}), row.subscription]) {
     if (subscription && (index[subscription] === installId || index[subscription] === undefined)) {
@@ -571,7 +639,11 @@ export function rebindLicense(fromId, toId, { force = false } = {}) {
     if (target && (target.active || target.secret_hash || target.revoked) && !force) {
       return "destination has a license or a secret";
     }
+    const prevCustomer = target?.seat || target?.customer || null;
     archiveRow(store, toId, "replaced by an admin rebind");
+    if (prevCustomer) {
+      refreshSeats(store, prevCustomer);
+    }
     const moved = { ...old, rebound_from: fromId, token: signRamp(toId, old.until) };
     store.installs[toId] = moved;
     delete store.installs[fromId];
@@ -735,7 +807,13 @@ function mintSeatCodeInStore(store, installId, presentedHash) {
     return { error: "full", seats: seats.length, cap: seatCap };
   }
   const code = randomBytes(5).toString("hex");
-  seatCodeList(store).push({
+  const codes = seatCodeList(store);
+  for (let i = codes.length - 1; i >= 0; i -= 1) {
+    if (codes[i].customer === customer) {
+      codes.splice(i, 1);
+    }
+  }
+  codes.push({
     hash: createHash("sha256").update(code).digest("hex"),
     customer,
     exp: Date.now() + seatCodeMs,
@@ -945,6 +1023,9 @@ export async function rememberPaid(installId, untilUnix, details = {}) {
               at: Math.floor(Date.now() / 1000),
               status: "pending",
             });
+            if (held.length > MAX_HELD) {
+              held.splice(0, held.length - MAX_HELD);
+            }
           }
           return { held: subscription };
         }
@@ -1035,6 +1116,7 @@ export function grantLicense(installId, day, { keepSecret = false } = {}) {
     row.periods = periods;
     settleRow(row, installId);
     store.installs[installId] = row;
+    refreshSeats(store, row.customer);
     return { ...row, ...(secret ? { secret } : {}), previous_secret: previous };
   });
 }
@@ -1053,10 +1135,6 @@ async function updateHeldEntry(subscription, fields) {
   });
 }
 
-// Test hook: runs between a successful refund and marking it handled, so a
-// test can play a crash there.
-export const testHooks = { afterRefund: null };
-
 // What a held buyer is told, on /success and by /license (v5 L3). v8:
 // "refunded" only once the refund succeeded; until then it is pending.
 const refundedMessage = "This purchase was refunded; contact support";
@@ -1067,7 +1145,7 @@ function heldReply(entry) {
     : { error: "pending", message: pendingMessage };
 }
 
-async function settleHeldPayment(stripe, purchaseKey, { session = null } = {}) {
+async function settleHeldPayment(stripe, purchaseKey, { session = null, hooks = null } = {}) {
   const entry = heldEntry(purchaseKey);
   if (!entry || entry.status === "refunded") {
     return null;
@@ -1094,9 +1172,6 @@ async function settleHeldPayment(stripe, purchaseKey, { session = null } = {}) {
     );
     return null;
   }
-  if (!stripe) {
-    return null;
-  }
   raiseAlert(
     "MISMATCHED-PURCHASE",
     key,
@@ -1105,6 +1180,20 @@ async function settleHeldPayment(stripe, purchaseKey, { session = null } = {}) {
       "and is being refunded",
     details,
   );
+  if (!stripe) {
+    await updateHeldEntry(purchaseKey, {
+      status: "failed",
+      failed_at: Math.floor(Date.now() / 1000),
+    });
+    raiseAlert(
+      "REFUND-FAILED",
+      key,
+      `REFUND-FAILED: Stripe is not configured to refund held session ${sessionId || "(unknown)"} ` +
+        `payment ${purchaseKey}; do it by hand`,
+      details,
+    );
+    throw new Error("Stripe is not configured to refund held payment");
+  }
   let refund = null;
   try {
     refund = await stripe.refunds.create(
@@ -1127,8 +1216,8 @@ async function settleHeldPayment(stripe, purchaseKey, { session = null } = {}) {
       throw error;
     }
   }
-  if (testHooks.afterRefund) {
-    testHooks.afterRefund();
+  if (hooks?.afterRefund) {
+    hooks.afterRefund();
   }
   await updateHeldEntry(purchaseKey, {
     status: "refunded",
@@ -1138,7 +1227,9 @@ async function settleHeldPayment(stripe, purchaseKey, { session = null } = {}) {
   return null;
 }
 
-export async function onSessionCompleted(session, stripe) {
+const inFlightSessions = new Map();
+
+export async function onSessionCompleted(session, stripe, hooks = null) {
   if (session.payment_status !== "paid") {
     return null;
   }
@@ -1146,17 +1237,32 @@ export async function onSessionCompleted(session, stripe) {
   if (!idPattern.test(installId || "")) {
     return null;
   }
-  await noteSessionCompleted(session.id);
-  const purchaseKey = idOf(session.payment_intent) || idOf(session.id);
-  const result = await rememberPaid(installId, LIFETIME_UNIX, {
-    subscription: purchaseKey,
-    customer: idOf(session.customer),
-    secret: session.metadata?.secret_hash || null,
-  });
-  if (result?.held) {
-    return settleHeldPayment(stripe, result.held, { session });
+  const sessionKey = idOf(session.id);
+  const run = async () => {
+    await noteSessionCompleted(session.id);
+    const purchaseKey = idOf(session.payment_intent) || idOf(session.id);
+    const result = await rememberPaid(installId, LIFETIME_UNIX, {
+      subscription: purchaseKey,
+      customer: idOf(session.customer),
+      secret: session.metadata?.secret_hash || null,
+    });
+    if (result?.held) {
+      return settleHeldPayment(stripe, result.held, { session, hooks });
+    }
+    return result;
+  };
+  if (!sessionKey) {
+    return run();
   }
-  return result;
+  const existing = inFlightSessions.get(sessionKey);
+  if (existing) {
+    return existing;
+  }
+  const promise = run().finally(() => {
+    inFlightSessions.delete(sessionKey);
+  });
+  inFlightSessions.set(sessionKey, promise);
+  return promise;
 }
 
 export async function onChargeRefunded(charge) {
@@ -1181,8 +1287,9 @@ export async function onChargeRefunded(charge) {
     const index = subscriptionIndex(store);
     let id = null;
     let cancelKey = paymentIntent;
+    const piKnown = Boolean(paymentIntent && Object.hasOwn(index, paymentIntent));
     if (paymentIntent) {
-      if (Object.hasOwn(index, paymentIntent)) {
+      if (piKnown) {
         id = index[paymentIntent];
       } else {
         for (const [candidateId, candidate] of Object.entries(store.installs)) {
@@ -1198,8 +1305,9 @@ export async function onChargeRefunded(charge) {
       }
       // If checkout completed without a payment_intent it was keyed by session id (cs_...).
       // Only fall back to metaInstall when the row has a single live cs_ key and no pi_ key,
-      // so refunding an unrelated payment_intent still cannot revoke a newer active pi_ license.
-      if (!id && metaInstall && store.installs[metaInstall]) {
+      // and the payment_intent is not already known (e.g., held or archived),
+      // so refunding an unrelated payment_intent cannot revoke a newer active pi_ or cs_ license.
+      if (!id && !piKnown && metaInstall && store.installs[metaInstall]) {
         const candidate = store.installs[metaInstall];
         const live = liveSubscriptions(candidate);
         const csKeys = live.filter((key) => key.startsWith("cs_"));
@@ -1292,6 +1400,8 @@ function send(res, status, body, type, headers = {}) {
   res.writeHead(status, {
     "Content-Type": type || (body && typeof body !== "string" ? "application/json" : "text/plain"),
     "Content-Length": Buffer.byteLength(payload),
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
     ...headers,
   });
   res.end(payload);
@@ -1348,7 +1458,63 @@ function parseJsonObject(text) {
   return parsed;
 }
 
-export function createApp(stripe = stripeClient()) {
+function createRateLimiter(config) {
+  if (config === false || process.env.WARMTH_DISABLE_RATE_LIMIT === "1") {
+    return () => ({ ok: true, retryAfter: 0 });
+  }
+  const max = config?.max ?? 30;
+  const windowMs = config?.windowMs ?? 60_000;
+  const buckets = new Map();
+  let ops = 0;
+  return (key) => {
+    const now = Date.now();
+    ops += 1;
+    if (ops % 256 === 0) {
+      for (const [k, entry] of buckets) {
+        if (entry.resetAt <= now) {
+          buckets.delete(k);
+        }
+      }
+    }
+    let entry = buckets.get(key);
+    if (!entry || entry.resetAt <= now) {
+      entry = { count: 0, resetAt: now + windowMs };
+      buckets.set(key, entry);
+    }
+    entry.count += 1;
+    if (entry.count > max) {
+      return { ok: false, retryAfter: Math.max(1, Math.ceil((entry.resetAt - now) / 1000)) };
+    }
+    return { ok: true, retryAfter: 0 };
+  };
+}
+
+function clientAddress(req, trustProxy) {
+  if (trustProxy) {
+    const xff = req.headers["x-forwarded-for"];
+    if (typeof xff === "string" && xff.trim()) {
+      return xff.split(",")[0].trim();
+    }
+    const cf = req.headers["cf-connecting-ip"];
+    if (typeof cf === "string" && cf.trim()) {
+      return cf.trim();
+    }
+  }
+  return req.socket?.remoteAddress || "unknown";
+}
+
+export function createApp(
+  stripe = stripeClient(),
+  { hooks = null, rateLimit = undefined, trustProxy = undefined } = {},
+) {
+  const checkRate = createRateLimiter(rateLimit);
+  const checkLicenseRate = createRateLimiter(
+    rateLimit === false
+      ? false
+      : { max: rateLimit?.licenseMax ?? 120, windowMs: rateLimit?.windowMs ?? 60_000 },
+  );
+  const shouldTrustProxy =
+    trustProxy === undefined ? process.env.WARMTH_TRUST_PROXY === "1" : Boolean(trustProxy);
   const server = createServer(async (req, res) => {
     try {
       let url;
@@ -1357,6 +1523,32 @@ export function createApp(stripe = stripeClient()) {
       } catch {
         send(res, 400, { error: "bad url" });
         return;
+      }
+      const clientIp = clientAddress(req, shouldTrustProxy);
+      if (req.method === "POST" && url.pathname === "/license") {
+        const limit = checkLicenseRate(`${clientIp}:${url.pathname}`);
+        if (!limit.ok) {
+          send(res, 429, "", undefined, { "Retry-After": String(limit.retryAfter) });
+          return;
+        }
+      }
+      if (
+        (req.method === "POST" &&
+          (url.pathname === "/checkout" ||
+            url.pathname === "/seats/code" ||
+            url.pathname === "/seats")) ||
+        (req.method === "GET" && url.pathname === "/success")
+      ) {
+        const limit = checkRate(`${clientIp}:${url.pathname}`);
+        if (!limit.ok) {
+          const headers = { "Retry-After": String(limit.retryAfter) };
+          if (req.method === "GET" && url.pathname === "/success") {
+            send(res, 429, "rate limited", undefined, headers);
+          } else {
+            send(res, 429, { error: "rate limited" }, undefined, headers);
+          }
+          return;
+        }
       }
       if (req.method === "POST" && url.pathname === "/checkout") {
         const body = parseJsonObject((await collect(req)).toString("utf8"));
@@ -1473,7 +1665,13 @@ export function createApp(stripe = stripeClient()) {
           send(res, 400, "invalid session_id");
           return;
         }
-        const session = await stripe.checkout.sessions.retrieve(sessionId);
+        const session = sessionId.startsWith("cs_")
+          ? await stripe.checkout.sessions.retrieve(sessionId)
+          : null;
+        if (!session) {
+          send(res, 400, "invalid session_id");
+          return;
+        }
         if (session.payment_status !== "paid") {
           send(res, 402, "payment is not complete");
           return;
@@ -1481,7 +1679,7 @@ export function createApp(stripe = stripeClient()) {
         const paidFor =
           idOf(session.subscription) || idOf(session.payment_intent) || idOf(session.id);
         try {
-          await onSessionCompleted(session, stripe);
+          await onSessionCompleted(session, stripe, hooks);
         } catch (error) {
           // A held purchase whose refund is being retried is still answered.
           if (!(paidFor && heldEntry(paidFor))) {
@@ -1506,7 +1704,11 @@ export function createApp(stripe = stripeClient()) {
           return;
         }
         const token = encodeURIComponent(row.token);
-        res.writeHead(302, { Location: `warmth://license?token=${token}` });
+        res.writeHead(302, {
+          Location: `warmth://license?token=${token}`,
+          "Cache-Control": "no-store",
+          "X-Content-Type-Options": "nosniff",
+        });
         res.end();
         return;
       }
@@ -1575,16 +1777,20 @@ export function createApp(stripe = stripeClient()) {
           send(res, 503, "webhook is not configured");
           return;
         }
-        const hooks = stripe || new Stripe("sk_test_local", { apiVersion: stripeApiVersion });
-        const event = hooks.webhooks.constructEvent(
+        const webhookStripe = stripe || new Stripe("sk_test_local", { apiVersion: stripeApiVersion });
+        const event = webhookStripe.webhooks.constructEvent(
           payload,
           req.headers["stripe-signature"],
           secret,
         );
         warnApiVersion(event.api_version);
         const eventId = typeof event.id === "string" ? event.id : null;
-        if (eventId && (eventSeen(eventId) || inFlightEvents.has(eventId))) {
+        if (eventId && eventSeen(eventId)) {
           send(res, 200, { received: true });
+          return;
+        }
+        if (eventId && inFlightEvents.has(eventId)) {
+          send(res, 503, { error: "in flight" });
           return;
         }
         const object = event.data?.object;
@@ -1600,7 +1806,7 @@ export function createApp(stripe = stripeClient()) {
             event.type === "checkout.session.completed" &&
             object.payment_status === "paid"
           ) {
-            await onSessionCompleted(object, stripe);
+            await onSessionCompleted(object, stripe, hooks);
           } else if (event.type === "charge.refunded") {
             await onChargeRefunded(object);
           }
@@ -1635,8 +1841,8 @@ export function createApp(stripe = stripeClient()) {
   return server;
 }
 
-export function listen(port, stripe) {
-  const server = createApp(stripe);
+export function listen(port, stripe, options) {
+  const server = createApp(stripe, options);
   server.listen(port, process.env.HOST || "127.0.0.1");
   return server;
 }

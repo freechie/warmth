@@ -491,6 +491,8 @@ static NSString *gCachedLicenseText;
 static CachedFile gCachedLicenseMeta;
 static NSString *gCachedServerTimeText;
 static CachedFile gCachedServerTimeMeta;
+static NSString *gCachedTrialStartText;
+static CachedFile gCachedTrialStartMeta;
 
 static void invalidateHotFileCache(void) {
   @synchronized(tokenLock()) {
@@ -498,6 +500,8 @@ static void invalidateHotFileCache(void) {
     gCachedLicenseText = nil;
     gCachedServerTimeMeta.valid = NO;
     gCachedServerTimeText = nil;
+    gCachedTrialStartMeta.valid = NO;
+    gCachedTrialStartText = nil;
   }
 }
 
@@ -520,6 +524,11 @@ static NSString *readCachedSupportFile(NSString *name, NSString * __strong *slot
                                                 encoding:NSUTF8StringEncoding
                                                    error:NULL]
         stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if (text == nil) {
+      meta->valid = NO;
+      *slot = nil;
+      return nil;
+    }
     meta->valid = YES;
     meta->ino = st.st_ino;
     meta->size = st.st_size;
@@ -825,8 +834,8 @@ static BOOL createSupportFileOnce(NSString *name, NSString *text, BOOL *exists) 
     return NO;
   }
   NSString *path = [supportDir() stringByAppendingPathComponent:name];
-  NSString *tmp = [path stringByAppendingFormat:@".%d.new", (int)getpid()];
-  unlink(tmp.fileSystemRepresentation);
+  NSString *tmp = [path stringByAppendingFormat:@".%d.%@.new", (int)getpid(),
+                                                [NSUUID UUID].UUIDString];
   int fd = open(tmp.fileSystemRepresentation, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC,
                 S_IRUSR | S_IWUSR);
   if (fd < 0) {
@@ -893,29 +902,37 @@ static NSString *trialToday(void) {
 }
 
 static NSString *trialStartDay(void) {
-  NSString *text = readSupportFile(@"trial-start");
+  NSString *text = readCachedSupportFile(@"trial-start", &gCachedTrialStartText,
+                                         &gCachedTrialStartMeta);
   return rampDayValid(text) ? text : nil;
 }
 
 BOOL rampStartTrialIfNeeded(void) {
-  return readOrCreateOnce(
-             @"trial-start",
-             ^BOOL(NSString *text) {
-               return rampDayValid(text);
-             },
-             ^NSString *(void) {
-               return trialToday();
-             }) != nil;
+  NSString *day = nil;
+  @synchronized(identityLock()) {
+    day = readOrCreateOnce(
+        @"trial-start",
+        ^BOOL(NSString *text) {
+          return rampDayValid(text);
+        },
+        ^NSString *(void) {
+          return trialToday();
+        });
+  }
+  if (day != nil) {
+    invalidateHotFileCache();
+  }
+  return day != nil;
 }
 
 BOOL rampTrialStarted(void) {
   return trialStartDay() != nil;
 }
 
-int rampTrialDaysLeft(void) {
+static int trialDaysLeftFromStart(NSString *startDay) {
   time_t start = 0;
   time_t today = 0;
-  if (!parseUTCDay(trialStartDay(), &start) || !parseUTCDay(trialToday(), &today)) {
+  if (!parseUTCDay(startDay, &start) || !parseUTCDay(trialToday(), &today)) {
     return 0;
   }
   long long elapsed = ((long long)today - (long long)start) / 86400LL;
@@ -926,16 +943,21 @@ int rampTrialDaysLeft(void) {
   return left > 0 ? (int)left : 0;
 }
 
+int rampTrialDaysLeft(void) {
+  return trialDaysLeftFromStart(trialStartDay());
+}
+
 BOOL rampTrialActive(void) {
   return rampTrialDaysLeft() > 0;
 }
 
 NSString *rampTrialUntil(void) {
-  if (!rampTrialActive()) {
+  NSString *startDay = trialStartDay();
+  if (trialDaysLeftFromStart(startDay) <= 0) {
     return nil;
   }
   time_t start = 0;
-  if (!parseUTCDay(trialStartDay(), &start)) {
+  if (!parseUTCDay(startDay, &start)) {
     return nil;
   }
   return formatUTCDay(start + (time_t)(kRampTrialDays - 1) * 86400);
@@ -1454,13 +1476,10 @@ int rampTakeLicenseUpdate(NSString **stdoutLine, NSString **stderrLine) {
     return 1;
   }
   if (!rampSaveNewerLicense(token)) {
-    if (rampPaidLicensed()) {
-      if (stderrLine != NULL) {
-        *stderrLine = @"could not save the license";
-      }
-      return 2;
+    if (stderrLine != NULL) {
+      *stderrLine = @"could not save the license";
     }
-    return 1;
+    return 2;
   }
   if (stdoutLine != NULL) {
     *stdoutLine = unlockedLine();
@@ -1502,18 +1521,19 @@ int rampBeginPurchase(NSString **openURL, NSString **stdoutLine,
       }
       return 2;
     }
-    if (rampLicenseAllows(token) && rampSaveNewerLicense(token)) {
-      if (stdoutLine != NULL) {
-        *stdoutLine = unlockedLine();
+    if (rampLicenseAllows(token)) {
+      if (rampSaveNewerLicense(token)) {
+        if (stdoutLine != NULL) {
+          *stdoutLine = unlockedLine();
+        }
+        return 0;
       }
-      return 0;
-    } else if (rampPaidLicensed() && rampLicenseAllows(token)) {
       if (stderrLine != NULL) {
         *stderrLine = @"could not save the license";
       }
       return 2;
     }
-  } else if (status != 204 && status != 200) {
+  } else if (status != 204 && status != 200 && status != 410) {
     if (stderrLine != NULL) {
       *stderrLine = @"could not reach the license server";
     }
@@ -1693,22 +1713,28 @@ NSString *clockString(int minute) {
   static NSString *sLocaleID = nil;
   static NSCalendar *sCalendar = nil;
   @synchronized(tokenLock()) {
+    NSTimeZone *gmt = [NSTimeZone timeZoneForSecondsFromGMT:0];
     NSLocale *current = [NSLocale currentLocale];
     NSString *localeID = current.localeIdentifier;
     if (sCalendar == nil) {
-      sCalendar = [NSCalendar currentCalendar];
+      sCalendar = [NSCalendar calendarWithIdentifier:NSCalendarIdentifierGregorian];
+      sCalendar.timeZone = gmt;
     }
     if (sFmt24 == nil) {
       sFmt24 = [[NSDateFormatter alloc] init];
       sFmt24.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
+      sFmt24.timeZone = gmt;
       sFmt24.dateFormat = @"HH:mm";
     }
     if (sLocaleID == nil || ![sLocaleID isEqualToString:localeID]) {
       sLocaleID = [localeID copy];
       sFmt12 = [[NSDateFormatter alloc] init];
       sFmt12.locale = current;
+      sFmt12.timeZone = gmt;
       sFmt12.dateFormat = @"h:mm a";
       sFmtSystem = [[NSDateFormatter alloc] init];
+      sFmtSystem.locale = [NSLocale autoupdatingCurrentLocale];
+      sFmtSystem.timeZone = gmt;
       sFmtSystem.timeStyle = NSDateFormatterShortStyle;
       sFmtSystem.dateStyle = NSDateFormatterNoStyle;
     }

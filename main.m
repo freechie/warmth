@@ -238,16 +238,17 @@ static int openSettings(const char *url) {
   return 0;
 }
 
-static void printStatus(const char *reply) {
+static int printStatus(const char *reply) {
   long now = 0;
   long maxv = 0;
   long full = -1;
   char state[16];
   if (sscanf(reply, "%ld %ld %15s %ld", &now, &maxv, state, &full) != 4) {
     fprintf(stderr, "unexpected reply\n");
-    return;
+    return 1;
   }
   printf("%s\n", warmthSentence(now, maxv, state, (int)full).UTF8String);
+  return 0;
 }
 
 static BOOL paidReply(const char *reply) {
@@ -410,8 +411,7 @@ int main(int argc, const char *argv[]) {
       char reply[64];
       int sent = talk("status\n", reply, sizeof(reply));
       if (sent == 0) {
-        printStatus(reply);
-        return 0;
+        return printStatus(reply);
       }
       fprintf(stderr, sent < 0 ? "Warmth isn't running\n"
                                  "Open Warmth.app, or set a warmth with warmth <0-100>\n"

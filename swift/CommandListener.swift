@@ -24,7 +24,11 @@ final class CommandListener: @unchecked Sendable {
   private var lockFD: Int32 = -1
   private var listenFD: Int32 = -1
   private let acceptQueue = DispatchQueue(label: "io.github.freechie.warmth.command")
-  private let clientQueue = DispatchQueue(label: "io.github.freechie.warmth.command.client")
+  private let clientQueue = DispatchQueue(
+    label: "io.github.freechie.warmth.command.client",
+    attributes: .concurrent
+  )
+  private let clientLimit = DispatchSemaphore(value: 8)
   private let state = NSLock()
   private var running = false
   private var sockPath: String?
@@ -199,6 +203,8 @@ final class CommandListener: @unchecked Sendable {
             close(client)
             return
           }
+          self.clientLimit.wait()
+          defer { self.clientLimit.signal() }
           self.serve(client: client)
         }
       }

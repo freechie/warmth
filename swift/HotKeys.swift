@@ -155,6 +155,9 @@ final class WarmthHotKeys {
     if hold.direction == direction {
       return
     }
+    if hold.direction != 0 {
+      finishHold()
+    }
     if hold.direction == 0, isSliderTracking?() == true {
       return
     }
@@ -168,7 +171,9 @@ final class WarmthHotKeys {
     ) {
       onPreview?(preview)
     }
-    scheduleRepeat(generation: hold.generation, first: true)
+    if hold.percent != nil {
+      scheduleRepeat(generation: hold.generation, first: true)
+    }
   }
 
   private func onReleased(id: UInt32) {

@@ -229,6 +229,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
   func menuDidClose(_ menu: NSMenu) {
     menuOpen = false
+    warmthDragging = false
+    panel?.endDrag()
     WarmthHotKeys.shared.menuDidClose()
   }
 
@@ -241,7 +243,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   private func wireHotKeys() {
     let keys = WarmthHotKeys.shared
     keys.currentPercent = { [weak self] in
-      guard let reading = self?.menuFacade?.snapshot().warmth else { return nil }
+      guard let reading = self?.menuFacade?.currentWarmth() else { return nil }
       switch reading {
       case .on(let warmth): return warmth.percent
       case .off: return 0
@@ -284,6 +286,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     statusItem.menu?.appearance = appearance
     panel?.appearance = appearance
     panel?.render(snapshot)
+    settings.refresh(snapshot)
     guard let button = statusItem.button else { return }
     button.toolTip = menuHeaderTitle(rampLicensed: snapshot.rampLicensed)
     let title = statusItemTitle(for: snapshot.warmth, showWarmthInBar: snapshot.showWarmthInBar)

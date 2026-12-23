@@ -140,7 +140,8 @@ const fake = {
   },
 };
 
-const server = listen(0, fake);
+const testHooks = { afterRefund: null };
+const server = listen(0, fake, { hooks: testHooks, rateLimit: false });
 await new Promise((resolve) => server.on("listening", resolve));
 const base = `http://127.0.0.1:${server.address().port}`;
 
@@ -776,8 +777,8 @@ await check("a crash between the refund and its record doesn't refund twice", as
   });
   const changes = billingChanges.length;
   const event = sessionPaid("cs_lock3");
-  app.testHooks.afterRefund = () => {
-    app.testHooks.afterRefund = null;
+  testHooks.afterRefund = () => {
+    testHooks.afterRefund = null;
     throw new Error("crash after the refund");
   };
   await capturingErrors(() => webhook(event, 500));
@@ -832,8 +833,8 @@ await check("a retry past the idempotency window finishes without a second refun
     victimPi: "pi_v6",
   });
   const event = sessionPaid("cs_lock6");
-  app.testHooks.afterRefund = () => {
-    app.testHooks.afterRefund = null;
+  testHooks.afterRefund = () => {
+    testHooks.afterRefund = null;
     throw new Error("crash after the refund");
   };
   await capturingErrors(() => webhook(event, 500));
@@ -1062,7 +1063,7 @@ await check("alerts go to alerts.jsonl and the support webhook, without secrets"
 });
 
 await check("Stripe errors don't leak", async () => {
-  const response = await fetch(`${base}/success?session_id=x`);
+  const response = await fetch(`${base}/success?session_id=cs_x`);
   assert.equal(response.status, 502);
   const text = await response.text();
   assert.ok(!text.includes("secret-detail"), text);
@@ -1325,6 +1326,166 @@ await check("charge.refunded revokes a one-time purchase keyed by session id", a
 
   await webhook(refundedEvent("pi_arrived_later_s1", T1));
   assert.equal((await license(T1, t1Secret)).status, 410);
+});
+
+await check("refunding a held pi_ does not revoke a victim's cs_-keyed license", async () => {
+  const V = "10000000-0000-4000-8000-0000000000a1";
+  const victimSec = secretFor(V);
+  const attackerSec = "a".repeat(64);
+  await webhook(sessionPaidEvent(V, "cs_victim_only", null, victimSec, "evt_victim_only"));
+  assert.equal((await license(V, victimSec)).status, 200);
+
+  await capturingErrors(() =>
+    webhook(sessionPaidEvent(V, "cs_attacker_held", "pi_attacker_held", attackerSec, "evt_attacker_held")),
+  );
+  await webhook(refundedEvent("pi_attacker_held", V));
+  assert.equal((await license(V, victimSec)).status, 200);
+  assert.equal((await license(V, victimSec)).body.until, LIFETIME_UNTIL);
+});
+
+await check("rate limiter returns 429 with Retry-After and trustProxy isolates IPs", async () => {
+  const limited = app.listen(0, fake, {
+    rateLimit: { max: 2, windowMs: 60_000 },
+    trustProxy: true,
+  });
+  await new Promise((resolve) => limited.once("listening", resolve));
+  const limitedBase = `http://127.0.0.1:${limited.address().port}`;
+  try {
+    const reqFor = (ip) =>
+      fetch(`${limitedBase}/checkout`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Forwarded-For": ip,
+          "X-Warmth-Secret": "1".repeat(64),
+        },
+        body: JSON.stringify({ install_id: "10000000-0000-4000-8000-0000000000b1" }),
+      });
+    assert.notEqual((await reqFor("203.0.113.1")).status, 429);
+    assert.notEqual((await reqFor("203.0.113.1")).status, 429);
+    const blocked = await reqFor("203.0.113.1");
+    assert.equal(blocked.status, 429);
+    assert.ok(Number(blocked.headers.get("retry-after")) >= 1);
+    assert.notEqual((await reqFor("203.0.113.2")).status, 429);
+  } finally {
+    limited.close();
+  }
+});
+
+await check("concurrent duplicate webhook while in-flight returns 503", async () => {
+  let releaseRefund;
+  let refundStarted;
+  const startedPromise = new Promise((resolve) => {
+    refundStarted = resolve;
+  });
+  const gatePromise = new Promise((resolve) => {
+    releaseRefund = resolve;
+  });
+  const slowStripe = {
+    webhooks: hooks,
+    refunds: {
+      create: async (params, opts) => {
+        refundStarted();
+        await gatePromise;
+        return fake.refunds.create(params, opts);
+      },
+    },
+  };
+  const slowServer = app.listen(0, slowStripe, { rateLimit: false });
+  await new Promise((resolve) => slowServer.once("listening", resolve));
+  const slowBase = `http://127.0.0.1:${slowServer.address().port}`;
+  const sendTo = (event) => {
+    const payload = JSON.stringify(event);
+    const sig = hooks.generateTestHeaderString({
+      payload,
+      secret: process.env.STRIPE_WEBHOOK_SECRET,
+    });
+    return fetch(`${slowBase}/webhook`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Stripe-Signature": sig },
+      body: payload,
+    });
+  };
+  try {
+    const W = "10000000-0000-4000-8000-0000000000c1";
+    const ownerSec = secretFor(W);
+    await webhook(sessionPaidEvent(W, "cs_inflight_owner", "pi_inflight_owner", ownerSec, "evt_inflight_owner"));
+    const dupEvent = sessionPaidEvent(W, "cs_inflight_dup", "pi_inflight_dup", "b".repeat(64), "evt_inflight_dup");
+    const first = capturingErrors(() => sendTo(dupEvent));
+    await startedPromise;
+    const second = await sendTo(dupEvent);
+    assert.equal(second.status, 503);
+    releaseRefund();
+    await first;
+    const after = await sendTo(dupEvent);
+    assert.equal(after.status, 200);
+  } finally {
+    releaseRefund?.();
+    slowServer.close();
+  }
+});
+
+await check("grantLicense refreshes linked seats", async () => {
+  const P = "10000000-0000-4000-8000-0000000000d1";
+  const S = "10000000-0000-4000-8000-0000000000e1";
+  const pSec = secretFor(P);
+  const sSec = secretFor(S);
+  await webhook(sessionPaidEvent(P, "cs_grant_payer", "pi_grant_payer", pSec, "evt_grant_payer"));
+  editStore((store) => {
+    store.installs[P].customer = "cus_grant_payer";
+  });
+  const postJson = async (path, body, sec) => {
+    const res = await fetch(`${base}${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Warmth-Secret": sec },
+      body: JSON.stringify(body),
+    });
+    return { status: res.status, body: await res.json() };
+  };
+  const codeRes = await postJson("/seats/code", { install_id: P }, pSec);
+  assert.equal(codeRes.status, 200);
+  const joinRes = await postJson("/seats", { install_id: S, code: codeRes.body.code }, sSec);
+  assert.equal(joinRes.status, 200);
+  editStore((store) => {
+    store.installs[P].until = "2026-06-01";
+    store.installs[P].periods = { "": "2026-06-01" };
+    store.installs[S].until = "2026-06-01";
+  });
+  const granted = app.grantLicense(P, "2027-06-01", { keepSecret: true });
+  assert.ok(granted);
+  assert.equal(storeOf().installs[S].until, "2027-06-01");
+});
+
+await check("held purchase with missing stripe alerts and fails instead of marking seen", async () => {
+  const noStripeServer = app.listen(0, null, { rateLimit: false });
+  await new Promise((resolve) => noStripeServer.once("listening", resolve));
+  const noStripeBase = `http://127.0.0.1:${noStripeServer.address().port}`;
+  try {
+    const N = "10000000-0000-4000-8000-0000000000f1";
+    const ownerSec = secretFor(N);
+    await webhook(sessionPaidEvent(N, "cs_nostripe_owner", "pi_nostripe_owner", ownerSec, "evt_nostripe_owner"));
+    const ev = sessionPaidEvent(N, "cs_nostripe_held", "pi_nostripe_held", "c".repeat(64), "evt_nostripe_held");
+    const payload = JSON.stringify(ev);
+    const sig = hooks.generateTestHeaderString({
+      payload,
+      secret: process.env.STRIPE_WEBHOOK_SECRET,
+    });
+    let res;
+    await capturingErrors(async () => {
+      res = await fetch(`${noStripeBase}/webhook`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Stripe-Signature": sig },
+        body: payload,
+      });
+    });
+    assert.equal(res.status, 500);
+    assert.ok(!Object.hasOwn(storeOf().events || {}, "evt_nostripe_held"));
+    const alerts = app.listAlerts().filter((a) => a.session === "cs_nostripe_held");
+    assert.ok(alerts.some((a) => a.kind === "MISMATCHED-PURCHASE"));
+    assert.ok(alerts.some((a) => a.kind === "REFUND-FAILED"));
+  } finally {
+    noStripeServer.close();
+  }
 });
 
 server.close();

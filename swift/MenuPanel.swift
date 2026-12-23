@@ -293,6 +293,9 @@ final class ReleaseSlider: NSSlider {
     snapped = false
     super.mouseDown(with: event)
     defer { snapped = false }
+    if !commitsOnRelease && NSApp.currentEvent?.type == .leftMouseUp {
+      return
+    }
     releasing = true
     sendAction(action, to: target)
     releasing = false
@@ -423,6 +426,34 @@ final class MenuActionButton: NSButton {
     if window == nil {
       clearHover()
     }
+  }
+
+  func setStyle(title: String, image: NSImage?, color: NSColor) {
+    self.image = image
+    imagePosition = .imageLeading
+    let resting = NSAttributedString(
+      string: "  \(title)",
+      attributes: [
+        .font: NSFont.systemFont(ofSize: NSFont.systemFontSize),
+        .foregroundColor: color,
+      ]
+    )
+    if isHovered {
+      restingTitle = resting
+      restingTint = color
+      let highlighted = NSMutableAttributedString(attributedString: resting)
+      highlighted.addAttribute(
+        .foregroundColor,
+        value: NSColor.alternateSelectedControlTextColor,
+        range: NSRange(location: 0, length: highlighted.length)
+      )
+      attributedTitle = highlighted
+      contentTintColor = .alternateSelectedControlTextColor
+    } else {
+      contentTintColor = color
+      attributedTitle = resting
+    }
+    needsDisplay = true
   }
 
   private func clearHover() {
@@ -950,6 +981,13 @@ final class MenuPanel: NSView {
   private var customHoursOpen = false
   private var dragStartMax: Int?
   private var dragPeak: Int?
+  private var draggingCurrent = false
+
+  func endDrag() {
+    draggingCurrent = false
+    dragStartMax = nil
+    dragPeak = nil
+  }
 
   override init(frame frameRect: NSRect) {
     offRow = ScheduleRow(title: "Off", symbol: "sun.max", showsChevron: false)
@@ -1107,7 +1145,7 @@ final class MenuPanel: NSView {
     let state = sliderState(for: reading)
     currentSlider.isEnabled = state.isEnabled
     // A live drag owns the bead and the title percent until release.
-    guard dragStartMax == nil else { return }
+    guard !draggingCurrent else { return }
     switch reading {
     case .on(let warmth):
       currentValue.stringValue = "\(warmth.percent)%"
@@ -1237,6 +1275,10 @@ final class MenuPanel: NSView {
     let image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
       .withSymbolConfiguration(config)
     image?.isTemplate = true
+    if let actionButton = button as? MenuActionButton {
+      actionButton.setStyle(title: title, image: image, color: color)
+      return
+    }
     button.image = image
     button.imagePosition = .imageLeading
     button.contentTintColor = color
@@ -1404,6 +1446,7 @@ final class MenuPanel: NSView {
     guard !rendering, slider.shouldCommit, let warmth = Warmth(value) else { return }
     let enabled = rampControls(licensed: snapshot.rampLicensed, schedule: snapshot.schedule).maxEnabled
     if slider.isSettling {
+      draggingCurrent = false
       let raised = raisedMax(for: value, enabled: enabled)
       dragStartMax = nil
       dragPeak = nil
@@ -1414,6 +1457,7 @@ final class MenuPanel: NSView {
       }
       return
     }
+    draggingCurrent = true
     if enabled {
       previewRaisedMax(value)
     }

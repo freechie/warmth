@@ -1,12 +1,6 @@
 import Link from "next/link";
 import { ThemeToggle } from "@/components/ThemeToggle";
-
-const DEFAULT_DOWNLOAD_URL =
-  "https://github.com/freechie/warmth/releases/latest";
-const rawDownloadUrl = process.env.NEXT_PUBLIC_DOWNLOAD_URL || "";
-const DOWNLOAD_URL = /^https?:\/\//i.test(rawDownloadUrl)
-  ? rawDownloadUrl
-  : DEFAULT_DOWNLOAD_URL;
+import { DOWNLOAD_URL } from "@/lib/links";
 
 type LegalPage = "privacy" | "terms" | "acknowledgements";
 

@@ -53,6 +53,7 @@ test: socket-main-check secret-scan workspace-open-check warmth warmth-tests log
 	./swift-tests
 	sh tests/cli.sh
 	sh tests/license-server.sh
+	python3 scripts/check-live-drag.py
 
 # Stripe-shaped values in the tracked tree, and the webhook source of truth.
 # Prints file, line, and key name, never the value. server/.env is ignored.
@@ -141,6 +142,7 @@ package: license-server-check
 	mkdir -p $(STAGE)/bin
 	install -m 755 warmth $(STAGE)/bin/warmth
 	cp -R $(SWIFT_APP) $(STAGE)/
+	codesign --force --deep --options runtime --sign - $(STAGE)/$(SWIFT_APP)
 	codesign --force --options runtime --sign - $(STAGE)/bin/warmth
 	ditto -c -k --norsrc $(STAGE) $(ZIP)
 	rm -rf $(STAGE)

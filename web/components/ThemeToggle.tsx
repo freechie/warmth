@@ -22,8 +22,18 @@ export function setSiteTheme(dark: boolean) {
 }
 
 function subscribeTheme(callback: () => void) {
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === THEME_KEY) {
+      document.documentElement.classList.toggle("dark", event.newValue === "dark");
+      callback();
+    }
+  };
   window.addEventListener(THEME_EVENT, callback);
-  return () => window.removeEventListener(THEME_EVENT, callback);
+  window.addEventListener("storage", onStorage);
+  return () => {
+    window.removeEventListener(THEME_EVENT, callback);
+    window.removeEventListener("storage", onStorage);
+  };
 }
 
 export function useSiteTheme(): boolean {

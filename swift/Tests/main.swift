@@ -661,6 +661,17 @@ func rampTests() {
     earlyHW.now = 19 * 60 + 1
     earlyRamp.tick()
     check((earlyHW.current ?? 0) >= 40, "tick after manual warmth during early ramp does not overwrite with lower stale value")
+
+    // External Night Shift disable during .early must suspend instead of turning it back on.
+    earlyHW.now = 19 * 60
+    earlyHW.enabled = true
+    earlyHW.current = 10
+    check(earlyRamp.setFullAt(20 * 60) == .early, "re-entering early ramp for external-off test succeeds")
+    earlyHW.enabled = false
+    earlyHW.now = 19 * 60 + 1
+    let writesBeforeExternalOff = earlyHW.writes
+    earlyRamp.tick()
+    check(earlyRamp.phase == .suspended && !earlyHW.enabled && earlyHW.writes == writesBeforeExternalOff, "external disable during early ramp suspends without rewriting")
   }
 }
 

@@ -84,13 +84,22 @@ if (!price) {
 
 let webhookSecret = process.env.STRIPE_WEBHOOK_SECRET || "";
 if (base.startsWith("https://")) {
-  const endpoint = await stripe.webhookEndpoints.create({
-    url: `${base}/webhook`,
-    // Event payloads in the version the server is pinned to.
-    api_version: stripeApiVersion,
-    enabled_events: ["checkout.session.completed", "charge.refunded"],
-  });
-  webhookSecret = endpoint.secret || webhookSecret;
+  const existing = await stripe.webhookEndpoints.list({ limit: 100 });
+  const targetUrl = `${base}/webhook`;
+  const match = existing.data.find((entry) => entry.url === targetUrl);
+  if (match) {
+    if (!webhookSecret) {
+      console.warn(`webhook endpoint already exists for ${targetUrl}; keeping STRIPE_WEBHOOK_SECRET`);
+    }
+  } else {
+    const endpoint = await stripe.webhookEndpoints.create({
+      url: targetUrl,
+      // Event payloads in the version the server is pinned to.
+      api_version: stripeApiVersion,
+      enabled_events: ["checkout.session.completed", "charge.refunded"],
+    });
+    webhookSecret = endpoint.secret || webhookSecret;
+  }
 }
 
 writeEnv({
