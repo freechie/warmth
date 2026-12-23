@@ -403,6 +403,8 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
   }
 
   func windowWillClose(_ notification: Notification) {
+    checkoutPollGeneration += 1
+    licenseHeld = nil
     stopRecording(resume: true)
     NSApp.setActivationPolicy(.accessory)
   }
@@ -670,21 +672,18 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     checkoutInitialUntil = rampPaidLicensed() ? (rampLicenseUntil() as String?) : nil
     licenseHeld = .waitingForCheckout
     applyLicenseLine(.waitingForCheckout)
-    DispatchQueue.global(qos: .userInitiated).async {
+    DispatchQueue.global(qos: .userInitiated).async { [weak self] in
       var openURL: NSString?
-      var portal = ObjCBool(false)
       var stdoutLine: NSString?
       var stderrLine: NSString?
-      let code = rampBeginPurchase(&openURL, &portal, &stdoutLine, &stderrLine)
+      let code = rampBeginPurchase(&openURL, &stdoutLine, &stderrLine)
       let url = openURL as String?
-      let isPortal = portal.boolValue
       let message = stderrLine as String?
-      DispatchQueue.main.async {
+      DispatchQueue.main.async { [weak self] in
         MainActor.assumeIsolated {
-          self.finishPurchase(
+          self?.finishPurchase(
             code: Int(code),
             url: url,
-            portal: isPortal,
             message: message,
             generation: generation
           )
@@ -703,13 +702,13 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     recordingIndex = index
     recordNote = nil
     WarmthHotKeys.shared.pauseForRecording()
-    keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+    keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
       let isRepeat = event.isARepeat
       let keyCode = event.keyCode
       let flags = event.modifierFlags
       let key = event.characters(byApplyingModifiers: [])
       let consumed = MainActor.assumeIsolated {
-        self.record(isRepeat: isRepeat, keyCode: keyCode, flags: flags, key: key)
+        self?.record(isRepeat: isRepeat, keyCode: keyCode, flags: flags, key: key) ?? false
       }
       return consumed ? nil : event
     }
@@ -808,7 +807,6 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
   private func finishPurchase(
     code: Int,
     url: String?,
-    portal: Bool,
     message: String?,
     generation: Int
   ) {
@@ -819,12 +817,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
       onRefresh?()
     } else if code == 1, let url {
       if openAllowed(url) {
-        if portal {
-          licenseHeld = nil
-          checkoutInitialUntil = nil
-        } else {
-          pollCheckoutLicense(generation: generation, remaining: 90)
-        }
+        pollCheckoutLicense(generation: generation, remaining: 90)
       } else {
         licenseHeld = nil
         checkoutInitialUntil = nil
@@ -1152,15 +1145,15 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
 
   @objc private func addMac(_ sender: NSButton) {
     sender.isEnabled = false
-    DispatchQueue.global(qos: .userInitiated).async {
+    DispatchQueue.global(qos: .userInitiated).async { [weak self] in
       var code: NSString?
       var stderrLine: NSString?
       let result = rampMintSeatCode(&code, &stderrLine)
       let text = code as String?
       let message = stderrLine as String?
-      DispatchQueue.main.async {
+      DispatchQueue.main.async { [weak self] in
         MainActor.assumeIsolated {
-          self.finishAddMac(ok: result == 0, code: text, message: message)
+          self?.finishAddMac(ok: result == 0, code: text, message: message)
         }
       }
     }
@@ -1326,8 +1319,9 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     updateCheckButton?.isEnabled = false
     applyUpdateLine(updateLineWhileFetching(manual: manual, standing: updateStanding))
     let local = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
-    Task {
+    Task { [weak self] in
       let notice = await Self.fetchUpdateNotice(local: local)
+      guard let self else { return }
       self.updateChecking = false
       self.updateCheckButton?.isEnabled = true
       guard let notice else {

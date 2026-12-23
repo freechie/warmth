@@ -25,14 +25,11 @@
 // which reads it from the keyboard or a pipe, never the command line.
 //
 // Alerts for support, in server/data/alerts.jsonl (POSTed to
-// SUPPORT_ALERT_WEBHOOK_URL too, when set), one per session or subscription:
-//   DOUBLE-BILLING: a row archived by rebind --force still has a live
-//     subscription; cancel it in Stripe by hand.
+// SUPPORT_ALERT_WEBHOOK_URL too, when set), one per session or payment:
 //   MISMATCHED-PURCHASE: someone paid with another secret for an install in
-//     use. That purchase (only its own new subscription and payment) is
-//     cancelled and refunded automatically; the install is untouched.
-//   REFUND-FAILED: that cancel or refund failed (Stripe retries the event);
-//     if it persists, cancel and refund the named session by hand.
+//     use. That purchase is refunded automatically; the install is untouched.
+//   REFUND-FAILED: that refund failed (Stripe retries the event);
+//     if it persists, refund the named session/payment by hand.
 import {
   alertsFile,
   grantLicense,

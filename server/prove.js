@@ -7,6 +7,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import Stripe from "stripe";
 import {
+  LIFETIME_UNTIL,
   listen,
   licenseFor,
   saveLicense,
@@ -17,8 +18,6 @@ import {
 import {
   checkoutSessionObject,
   eventObject,
-  invoiceObject,
-  subscriptionObject,
 } from "./fixtures/stripe.js";
 
 const repo = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -60,20 +59,27 @@ if (!fresh || fresh.until !== "2099-01-01" || licenseFor(installId) == null) {
   throw new Error("fresh license store was not created");
 }
 process.env.WARMTH_LICENSE_STORE = keptStore;
-const firstEnd = Math.floor(Date.UTC(2027, 9, 1) / 1000);
-const secondEnd = Math.floor(Date.UTC(2028, 9, 1) / 1000);
 
-// The buying Mac's install secret: checkout stores its hash in the
-// subscription metadata, and every license fetch presents it.
+// The buying Mac's install secret: checkout stores its hash in metadata,
+// and every license fetch presents it.
 const macSecret = "a".repeat(64);
 const macHash = createHash("sha256").update(macSecret).digest("hex");
 
 // Stripe objects are built from the sandbox captures (fixtures/stripe.js).
-function event(id, end) {
+function paymentEvent(id, sessionId, paymentIntent, forInstall = installId) {
   return eventObject(
     id,
-    "invoice.paid",
-    invoiceObject(`in_${id}`, { metadata: { install_id: installId, secret_hash: macHash }, end }),
+    "checkout.session.completed",
+    checkoutSessionObject(sessionId, {
+      mode: "payment",
+      status: "complete",
+      payment_status: "paid",
+      client_reference_id: forInstall,
+      subscription: null,
+      payment_intent: paymentIntent,
+      customer: "cus_prove",
+      metadata: { install_id: forInstall, secret_hash: macHash },
+    }),
   );
 }
 
@@ -147,10 +153,10 @@ const server = listen(0);
 await new Promise((resolve) => server.on("listening", resolve));
 const port = server.address().port;
 
-await post(port, event("evt_year_1", firstEnd));
+await post(port, paymentEvent("evt_buy_1", "cs_buy_1", "pi_buy_1"));
 const first = await tokenFor(port);
 const firstText = await install(first.token);
-if (first.until !== "2027-10-01" || firstText !== "Ramp is unlocked through 2027-10-01") {
+if (first.until !== LIFETIME_UNTIL || firstText !== `Ramp is unlocked through ${LIFETIME_UNTIL}`) {
   throw new Error(`first license ${first.until} ${firstText}`);
 }
 
@@ -162,79 +168,60 @@ if (elsewhere !== "that license was rejected") {
   throw new Error(`token on another install: ${elsewhere}`);
 }
 
-await post(port, event("evt_year_2", secondEnd));
-const second = await tokenFor(port);
-const secondText = await install(second.token);
-if (second.until !== "2028-10-01" || secondText !== "Ramp is unlocked through 2028-10-01") {
-  throw new Error(`renewed license ${second.until} ${secondText}`);
-}
-if (second.until <= first.until) {
-  throw new Error("renewal did not extend the date");
-}
-
 server.close();
 
-const basilEnd = Math.floor(Date.UTC(2029, 9, 1) / 1000);
 const returnId = "22222222-2222-4222-8222-222222222222";
-const invoiceId = "33333333-3333-4333-8333-333333333333";
-const subscriptions = {
-  sub_return: { metadata: { install_id: returnId, secret_hash: macHash }, customer: "cus_return" },
-  sub_invoice: { metadata: { install_id: invoiceId, secret_hash: macHash }, customer: "cus_invoice" },
-};
-const basil = {
+const mockStripe = {
   webhooks: stripe.webhooks,
   checkout: {
     sessions: {
       retrieve: async (id) =>
         checkoutSessionObject(id, {
+          mode: "payment",
           status: "complete",
           payment_status: id === "cs_unpaid" ? "unpaid" : "paid",
           client_reference_id: returnId,
-          subscription: "sub_return",
+          subscription: null,
+          payment_intent: id === "cs_unpaid" ? null : "pi_return",
           customer: "cus_return",
+          metadata: { install_id: returnId, secret_hash: macHash },
         }),
     },
   },
-  subscriptions: {
-    retrieve: async (id) =>
-      subscriptionObject(id, {
-        ...subscriptions[id],
-        items: { data: [{ current_period_end: basilEnd }] },
-      }),
-  },
 };
 
-const basilServer = listen(0, basil);
-await new Promise((resolve) => basilServer.on("listening", resolve));
-const basilPort = basilServer.address().port;
+const checkoutServer = listen(0, mockStripe);
+await new Promise((resolve) => checkoutServer.on("listening", resolve));
+const checkoutPort = checkoutServer.address().port;
 
 const unpaid = await fetch(
-  `http://127.0.0.1:${basilPort}/success?session_id=cs_unpaid`,
+  `http://127.0.0.1:${checkoutPort}/success?session_id=cs_unpaid`,
   { redirect: "manual" },
 );
 if (unpaid.status !== 402) {
   throw new Error(`unpaid checkout ${unpaid.status} ${await unpaid.text()}`);
 }
 await post(
-  basilPort,
+  checkoutPort,
   eventObject(
     "evt_unpaid_session",
     "checkout.session.completed",
     checkoutSessionObject("cs_unpaid", {
+      mode: "payment",
       payment_status: "unpaid",
       status: "complete",
       client_reference_id: returnId,
-      subscription: "sub_return",
+      subscription: null,
     }),
   ),
 );
-const unpaidLicense = await fetchLicense(basilPort, returnId);
+const unpaidLicense = await fetchLicense(checkoutPort, returnId);
 if (unpaidLicense.status !== 204) {
   throw new Error(`unpaid license ${unpaidLicense.status}`);
 }
 
 const returned = await fetch(
-  `http://127.0.0.1:${basilPort}/success?session_id=cs_return`,
+  `http://127.0.0.1:${checkoutPort}/success?session_id=cs_return`,
   { redirect: "manual" },
 );
 const location = returned.headers.get("location") || "";
@@ -243,29 +230,11 @@ if (returned.status !== 302 || !location.startsWith(prefix)) {
   throw new Error(`checkout return ${returned.status} ${location}`);
 }
 const returnText = await install(decodeURIComponent(location.slice(prefix.length)), returnId);
-if (returnText !== "Ramp is unlocked through 2029-10-01") {
+if (returnText !== `Ramp is unlocked through ${LIFETIME_UNTIL}`) {
   throw new Error(`checkout return license ${returnText}`);
 }
 
-await post(
-  basilPort,
-  eventObject(
-    "evt_parent",
-    "invoice.paid",
-    invoiceObject("in_parent", {
-      subscription: "sub_invoice",
-      metadata: { install_id: invoiceId, secret_hash: macHash },
-      end: null,
-    }),
-  ),
-);
-const parentResponse = await fetchLicense(basilPort, invoiceId);
-const parentLicense = parentResponse.status === 200 ? await parentResponse.json() : {};
-if (parentLicense.until !== "2029-10-01") {
-  throw new Error(`invoice without a line period ${parentResponse.status}`);
-}
-
-const account = await fetch(`http://127.0.0.1:${basilPort}/account`);
+const account = await fetch(`http://127.0.0.1:${checkoutPort}/account`);
 const accountText = await account.text();
 if (account.status !== 200 || accountText !== "You can close this window.") {
   throw new Error(`account page ${account.status} ${accountText}`);
@@ -282,11 +251,11 @@ saveLicense(installId, {
 if (licenseFor(installId) != null) {
   throw new Error("expired license still counts");
 }
-const expiredLicense = await fetchLicense(basilPort);
+const expiredLicense = await fetchLicense(checkoutPort);
 if (expiredLicense.status !== 204) {
   throw new Error(`expired license ${expiredLicense.status}`);
 }
-const expiredCheckout = await fetch(`http://127.0.0.1:${basilPort}/checkout`, {
+const expiredCheckout = await fetch(`http://127.0.0.1:${checkoutPort}/checkout`, {
   method: "POST",
   headers: { "Content-Type": "application/json", "X-Warmth-Secret": macSecret },
   body: JSON.stringify({ install_id: installId }),
@@ -299,7 +268,7 @@ process.env.WARMTH_LICENSE_STORE = keptStore;
 const corrupt = join(storeDir, "corrupt.json");
 writeFileSync(corrupt, "{");
 process.env.WARMTH_LICENSE_STORE = corrupt;
-const corruptLicense = await fetchLicense(basilPort);
+const corruptLicense = await fetchLicense(checkoutPort);
 const corruptText = await corruptLicense.text();
 if (
   corruptLicense.status !== 503 ||
@@ -309,7 +278,7 @@ if (
   throw new Error(`corrupt store ${corruptLicense.status} ${corruptText}`);
 }
 
-basilServer.close();
+checkoutServer.close();
 
 // Review v2: the client never follows a redirect from the license server,
 // so the X-Warmth-Secret header can't be forwarded to another host.
@@ -427,5 +396,5 @@ async function rollbackStaysExpired() {
 await rollbackStaysExpired();
 
 console.log(
-  `unlocked through ${first.until}, renewed through ${second.until}, checkout return through ${parentLicense.until}, redirects refused, clock rollback stays expired`,
+  `unlocked through ${first.until}, checkout return through ${LIFETIME_UNTIL}, redirects refused, clock rollback stays expired`,
 );

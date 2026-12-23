@@ -152,6 +152,9 @@ final class WarmthHotKeys {
   private func onPressed(id: UInt32) {
     let direction = Int(nsCommandWarmthDirection(id))
     guard direction != 0 else { return }
+    if hold.direction == direction {
+      return
+    }
     if hold.direction == 0, isSliderTracking?() == true {
       return
     }

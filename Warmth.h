@@ -84,7 +84,7 @@ BOOL rampPurchaseURLAllowed(NSString *url);
 // links. A license-server origin is nil.
 NSURL *rampWorkspaceURL(NSString *text);
 int rampInstallReported(NSString *token, NSString **stdoutLine, NSString **stderrLine);
-int rampBeginPurchase(NSString **openURL, BOOL *portal, NSString **stdoutLine,
+int rampBeginPurchase(NSString **openURL, NSString **stdoutLine,
                       NSString **stderrLine);
 // Exactly 10 hex digits, the seat code the license server mints. Any case.
 BOOL rampSeatCodeWellFormed(NSString *code);

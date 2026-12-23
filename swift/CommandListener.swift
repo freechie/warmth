@@ -24,11 +24,15 @@ final class CommandListener: @unchecked Sendable {
   private var lockFD: Int32 = -1
   private var listenFD: Int32 = -1
   private let acceptQueue = DispatchQueue(label: "io.github.freechie.warmth.command")
-  private let clientQueue = DispatchQueue(label: "io.github.freechie.warmth.command.client", attributes: .concurrent)
+  private let clientQueue = DispatchQueue(label: "io.github.freechie.warmth.command.client")
   private let state = NSLock()
   private var running = false
   private var sockPath: String?
   private var onLine: ((String) -> String)?
+
+  deinit {
+    stop()
+  }
 
   /// Takes the lock, then binds the sock. False when another Warmth already holds them.
   @discardableResult
@@ -73,6 +77,7 @@ final class CommandListener: @unchecked Sendable {
     sockPath = nil
     state.unlock()
     if fd >= 0 {
+      shutdown(fd, SHUT_RDWR)
       close(fd)
     }
     if let path {
@@ -93,14 +98,19 @@ final class CommandListener: @unchecked Sendable {
       close(fd)
       return false
     }
+    state.lock()
     lockFD = fd
+    state.unlock()
     return true
   }
 
   private func releaseLock() {
-    if lockFD >= 0 {
-      close(lockFD)
-      lockFD = -1
+    state.lock()
+    let fd = lockFD
+    lockFD = -1
+    state.unlock()
+    if fd >= 0 {
+      close(fd)
     }
   }
 
@@ -110,6 +120,7 @@ final class CommandListener: @unchecked Sendable {
     unlink(path)
     let fd = socket(AF_UNIX, SOCK_STREAM, 0)
     guard fd >= 0 else { return nil }
+    _ = fcntl(fd, F_SETFD, FD_CLOEXEC)
     var addr = sockaddr_un()
     addr.sun_family = sa_family_t(AF_UNIX)
     path.withCString { src in
@@ -136,6 +147,7 @@ final class CommandListener: @unchecked Sendable {
   private static func daemonAlreadyRunning(path: String) -> Bool {
     let fd = socket(AF_UNIX, SOCK_STREAM, 0)
     guard fd >= 0 else { return false }
+    _ = fcntl(fd, F_SETFD, FD_CLOEXEC)
     defer { close(fd) }
     var addr = sockaddr_un()
     addr.sun_family = sa_family_t(AF_UNIX)
@@ -157,16 +169,36 @@ final class CommandListener: @unchecked Sendable {
   private func acceptLoop(fd: Int32) {
     acceptQueue.async { [weak self] in
       while true {
+        if let self {
+          self.state.lock()
+          let active = self.running
+          self.state.unlock()
+          if !active { break }
+        } else {
+          break
+        }
         let client = accept(fd, nil, nil)
         if client < 0 {
           if errno == EINTR { continue }
           break
         }
+        _ = fcntl(client, F_SETFD, FD_CLOEXEC)
         guard let self else {
           close(client)
           break
         }
-        self.clientQueue.async {
+        self.state.lock()
+        let active = self.running
+        self.state.unlock()
+        guard active else {
+          close(client)
+          break
+        }
+        self.clientQueue.async { [weak self] in
+          guard let self else {
+            close(client)
+            return
+          }
           self.serve(client: client)
         }
       }

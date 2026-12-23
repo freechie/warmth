@@ -2,9 +2,12 @@ import Link from "next/link";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { WarmthDemo } from "@/components/WarmthDemo";
 
-const DOWNLOAD_URL =
-  process.env.NEXT_PUBLIC_DOWNLOAD_URL ||
+const DEFAULT_DOWNLOAD_URL =
   "https://github.com/freechie/warmth/releases/latest";
+const rawDownloadUrl = process.env.NEXT_PUBLIC_DOWNLOAD_URL || "";
+const DOWNLOAD_URL = /^https?:\/\//i.test(rawDownloadUrl)
+  ? rawDownloadUrl
+  : DEFAULT_DOWNLOAD_URL;
 
 const PRO_PRICE = process.env.NEXT_PUBLIC_PRO_PRICE;
 
@@ -308,8 +311,10 @@ export default function Home() {
                 Does it require an internet connection?
               </h3>
               <p className="mt-1.5 text-sm leading-relaxed text-black/60 dark:text-white/60">
-                Only to purchase or link another Mac. Once activated, Warmth
-                verifies your signed license token offline.
+                During the 14-day free trial, Warmth checks the license server
+                for signed server time so the trial stays accurate. After you
+                purchase or link another Mac, Warmth verifies your signed
+                license token offline.
               </p>
             </div>
 

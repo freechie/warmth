@@ -2,12 +2,15 @@ import { createHash, createPrivateKey, randomBytes, sign, timingSafeEqual } from
 import { createServer } from "node:http";
 import {
   appendFileSync,
+  closeSync,
+  fsyncSync,
   mkdirSync,
+  openSync,
   readFileSync,
   renameSync,
   rmSync,
   statSync,
-  writeFileSync,
+  writeSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -23,10 +26,18 @@ const idPattern =
 
 export function loadEnv() {
   try {
-    for (const line of readFileSync(envPath, "utf8").split("\n")) {
+    for (const line of readFileSync(envPath, "utf8").split(/\r?\n/)) {
       const match = line.match(/^([A-Z0-9_]+)=(.*)$/);
       if (match && !process.env[match[1]]) {
-        process.env[match[1]] = match[2];
+        let value = match[2];
+        if (
+          value.length >= 2 &&
+          ((value.startsWith('"') && value.endsWith('"')) ||
+            (value.startsWith("'") && value.endsWith("'")))
+        ) {
+          value = value.slice(1, -1);
+        }
+        process.env[match[1]] = value;
       }
     }
   } catch {
@@ -82,6 +93,9 @@ export function stripeClient() {
   }
   return new Stripe(key, options);
 }
+
+export const LIFETIME_UNTIL = "9999-12-31";
+const LIFETIME_UNIX = Math.floor(Date.UTC(9999, 11, 31) / 1000);
 
 // Finding 6: a token names the install it unlocks, so it is unique per
 // install, useless anywhere else, and traceable to its row.
@@ -240,8 +254,47 @@ function writeStore(store) {
   const path = storeFile();
   mkdirSync(dirname(path), { recursive: true });
   const tmp = `${path}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
-  writeFileSync(tmp, `${JSON.stringify(store, null, 2)}\n`, { mode: 0o600 });
-  renameSync(tmp, path);
+  const data = `${JSON.stringify(store, null, 2)}\n`;
+  let fd = -1;
+  try {
+    fd = openSync(tmp, "wx", 0o600);
+    writeSync(fd, data, null, "utf8");
+    fsyncSync(fd);
+    closeSync(fd);
+    fd = -1;
+    renameSync(tmp, path);
+  } catch (error) {
+    if (fd >= 0) {
+      try {
+        closeSync(fd);
+      } catch {}
+    }
+    rmSync(tmp, { force: true });
+    throw error;
+  }
+}
+
+function tryBreakStaleLock(lock) {
+  let st;
+  try {
+    st = statSync(lock);
+  } catch {
+    return false;
+  }
+  if (Date.now() - st.mtimeMs <= 30000) {
+    return false;
+  }
+  let again;
+  try {
+    again = statSync(lock);
+  } catch {
+    return false;
+  }
+  if (again.ino === st.ino && again.mtimeMs === st.mtimeMs) {
+    rmSync(lock, { recursive: true, force: true });
+    return true;
+  }
+  return false;
 }
 
 function withStore(change) {
@@ -256,14 +309,7 @@ function withStore(change) {
       if (error.code !== "EEXIST") {
         throw error;
       }
-      let age = 0;
-      try {
-        age = Date.now() - statSync(lock).mtimeMs;
-      } catch {
-        age = 0;
-      }
-      if (age > 30000) {
-        rmSync(lock, { recursive: true, force: true });
+      if (tryBreakStaleLock(lock)) {
         continue;
       }
       if (Date.now() - started > 5000) {
@@ -294,14 +340,7 @@ async function withStoreAsync(change) {
       if (error.code !== "EEXIST") {
         throw error;
       }
-      let age = 0;
-      try {
-        age = Date.now() - statSync(lock).mtimeMs;
-      } catch {
-        age = 0;
-      }
-      if (age > 30000) {
-        rmSync(lock, { recursive: true, force: true });
+      if (tryBreakStaleLock(lock)) {
         continue;
       }
       if (Date.now() - started > 5000) {
@@ -332,7 +371,7 @@ export function saveLicense(installId, fields) {
 }
 
 function utcToday() {
-  return new Date().toISOString().slice(0, 10);
+  return new Date(clock() * 1000).toISOString().slice(0, 10);
 }
 
 // The install's current license, or null. Only a token bound to this
@@ -480,33 +519,17 @@ function subscriptionIndex(store) {
 }
 
 // Moves a row out of the way (kept under archived for support) and stops
-// routing its subscriptions anywhere.
-//
-// Only an admin --force rebind archives a row that may still bill (a
-// purchase never does, v5). A subscription of the archived row that was
-// never cancelled keeps charging its customer while its events are ignored:
-// that raises a DOUBLE-BILLING alert and is recorded in the archived entry
-// for support to cancel by hand. Nothing here cancels that subscription.
+// routing its payment keys anywhere.
 function archiveRow(store, installId, reason) {
   const row = store.installs[installId];
   if (!row) {
     return;
-  }
-  const stillBilling = liveSubscriptions(row);
-  for (const subscription of stillBilling) {
-    raiseAlert(
-      "DOUBLE-BILLING",
-      `${installId}:${subscription}`,
-      `DOUBLE-BILLING: archived install ${installId} still has active subscription ${subscription}; cancel it`,
-      { install: installId, subscription },
-    );
   }
   store.archived = Array.isArray(store.archived) ? store.archived : [];
   store.archived.push({
     install: installId,
     at: Math.floor(Date.now() / 1000),
     reason,
-    still_billing: stillBilling,
     row,
   });
   const index = subscriptionIndex(store);
@@ -817,19 +840,6 @@ async function noteEventAsync(eventId) {
   return withStoreAsync((store) => noteEventInStore(store, eventId));
 }
 
-function invoiceInstall(invoice) {
-  return (
-    invoice.metadata?.install_id ||
-    invoice.subscription_details?.metadata?.install_id ||
-    invoice.parent?.subscription_details?.metadata?.install_id ||
-    null
-  );
-}
-
-function invoiceEnd(invoice) {
-  return invoice.lines?.data?.[0]?.period?.end || invoice.period_end || null;
-}
-
 // Each subscription's paid-through day, keyed by subscription id ("" for a
 // payment without one). Rows written before this kept a single
 // subscription and until; those seed the map.
@@ -894,7 +904,8 @@ export async function rememberPaid(installId, untilUnix, details = {}) {
       // R1: a subscription pays for the install it first attached to (or
       // was moved to by an admin rebind), whatever its metadata says now.
       if (index[subscription] == null) {
-        return null;
+        const existingHeld = heldList(store).find((entry) => entry.subscription === subscription);
+        return existingHeld && existingHeld.status !== "refunded" ? { held: subscription } : null;
       }
       installId = index[subscription];
       row = store.installs[installId];
@@ -1028,150 +1039,8 @@ export function grantLicense(installId, day, { keepSecret = false } = {}) {
   });
 }
 
-// Finding 7: a deleted subscription is remembered, so a payment event for it
-// that arrives later is ignored. The install stays active while another of
-// its subscriptions is live, on that subscription's day.
-function rememberCanceledInStore(store, installId, subscription) {
-  const index = subscriptionIndex(store);
-  let id = typeof installId === "string" ? installId.toLowerCase() : null;
-  if (subscription && Object.hasOwn(index, subscription)) {
-    if (index[subscription] == null) {
-      return null;
-    }
-    id = index[subscription];
-  } else if (subscription) {
-    // Never attached: a payment for it that arrives later is ignored.
-    index[subscription] = null;
-  }
-  const row = id ? store.installs[id] : null;
-  if (!row) {
-    return null;
-  }
-  if (!subscription) {
-    row.active = false;
-    refreshSeats(store, row.customer);
-    return row;
-  }
-  const canceled = Array.isArray(row.canceled) ? row.canceled : [];
-  if (!canceled.includes(subscription)) {
-    canceled.push(subscription);
-  }
-  row.canceled = canceled;
-  row.periods = periodsOf(row);
-  if (row.active === false) {
-    refreshSeats(store, row.customer);
-    return row;
-  }
-  const settled = settleRow(row, id);
-  refreshSeats(store, settled.customer);
-  return settled;
-}
-
-async function rememberCanceledAsync(installId, subscription) {
-  const validId = typeof installId === "string" && idPattern.test(installId);
-  if (!validId && !subscription) {
-    return null;
-  }
-  return withStoreAsync((store) =>
-    rememberCanceledInStore(store, validId ? installId.toLowerCase() : null, subscription),
-  );
-}
-
 function idOf(value) {
   return typeof value === "string" ? value : value?.id || null;
-}
-
-// Subscription states that must not unlock anything.
-const deadStates = new Set(["canceled", "incomplete_expired", "unpaid"]);
-
-async function subscriptionUntil(stripe, subscriptionId) {
-  let subscription;
-  try {
-    subscription = await stripe.subscriptions.retrieve(subscriptionId);
-  } catch (error) {
-    // N7: a subscription Stripe no longer has (a deleted customer, test-mode
-    // leftovers) is as good as cancelled. Failing would make Stripe retry
-    // the event for days. Anything else (network, rate limit) still fails,
-    // so a transient error is retried.
-    if (error?.code === "resource_missing") {
-      return { missing: true, dead: true };
-    }
-    throw error;
-  }
-  return {
-    installId: subscription.metadata?.install_id || null,
-    secret: subscription.metadata?.secret_hash || null,
-    untilUnix: subscription.items?.data?.[0]?.current_period_end || null,
-    customer: subscription.customer || null,
-    dead: deadStates.has(subscription.status),
-  };
-}
-
-// The payment behind an invoice, as refunds.create takes it. Older API
-// versions put it on the invoice (payment_intent, charge); the pinned one
-// (and basil onwards) only in its payments, which Stripe includes when
-// asked to expand them.
-function paymentOf(invoice) {
-  if (!invoice || typeof invoice !== "object") {
-    return null;
-  }
-  const paidPayment = (invoice.payments?.data || []).find(
-    (entry) => !entry?.status || entry.status === "paid",
-  )?.payment;
-  const intent = idOf(invoice.payment_intent) || idOf(paidPayment?.payment_intent) || null;
-  if (intent) {
-    return { payment_intent: intent };
-  }
-  const charge = idOf(invoice.charge) || idOf(paidPayment?.charge);
-  return charge ? { charge } : null;
-}
-
-// The subscription an invoice bills, in either API shape.
-function invoiceSubscription(invoice) {
-  return (
-    idOf(invoice?.parent?.subscription_details?.subscription) ||
-    idOf(invoice?.subscription) ||
-    null
-  );
-}
-
-// v8: the payment for a held subscription's invoice, asked of Stripe.
-// The invoice id is one the server resolved itself (heldInvoice), never
-// from metadata, and the invoice Stripe returns must bill that same
-// subscription. The webhook's own copy of the invoice is not used: on
-// current API versions it carries no payment at all.
-async function paymentForInvoice(stripe, invoiceId, subscription) {
-  if (!invoiceId) {
-    return null;
-  }
-  const invoice = await stripe.invoices.retrieve(invoiceId, { expand: ["payments"] });
-  if (!invoice || invoiceSubscription(invoice) !== subscription) {
-    throw new Error("the held purchase's invoice doesn't bill its subscription");
-  }
-  let payment = paymentOf(invoice);
-  if (!payment && stripe.invoicePayments?.list) {
-    payment = paymentOf({ payments: await stripe.invoicePayments.list({ invoice: invoiceId }) });
-  }
-  return payment;
-}
-
-// v8: a held subscription's invoice, as the server resolves it: from the
-// checkout session Stripe gave it for that subscription, from what it
-// saved earlier, from Stripe's sessions for the subscription, or from the
-// subscription's latest invoice.
-async function heldInvoice(stripe, subscription, entry, session) {
-  if (session && idOf(session.subscription) === subscription && idOf(session.invoice)) {
-    return { invoiceId: idOf(session.invoice), sessionId: idOf(session) };
-  }
-  if (entry.invoice) {
-    return { invoiceId: entry.invoice, sessionId: entry.session || null };
-  }
-  const found = (await stripe.checkout.sessions.list({ subscription, limit: 1 }))?.data?.[0];
-  if (found && idOf(found.subscription) === subscription && idOf(found.invoice)) {
-    return { invoiceId: idOf(found.invoice), sessionId: found.id };
-  }
-  const current = await stripe.subscriptions.retrieve(subscription);
-  return { invoiceId: idOf(current?.latest_invoice), sessionId: found?.id || null };
 }
 
 async function updateHeldEntry(subscription, fields) {
@@ -1188,20 +1057,6 @@ async function updateHeldEntry(subscription, fields) {
 // test can play a crash there.
 export const testHooks = { afterRefund: null };
 
-// Whether a failed cancel failed because the subscription is already
-// cancelled (or gone), as after a retry past the idempotency window.
-async function alreadyCanceled(stripe, subscription, error) {
-  if (error?.code === "resource_missing") {
-    return true;
-  }
-  try {
-    const current = await stripe.subscriptions.retrieve(subscription);
-    return current?.status === "canceled" || current?.status === "incomplete_expired";
-  } catch (lookup) {
-    return lookup?.code === "resource_missing";
-  }
-}
-
 // What a held buyer is told, on /success and by /license (v5 L3). v8:
 // "refunded" only once the refund succeeded; until then it is pending.
 const refundedMessage = "This purchase was refunded; contact support";
@@ -1212,129 +1067,75 @@ function heldReply(entry) {
     : { error: "pending", message: pendingMessage };
 }
 
-// v5: cancels a held purchase's own new subscription and refunds its
-// payment. It touches only that subscription and that payment, never the
-// install's row or its subscriptions. Stripe idempotency keys come from the
-// checkout session (cancel-<session>, refund-<session>), so a retry after a
-// crash at any point repeats nothing; the entry is marked refunded only once
-// both succeeded. A failure leaves it held, raises an alert (once per
-// session), and fails the webhook so Stripe retries it. v8: the payment is
-// looked up from Stripe by the invoice the server resolved (heldInvoice,
-// paymentForInvoice), on every path; the event's own copy isn't used.
-async function settleHeld(stripe, subscription, { session = null } = {}) {
-  const entry = heldEntry(subscription);
-  if (!entry || entry.status === "refunded" || !stripe) {
+async function settleHeldPayment(stripe, purchaseKey, { session = null } = {}) {
+  const entry = heldEntry(purchaseKey);
+  if (!entry || entry.status === "refunded") {
     return null;
   }
-  let sessionId = entry.session || null;
-  let invoiceId = entry.invoice || null;
-  let payment = entry.payment || null;
-  let lookupError = null;
-  try {
-    const resolved = await heldInvoice(stripe, subscription, entry, session);
-    sessionId = sessionId || resolved.sessionId;
-    invoiceId = invoiceId || resolved.invoiceId;
-    if (!payment) {
-      payment = await paymentForInvoice(stripe, invoiceId, subscription);
-    }
-  } catch (error) {
-    lookupError = error;
-  }
-  await updateHeldEntry(subscription, { session: sessionId, invoice: invoiceId, payment });
-  const key = sessionId || subscription;
+  const sessionId = entry.session || idOf(session) || null;
+  const key = sessionId || purchaseKey;
   const details = {
     install: entry.install,
-    subscription,
+    payment_intent: purchaseKey,
     customer: entry.customer || null,
     session: sessionId,
   };
+  if (!purchaseKey.startsWith("pi_")) {
+    await updateHeldEntry(purchaseKey, {
+      status: "failed",
+      failed_at: Math.floor(Date.now() / 1000),
+    });
+    raiseAlert(
+      "REFUND-FAILED",
+      key,
+      `REFUND-FAILED: held session ${sessionId || "(unknown)"} payment ${purchaseKey} ` +
+        "has no payment_intent to refund; do it by hand",
+      details,
+    );
+    return null;
+  }
+  if (!stripe) {
+    return null;
+  }
   raiseAlert(
     "MISMATCHED-PURCHASE",
     key,
     `MISMATCHED-PURCHASE: install ${entry.install} is in use under another secret; ` +
-      `session ${sessionId || "(unknown)"} subscription ${subscription} was held, ` +
-      "and is being cancelled and refunded",
+      `session ${sessionId || "(unknown)"} payment ${purchaseKey} was held, ` +
+      "and is being refunded",
     details,
   );
+  let refund = null;
   try {
-    try {
-      await stripe.subscriptions.cancel(subscription, {}, { idempotencyKey: `cancel-${key}` });
-    } catch (error) {
-      if (!(await alreadyCanceled(stripe, subscription, error))) {
-        throw error;
-      }
-    }
-    if (lookupError) {
-      throw lookupError;
-    }
-    if (!payment) {
-      throw new Error("no payment found to refund yet");
-    }
-    try {
-      await stripe.refunds.create(payment, { idempotencyKey: `refund-${key}` });
-    } catch (error) {
-      // v5 L1: a retry after Stripe's 24-hour idempotency window finds the
-      // work already done; that is success, not a stuck failure.
-      if (error?.code !== "charge_already_refunded") {
-        throw error;
-      }
-    }
-  } catch (error) {
-    await updateHeldEntry(subscription, { status: "failed", failed_at: Math.floor(Date.now() / 1000) });
-    raiseAlert(
-      "REFUND-FAILED",
-      key,
-      `REFUND-FAILED: could not cancel and refund held session ${sessionId || "(unknown)"} ` +
-        `subscription ${subscription}; do it by hand`,
-      details,
+    refund = await stripe.refunds.create(
+      { payment_intent: purchaseKey },
+      { idempotencyKey: `refund-${key}` },
     );
-    throw error;
+  } catch (error) {
+    if (error?.code !== "charge_already_refunded") {
+      await updateHeldEntry(purchaseKey, {
+        status: "failed",
+        failed_at: Math.floor(Date.now() / 1000),
+      });
+      raiseAlert(
+        "REFUND-FAILED",
+        key,
+        `REFUND-FAILED: could not refund held session ${sessionId || "(unknown)"} ` +
+          `payment ${purchaseKey}; do it by hand`,
+        details,
+      );
+      throw error;
+    }
   }
   if (testHooks.afterRefund) {
     testHooks.afterRefund();
   }
-  await updateHeldEntry(subscription, {
+  await updateHeldEntry(purchaseKey, {
     status: "refunded",
-    handled_at: Math.floor(Date.now() / 1000),
+    refund: refund?.id || entry.refund || null,
+    settled_at: Math.floor(Date.now() / 1000),
   });
   return null;
-}
-
-export async function onInvoicePaid(invoice, stripe) {
-  let installId = invoiceInstall(invoice);
-  let untilUnix = invoiceEnd(invoice);
-  let secret =
-    invoice.metadata?.secret_hash ||
-    invoice.subscription_details?.metadata?.secret_hash ||
-    invoice.parent?.subscription_details?.metadata?.secret_hash ||
-    null;
-  const subscriptionId =
-    idOf(invoice.parent?.subscription_details?.subscription) || idOf(invoice.subscription);
-  if (subscriptionId && heldEntry(subscriptionId)) {
-    return settleHeld(stripe, subscriptionId);
-  }
-  if (stripe && subscriptionId) {
-    // The subscription's current state, not the event's snapshot, decides.
-    const looked = await subscriptionUntil(stripe, subscriptionId);
-    if (looked.missing && installId) {
-      await rememberCanceledAsync(installId, subscriptionId);
-    }
-    if (looked.dead) {
-      return null;
-    }
-    installId = installId || looked.installId;
-    untilUnix = untilUnix || looked.untilUnix;
-    secret = secret || looked.secret;
-  }
-  const result = await rememberPaid(installId, untilUnix, {
-    subscription: subscriptionId,
-    customer: idOf(invoice.customer),
-    secret,
-  });
-  if (result?.held) {
-    return settleHeld(stripe, result.held);
-  }
-  return result;
 }
 
 export async function onSessionCompleted(session, stripe) {
@@ -1345,27 +1146,96 @@ export async function onSessionCompleted(session, stripe) {
   if (!idPattern.test(installId || "")) {
     return null;
   }
-  const subscriptionId = idOf(session.subscription);
-  if (!stripe || !subscriptionId) {
-    return null;
-  }
   await noteSessionCompleted(session.id);
-  if (heldEntry(subscriptionId)) {
-    return settleHeld(stripe, subscriptionId, { session });
-  }
-  const looked = await subscriptionUntil(stripe, subscriptionId);
-  if (looked.dead) {
-    return null;
-  }
-  const result = await rememberPaid(installId, looked.untilUnix, {
-    subscription: subscriptionId,
-    customer: idOf(session.customer) || looked.customer,
-    secret: session.metadata?.secret_hash || looked.secret,
+  const purchaseKey = idOf(session.payment_intent) || idOf(session.id);
+  const result = await rememberPaid(installId, LIFETIME_UNIX, {
+    subscription: purchaseKey,
+    customer: idOf(session.customer),
+    secret: session.metadata?.secret_hash || null,
   });
   if (result?.held) {
-    return settleHeld(stripe, result.held, { session });
+    return settleHeldPayment(stripe, result.held, { session });
   }
   return result;
+}
+
+export async function onChargeRefunded(charge) {
+  const isRefunded =
+    charge.refunded === true ||
+    (typeof charge.amount === "number" &&
+      typeof charge.amount_refunded === "number" &&
+      charge.amount > 0 &&
+      charge.amount_refunded >= charge.amount);
+  if (!isRefunded) {
+    return null;
+  }
+  const paymentIntent = idOf(charge.payment_intent);
+  const metaInstall =
+    typeof charge.metadata?.install_id === "string" && idPattern.test(charge.metadata.install_id)
+      ? charge.metadata.install_id.toLowerCase()
+      : null;
+  if (!paymentIntent && !metaInstall) {
+    return null;
+  }
+  return withStoreAsync((store) => {
+    const index = subscriptionIndex(store);
+    let id = null;
+    let cancelKey = paymentIntent;
+    if (paymentIntent) {
+      if (Object.hasOwn(index, paymentIntent)) {
+        id = index[paymentIntent];
+      } else {
+        for (const [candidateId, candidate] of Object.entries(store.installs)) {
+          if (
+            candidate &&
+            (candidate.subscription === paymentIntent ||
+              Object.hasOwn(candidate.periods || {}, paymentIntent))
+          ) {
+            id = candidateId;
+            break;
+          }
+        }
+      }
+      // If checkout completed without a payment_intent it was keyed by session id (cs_...).
+      // Only fall back to metaInstall when the row has a single live cs_ key and no pi_ key,
+      // so refunding an unrelated payment_intent still cannot revoke a newer active pi_ license.
+      if (!id && metaInstall && store.installs[metaInstall]) {
+        const candidate = store.installs[metaInstall];
+        const live = liveSubscriptions(candidate);
+        const csKeys = live.filter((key) => key.startsWith("cs_"));
+        const piKeys = live.filter((key) => key.startsWith("pi_"));
+        if (csKeys.length === 1 && piKeys.length === 0) {
+          id = metaInstall;
+          cancelKey = csKeys[0];
+        }
+      }
+    } else if (metaInstall && store.installs[metaInstall]) {
+      id = metaInstall;
+    }
+    const row = id ? store.installs[id] : null;
+    if (!row) {
+      return null;
+    }
+    if (cancelKey) {
+      const canceled = Array.isArray(row.canceled) ? row.canceled : [];
+      if (!canceled.includes(cancelKey)) {
+        canceled.push(cancelKey);
+      }
+      row.canceled = canceled;
+      row.periods = periodsOf(row);
+      if (liveSubscriptions(row).length === 0) {
+        row.revoked = true;
+        row.active = false;
+      } else {
+        settleRow(row, id);
+      }
+    } else {
+      row.revoked = true;
+      row.active = false;
+    }
+    refreshSeats(store, row.seat || row.customer);
+    return row;
+  });
 }
 
 // v5, L1: /success hands out the token once per checkout session, and only
@@ -1432,14 +1302,20 @@ function collect(req) {
     const chunks = [];
     let size = 0;
     let settled = false;
+    const cleanup = () => {
+      req.removeListener("data", onData);
+      req.removeListener("end", onEnd);
+      req.removeListener("error", fail);
+    };
     const fail = (error) => {
       if (settled) {
         return;
       }
       settled = true;
+      cleanup();
       reject(error);
     };
-    req.on("data", (chunk) => {
+    const onData = (chunk) => {
       size += chunk.length;
       if (size > 65536) {
         req.pause();
@@ -1447,24 +1323,47 @@ function collect(req) {
         return;
       }
       chunks.push(chunk);
-    });
-    req.on("end", () => {
+    };
+    const onEnd = () => {
       if (settled) {
         return;
       }
       settled = true;
+      cleanup();
       resolve(Buffer.concat(chunks));
-    });
+    };
+    req.on("data", onData);
+    req.on("end", onEnd);
     req.on("error", fail);
   });
 }
 
+const inFlightEvents = new Set();
+
+function parseJsonObject(text) {
+  const parsed = JSON.parse(text || "{}");
+  if (parsed == null || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return null;
+  }
+  return parsed;
+}
+
 export function createApp(stripe = stripeClient()) {
-  return createServer(async (req, res) => {
+  const server = createServer(async (req, res) => {
     try {
-      const url = new URL(req.url, publicBase());
+      let url;
+      try {
+        url = new URL(req.url, publicBase());
+      } catch {
+        send(res, 400, { error: "bad url" });
+        return;
+      }
       if (req.method === "POST" && url.pathname === "/checkout") {
-        const body = JSON.parse((await collect(req)).toString("utf8") || "{}");
+        const body = parseJsonObject((await collect(req)).toString("utf8"));
+        if (!body) {
+          send(res, 400, { error: "invalid body" });
+          return;
+        }
         if (typeof body.install_id !== "string" || !idPattern.test(body.install_id)) {
           send(res, 400, { error: "install_id" });
           return;
@@ -1488,25 +1387,10 @@ export function createApp(stripe = stripeClient()) {
         // v5 H1: an owned install with no license in force (lapsed, or after
         // reset-secret) buys again; its purchase attaches to its row.
         if (owned && existing) {
-          // Finding 10: the install ID alone never opens the billing portal;
-          // it takes the install's secret. A license with no Stripe customer
-          // (a grant) gets the portal's email login link, if configured.
-          let portalURL = process.env.STRIPE_PORTAL_LOGIN_URL || null;
-          if (stripe && existing.customer) {
-            try {
-              const portal = await stripe.billingPortal.sessions.create({
-                customer: existing.customer,
-                return_url: `${publicBase()}/account`,
-              });
-              portalURL = portal.url;
-            } catch (error) {
-              console.error("billing portal:", error);
-            }
-          }
           send(res, 409, {
             error: "already licensed",
             until: existing.until,
-            url: portalURL,
+            url: null,
           });
           return;
         }
@@ -1515,12 +1399,14 @@ export function createApp(stripe = stripeClient()) {
           return;
         }
         const session = await stripe.checkout.sessions.create({
-          mode: "subscription",
+          mode: "payment",
+          customer_creation: "always",
           client_reference_id: installId,
           line_items: [{ price: process.env.STRIPE_PRICE_ID, quantity: 1 }],
           success_url: `${publicBase()}/success?session_id={CHECKOUT_SESSION_ID}`,
           cancel_url: `${publicBase()}/cancel`,
-          subscription_data: {
+          metadata: { install_id: installId, secret_hash: presented },
+          payment_intent_data: {
             metadata: { install_id: installId, secret_hash: presented },
           },
         });
@@ -1532,8 +1418,12 @@ export function createApp(stripe = stripeClient()) {
       // a header with a POST (finding 10). There is no lookup by install id
       // alone, and no GET: install ids aren't secret.
       if (req.method === "POST" && url.pathname === "/license") {
-        const rawInstallId =
-          JSON.parse((await collect(req)).toString("utf8") || "{}").install_id || "";
+        const body = parseJsonObject((await collect(req)).toString("utf8"));
+        if (!body) {
+          send(res, 400, "");
+          return;
+        }
+        const rawInstallId = body.install_id || "";
         if (typeof rawInstallId !== "string" || !idPattern.test(rawInstallId)) {
           send(res, 400, "");
           return;
@@ -1578,24 +1468,28 @@ export function createApp(stripe = stripeClient()) {
           send(res, 503, "checkout is not configured");
           return;
         }
-        const session = await stripe.checkout.sessions.retrieve(
-          url.searchParams.get("session_id") || "",
-        );
+        const sessionId = url.searchParams.get("session_id") || "";
+        if (!/^[A-Za-z0-9_-]{1,255}$/.test(sessionId)) {
+          send(res, 400, "invalid session_id");
+          return;
+        }
+        const session = await stripe.checkout.sessions.retrieve(sessionId);
         if (session.payment_status !== "paid") {
           send(res, 402, "payment is not complete");
           return;
         }
-        const paidSubscription = idOf(session.subscription);
+        const paidFor =
+          idOf(session.subscription) || idOf(session.payment_intent) || idOf(session.id);
         try {
           await onSessionCompleted(session, stripe);
         } catch (error) {
           // A held purchase whose refund is being retried is still answered.
-          if (!(paidSubscription && heldEntry(paidSubscription))) {
+          if (!(paidFor && heldEntry(paidFor))) {
             throw error;
           }
           console.error("GET /success: held purchase:", error?.message);
         }
-        const heldNow = paidSubscription ? heldEntry(paidSubscription) : null;
+        const heldNow = paidFor ? heldEntry(paidFor) : null;
         if (heldNow) {
           send(res, 409, heldReply(heldNow).message);
           return;
@@ -1604,7 +1498,6 @@ export function createApp(stripe = stripeClient()) {
           ? licenseFor(session.client_reference_id)
           : null;
         // R1: only the license this checkout paid for.
-        const paidFor = idOf(session.subscription);
         if (row && !(paidFor && Object.hasOwn(row.periods || {}, paidFor))) {
           row = null;
         }
@@ -1622,7 +1515,11 @@ export function createApp(stripe = stripeClient()) {
       // redeems it and gets its own token. The code is single-use and is
       // stored only as a hash.
       if (req.method === "POST" && (url.pathname === "/seats/code" || url.pathname === "/seats")) {
-        const body = JSON.parse((await collect(req)).toString("utf8") || "{}");
+        const body = parseJsonObject((await collect(req)).toString("utf8"));
+        if (!body) {
+          send(res, 400, { error: "invalid body" });
+          return;
+        }
         const installId = body.install_id || "";
         if (typeof installId !== "string" || !idPattern.test(installId)) {
           send(res, 400, { error: "install_id" });
@@ -1685,24 +1582,36 @@ export function createApp(stripe = stripeClient()) {
           secret,
         );
         warnApiVersion(event.api_version);
-        if (typeof event.id === "string" && eventSeen(event.id)) {
+        const eventId = typeof event.id === "string" ? event.id : null;
+        if (eventId && (eventSeen(eventId) || inFlightEvents.has(eventId))) {
           send(res, 200, { received: true });
           return;
         }
-        if (event.type === "invoice.paid") {
-          await onInvoicePaid(event.data.object, stripe);
-        } else if (
-          event.type === "checkout.session.completed" &&
-          event.data.object.payment_status === "paid"
-        ) {
-          await onSessionCompleted(event.data.object, stripe);
-        } else if (event.type === "customer.subscription.deleted") {
-          const installId = event.data.object.metadata?.install_id;
-          await rememberCanceledAsync(installId, idOf(event.data.object.id));
+        const object = event.data?.object;
+        if (!object || typeof object !== "object") {
+          send(res, 400, { error: "invalid event" });
+          return;
         }
-        // Recorded only once handled, so a failure is retried by Stripe.
-        if (typeof event.id === "string") {
-          await noteEventAsync(event.id);
+        if (eventId) {
+          inFlightEvents.add(eventId);
+        }
+        try {
+          if (
+            event.type === "checkout.session.completed" &&
+            object.payment_status === "paid"
+          ) {
+            await onSessionCompleted(object, stripe);
+          } else if (event.type === "charge.refunded") {
+            await onChargeRefunded(object);
+          }
+          // Recorded only once handled, so a failure is retried by Stripe.
+          if (eventId) {
+            await noteEventAsync(eventId);
+          }
+        } finally {
+          if (eventId) {
+            inFlightEvents.delete(eventId);
+          }
         }
         send(res, 200, { received: true });
         return;
@@ -1720,6 +1629,10 @@ export function createApp(stripe = stripeClient()) {
       }
     }
   });
+  server.requestTimeout = 30000;
+  server.headersTimeout = 15000;
+  server.keepAliveTimeout = 5000;
+  return server;
 }
 
 export function listen(port, stripe) {

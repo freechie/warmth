@@ -77,6 +77,7 @@ func menuHeaderTitle(rampLicensed: Bool) -> String {
 
 enum MenuIntent: Equatable {
   case setWarmth(Warmth)
+  case setWarmthAndMax(Warmth, max: Int)
   case stageWarmth(Warmth)
   case setSchedule(ScheduleMode)
   case setCustomHours(from: Int, to: Int)
@@ -112,11 +113,10 @@ private final class MenuBarPrefsCache: @unchecked Sendable {
   private var cachedText = ""
 
   func read(path: String) -> String {
-    var st = stat()
-    let hasStat = stat(path, &st) == 0
     lock.lock()
     defer { lock.unlock() }
-    if !hasStat {
+    var st = stat()
+    if stat(path, &st) != 0 {
       valid = false
       cachedText = ""
       return ""
@@ -750,6 +750,8 @@ final class MenuFacade {
     switch intent {
     case .setWarmth(let warmth):
       ramp.applyWarmth(warmth)
+    case .setWarmthAndMax(let warmth, let max):
+      ramp.applyWarmth(warmth, max: max)
     case .stageWarmth(let warmth):
       stageWarmth(warmth)
     case .setSchedule(let mode):
@@ -912,10 +914,15 @@ private func updateVersionIsNewer(_ remote: String, than local: String) -> Bool 
     if index >= here.labels.count { return true }
     let left = newer.labels[index]
     let right = here.labels[index]
-    if let leftNumber = Int(left), let rightNumber = Int(right) {
+    let leftNumber = Int(left)
+    let rightNumber = Int(right)
+    if let leftNumber, let rightNumber {
       if leftNumber != rightNumber { return leftNumber > rightNumber }
+    } else if leftNumber != nil || rightNumber != nil {
+      // SemVer 2.0.0 §11.4.1: numeric identifiers always have lower precedence than non-numeric.
+      return rightNumber != nil
     } else if left != right {
-      return left > right
+      return left.caseInsensitiveCompare(right) == .orderedDescending
     }
   }
   return false

@@ -25,8 +25,10 @@ export default function PrivacyPage() {
         record includes the install ID and the hash of the secret.
       </p>
       <p>
-        The app sends the install secret only to its license server. Checking
-        for updates asks GitHub and sends neither the ID nor the secret.
+        The app sends the install secret only to its license server. During the
+        14-day free trial, it checks the license server for signed server time.
+        Checking for updates asks GitHub and sends neither the ID nor the
+        secret.
       </p>
     </LegalLayout>
   );

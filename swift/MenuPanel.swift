@@ -619,13 +619,15 @@ final class DisclosureBody: NSView {
     animatingFrom = heightConstraint.constant
     animatingTo = target
     animatingStart = Date().timeIntervalSinceReferenceDate
-    let timer = Timer(
-      timeInterval: 1.0 / 60.0,
-      target: self,
-      selector: #selector(stepAnimation(_:)),
-      userInfo: nil,
-      repeats: true
-    )
+    let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] timer in
+      guard let self else {
+        timer.invalidate()
+        return
+      }
+      MainActor.assumeIsolated {
+        self.stepAnimation()
+      }
+    }
     pump = timer
     RunLoop.main.add(timer, forMode: .common)
   }
@@ -637,14 +639,14 @@ final class DisclosureBody: NSView {
     pump = nil
   }
 
-  @objc private func stepAnimation(_ timer: Timer) {
+  @objc private func stepAnimation() {
     let elapsed = Date().timeIntervalSinceReferenceDate - animatingStart
     let t = min(1, elapsed / 0.28)
     let eased = t * t * (3 - 2 * t)
     heightConstraint.constant = animatingFrom + (animatingTo - animatingFrom) * eased
     relayout?()
     guard t >= 1 else { return }
-    timer.invalidate()
+    pump?.invalidate()
     pump = nil
   }
 
@@ -1405,9 +1407,10 @@ final class MenuPanel: NSView {
       let raised = raisedMax(for: value, enabled: enabled)
       dragStartMax = nil
       dragPeak = nil
-      onIntent(.setWarmth(warmth))
       if let raised {
-        onIntent(.setMax(raised))
+        onIntent(.setWarmthAndMax(warmth, max: raised))
+      } else {
+        onIntent(.setWarmth(warmth))
       }
       return
     }

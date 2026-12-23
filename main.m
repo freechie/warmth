@@ -122,9 +122,21 @@ static int talk(const char *line, char *reply, size_t cap) {
   }
 
   size_t len = strlen(line);
-  if (write(fd, line, len) != (ssize_t)len) {
-    close(fd);
-    return 1;
+  size_t written = 0;
+  while (written < len) {
+    ssize_t n = write(fd, line + written, len - written);
+    if (n < 0) {
+      if (errno == EINTR) {
+        continue;
+      }
+      close(fd);
+      return 1;
+    }
+    if (n == 0) {
+      close(fd);
+      return 1;
+    }
+    written += (size_t)n;
   }
 
   size_t used = 0;
@@ -210,6 +222,11 @@ static int finishReply(int sent, const char *reply, const char *failText, BOOL s
   return 1;
 }
 
+static void reapChild(pid_t pid) {
+  while (waitpid(pid, NULL, 0) < 0 && errno == EINTR) {
+  }
+}
+
 static int openSettings(const char *url) {
   pid_t opened = 0;
   char *argv[] = {"/usr/bin/open", (char *)url, NULL};
@@ -217,6 +234,7 @@ static int openSettings(const char *url) {
     fprintf(stderr, "could not open System Settings\n");
     return 1;
   }
+  reapChild(opened);
   return 0;
 }
 
@@ -482,10 +500,9 @@ int main(int argc, const char *argv[]) {
 
     if (argc == 2 && strcmp(argv[1], "buy") == 0) {
       NSString *url = nil;
-      BOOL portal = NO;
       NSString *out = nil;
       NSString *err = nil;
-      int step = rampBeginPurchase(&url, &portal, &out, &err);
+      int step = rampBeginPurchase(&url, &out, &err);
       if (step == 0) {
         if (out != nil) {
           printf("%s\n", out.UTF8String);
@@ -517,9 +534,7 @@ int main(int argc, const char *argv[]) {
         fprintf(stderr, "could not open checkout\n");
         return 1;
       }
-      if (portal) {
-        return 0;
-      }
+      reapChild(opened);
       for (int i = 0; i < 90; i++) {
         sleep(2);
         int got = rampTakeLicenseUpdate(&out, &err);
@@ -628,7 +643,7 @@ int main(int argc, const char *argv[]) {
         return 1;
       }
       char line[16];
-      char reply[16];
+      char reply[64];
       snprintf(line, sizeof(line), "clock%s%s\n", argc == 2 ? "" : " ",
                argc == 2 ? "" : argv[2]);
       return finishReply(ask(line, reply, sizeof(reply)), reply,
@@ -641,7 +656,7 @@ int main(int argc, const char *argv[]) {
         return 1;
       }
       char line[16];
-      char reply[16];
+      char reply[64];
       snprintf(line, sizeof(line), "login%s%s\n", argc == 2 ? "" : " ",
                argc == 2 ? "" : argv[2]);
       return finishReply(ask(line, reply, sizeof(reply)), reply,
@@ -654,7 +669,7 @@ int main(int argc, const char *argv[]) {
         return 1;
       }
       char line[16];
-      char reply[16];
+      char reply[64];
       snprintf(line, sizeof(line), "dark%s%s\n", argc == 2 ? "" : " ",
                argc == 2 ? "" : argv[2]);
       return finishReply(ask(line, reply, sizeof(reply)), reply,
@@ -667,7 +682,7 @@ int main(int argc, const char *argv[]) {
         return 1;
       }
       char line[16];
-      char reply[16];
+      char reply[64];
       snprintf(line, sizeof(line), "tone%s%s\n", argc == 2 ? "" : " ",
                argc == 2 ? "" : argv[2]);
       return finishReply(ask(line, reply, sizeof(reply)), reply,

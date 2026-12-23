@@ -1,9 +1,8 @@
 // Server tests that run anywhere Node does (no macOS binary, no network, no
 // real keys): node test.js. A throwaway Ed25519 key signs everything and
-// Stripe is a local fake. Covers review findings 6, 7, 10, 11 and 14, the
-// patch review's N1, N3 (rebind), N7 and N8, v2's R1 and R2, and v4's H1,
-// M1, L1 and L2. Every license belongs to an install secret; there is no
-// lookup by install id.
+// Stripe is a local fake. Covers one-time payment checkout, webhook handling,
+// refunds, held purchases, seats, install secrets, admin rebind/grant/reset,
+// clock rollback tokens, alerts, and fixture hygiene.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash, generateKeyPairSync, verify } from "node:crypto";
@@ -19,10 +18,7 @@ import {
   fixture,
   fixtureApiVersion,
   fixtureNames,
-  invoiceObject,
-  invoicePaymentsList,
   refundObject,
-  subscriptionObject,
 } from "./fixtures/stripe.js";
 
 const work = mkdtempSync(join(tmpdir(), "nstest-"));
@@ -34,10 +30,10 @@ process.env.WARMTH_LICENSE_STORE = join(work, "licenses.json");
 process.env.STRIPE_WEBHOOK_SECRET = "whsec_nightshift_test";
 process.env.STRIPE_PRICE_ID = "price_test";
 delete process.env.STRIPE_SECRET_KEY;
-delete process.env.STRIPE_PORTAL_LOGIN_URL;
 
 const app = await import("./app.js");
 const {
+  LIFETIME_UNTIL,
   listen,
   signRamp,
   signTime,
@@ -54,9 +50,7 @@ const A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const C = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 const D = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
-const unix = (y, m, d) => Math.floor(Date.UTC(y, m - 1, d) / 1000);
 const sha = (text) => createHash("sha256").update(text).digest("hex");
-// Each test install's own secret, as its Mac would hold it.
 const secretFor = (installId) => sha(`secret:${installId}`);
 let passed = 0;
 
@@ -79,32 +73,18 @@ function verifies(token, payload) {
   return body.toString() === payload && verify(null, body, publicKey, sig);
 }
 
-// A fake of the Stripe calls the server makes. v8: its objects are built
-// from responses captured in a sandbox at the pinned API version
-// (fixtures/stripe.js), so an invoice carries no payment fields.
 const hooks = new Stripe("sk_test_local", { apiVersion: stripeApiVersion }).webhooks;
-const subscriptions = {};
-const unreachable = new Set();
 const created = [];
-// Every cancel or refund the server asks for, with its idempotency key, and
-// what Stripe would have done: a repeated key repeats nothing.
 const billingChanges = [];
 const billingDone = new Map();
 const failingRefunds = new Set();
-// What Stripe has done, which outlives its 24-hour idempotency keys.
-const canceledSubs = new Set();
 const refundedPayments = new Set();
+
 function billingCall(kind, target, options) {
   const key = options?.idempotencyKey;
   billingChanges.push([kind, target, key]);
   if (key && billingDone.has(key)) {
     return { id: `${kind}_${target}` };
-  }
-  if (kind === "cancel" && canceledSubs.has(target)) {
-    throw Object.assign(
-      new Error("A canceled subscription can only update its cancellation_details and metadata."),
-      { type: "StripeInvalidRequestError" },
-    );
   }
   if (kind === "refund" && refundedPayments.has(target)) {
     throw Object.assign(new Error(`Charge ${target} has already been refunded.`), {
@@ -112,48 +92,19 @@ function billingCall(kind, target, options) {
       code: "charge_already_refunded",
     });
   }
-  if (kind === "cancel") {
-    canceledSubs.add(target);
-    if (subscriptions[target]) {
-      subscriptions[target].status = "canceled";
-    }
-  }
   if (kind === "refund") {
     refundedPayments.add(target);
   }
   billingDone.set(key || `${kind}:${billingChanges.length}`, [kind, target]);
   return { id: `${kind}_${target}` };
 }
+
 const effects = (kind) => [...billingDone.values()].filter(([done]) => done === kind);
-// Every checkout or portal session the server asks Stripe for.
 const stripeCalls = [];
-// Checkout sessions /success can look up, by id.
 const checkoutSessions = {};
+
 const fake = {
   webhooks: hooks,
-  subscriptions: {
-    retrieve: async (id) => {
-      if (unreachable.has(id)) {
-        throw Object.assign(new Error("connection reset secret-detail"), {
-          type: "StripeConnectionError",
-        });
-      }
-      if (!subscriptions[id]) {
-        // What Stripe answers for a subscription it doesn't have.
-        throw Object.assign(new Error(`No such subscription: '${id}' secret-detail`), {
-          type: "StripeInvalidRequestError",
-          code: "resource_missing",
-        });
-      }
-      return subscriptionObject(id, {
-        latest_invoice: invoiceOfSubscription(id),
-        ...subscriptions[id],
-      });
-    },
-    cancel: async (id, params, options) => billingCall("cancel", id, options),
-    update: async (id, params, options) => billingCall("update", id, options),
-    del: async (id, params, options) => billingCall("del", id, options),
-  },
   refunds: {
     create: async (params, options) => {
       const target = params.payment_intent || params.charge;
@@ -164,26 +115,6 @@ const fake = {
       }
       billingCall("refund", target, options);
       return refundObject(`re_${target}`, params);
-    },
-  },
-  invoices: {
-    // Payments only when expanded, as Stripe does at the pinned version.
-    retrieve: async (id, params = {}) => {
-      invoiceCalls.push(["retrieve", id, params.expand || []]);
-      const owner = invoiceOwner(id);
-      const expanded = (params.expand || []).includes("payments");
-      return invoiceObject(id, {
-        ...owner,
-        payments: expanded
-          ? invoicePaymentsList(id, listOnlyInvoices.has(id) ? null : `pi_${id}`)
-          : undefined,
-      });
-    },
-  },
-  invoicePayments: {
-    list: async ({ invoice }) => {
-      invoiceCalls.push(["list", invoice]);
-      return invoicePaymentsList(invoice, `pi_${invoice}`);
     },
   },
   checkout: {
@@ -197,12 +128,6 @@ const fake = {
           url: "https://checkout.stripe.com/c/pay/test",
         });
       },
-      list: async ({ subscription }) => ({
-        ...fixture("checkout-sessions-list-by-subscription"),
-        data: Object.entries(checkoutSessions)
-          .filter(([, session]) => session.subscription === subscription)
-          .map(([id, session]) => checkoutSessionObject(id, session)),
-      }),
       retrieve: async (id) => {
         if (checkoutSessions[id]) {
           return checkoutSessionObject(id, checkoutSessions[id]);
@@ -213,40 +138,7 @@ const fake = {
       },
     },
   },
-  billingPortal: {
-    sessions: {
-      create: async ({ customer }) => {
-        stripeCalls.push(["portal", customer]);
-        return { url: `https://billing.stripe.com/p/session/${customer}` };
-      },
-    },
-  },
 };
-
-// Which subscription each invoice bills: the checkout session that made
-// it, unless a test says otherwise.
-const invoiceOwners = {};
-// Each subscription's latest invoice, as paid() issues them.
-const latestInvoices = {};
-const listOnlyInvoices = new Set();
-const invoiceCalls = [];
-function invoiceOwner(id) {
-  const sessionFor = Object.values(checkoutSessions).find((session) => session.invoice === id);
-  const subscription = invoiceOwners[id] || sessionFor?.subscription || null;
-  return {
-    subscription,
-    customer: sessionFor?.customer || null,
-    metadata: subscriptions[subscription]?.metadata || {},
-  };
-}
-function invoiceOfSubscription(subscription) {
-  return (
-    latestInvoices[subscription] ||
-    Object.values(checkoutSessions).find((session) => session.subscription === subscription)
-      ?.invoice ||
-    null
-  );
-}
 
 const server = listen(0, fake);
 await new Promise((resolve) => server.on("listening", resolve));
@@ -267,37 +159,53 @@ async function webhook(event, expected = 200) {
   assert.equal(response.status, expected, await response.text());
 }
 
-function paid(installId, subscription, end, id = `evt_${++eventCount}`) {
-  if (subscription) {
-    invoiceOwners[`in_${id}`] = subscription;
-    latestInvoices[subscription] = `in_${id}`;
-  }
+function sessionPaidEvent(installId, sessionId, paymentIntent, buyerSecret = secretFor(installId), id = `evt_${++eventCount}`, customer = `cus_${installId.slice(0, 4)}`) {
+  const session = {
+    id: sessionId,
+    mode: "payment",
+    status: "complete",
+    payment_status: "paid",
+    client_reference_id: installId,
+    subscription: null,
+    payment_intent: paymentIntent,
+    customer,
+    metadata: {
+      install_id: installId,
+      secret_hash: sha(buyerSecret),
+    },
+  };
+  checkoutSessions[sessionId] = session;
+  return eventObject(id, "checkout.session.completed", checkoutSessionObject(sessionId, session));
+}
+
+function sessionPaid(sessionId, id = `evt_${++eventCount}`) {
   return eventObject(
     id,
-    "invoice.paid",
-    invoiceObject(`in_${id}`, {
-      subscription,
-      customer: `cus_${installId.slice(0, 4)}`,
-      end,
-      metadata: {
-        install_id: installId,
-        // What checkout stored: the buying Mac's secret's hash.
-        secret_hash:
-          subscriptions[subscription]?.metadata?.secret_hash || sha(secretFor(installId)),
+    "checkout.session.completed",
+    checkoutSessionObject(sessionId, checkoutSessions[sessionId]),
+  );
+}
+
+function refundedEvent(paymentIntent, installId, { amount = 2000, refunded = 2000, id = `evt_${++eventCount}` } = {}) {
+  return {
+    id,
+    object: "event",
+    type: "charge.refunded",
+    api_version: stripeApiVersion,
+    data: {
+      object: {
+        id: `ch_${id}`,
+        object: "charge",
+        payment_intent: paymentIntent,
+        amount,
+        amount_refunded: refunded,
+        refunded: refunded >= amount,
+        metadata: installId ? { install_id: installId } : {},
       },
-    }),
-  );
+    },
+  };
 }
 
-function deleted(installId, subscription, id = `evt_${++eventCount}`) {
-  return eventObject(
-    id,
-    "customer.subscription.deleted",
-    subscriptionObject(subscription, { status: "canceled", metadata: { install_id: installId } }),
-  );
-}
-
-// A license fetch as the Mac makes it: POST with its secret (null: none).
 async function license(installId, headerSecret = secretFor(installId)) {
   const headers = { "Content-Type": "application/json" };
   if (headerSecret) {
@@ -314,6 +222,50 @@ async function license(installId, headerSecret = secretFor(installId)) {
     time: response.headers.get("x-warmth-time"),
   };
 }
+
+async function checkout(installId, headerSecret) {
+  const headers = { "Content-Type": "application/json" };
+  if (headerSecret) {
+    headers["X-Warmth-Secret"] = headerSecret;
+  }
+  const response = await fetch(`${base}/checkout`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ install_id: installId }),
+  });
+  return { status: response.status, body: await response.json() };
+}
+
+async function buyPayment(installId, buyerSecret, sessionId, paymentIntent, customer = `cus_${installId.slice(0, 4)}`) {
+  const started = await checkout(installId, buyerSecret);
+  assert.equal(started.status, 200, JSON.stringify(started.body));
+  assert.equal(created.at(-1).payment_intent_data.metadata.secret_hash, sha(buyerSecret));
+  await webhook(sessionPaidEvent(installId, sessionId, paymentIntent, buyerSecret, `evt_${++eventCount}`, customer));
+}
+
+async function capturingErrors(fn) {
+  const logged = [];
+  const kept = console.error;
+  console.error = (...parts) => logged.push(parts.join(" "));
+  try {
+    await fn();
+  } finally {
+    console.error = kept;
+  }
+  return logged;
+}
+
+const storeOf = () => JSON.parse(readFileSync(process.env.WARMTH_LICENSE_STORE, "utf8"));
+function editStore(change) {
+  const store = storeOf();
+  change(store);
+  writeFileSync(process.env.WARMTH_LICENSE_STORE, JSON.stringify(store));
+}
+const alertsPath = join(work, "alerts.jsonl");
+const alerts = () =>
+  existsSync(alertsPath)
+    ? readFileSync(alertsPath, "utf8").trim().split("\n").filter(Boolean).map((line) => JSON.parse(line))
+    : [];
 
 // Finding 6: bound, unique, dated tokens.
 await check("tokens are bound to the install", () => {
@@ -332,16 +284,16 @@ await check("no undated or unbound tokens", () => {
   assert.throws(() => signRamp("", "2027-10-01"));
 });
 
-// Finding 7: order and replays.
-subscriptions.sub_a = { status: "active", metadata: { install_id: A } };
-await check("a late older payment can't roll a license back", async () => {
-  await webhook(paid(A, "sub_a", unix(2028, 10, 1)));
-  await webhook(paid(A, "sub_a", unix(2027, 10, 1)));
+await check("one-time payment unlocks lifetime and ignores legacy invoice.paid", async () => {
+  await webhook(sessionPaidEvent(A, "cs_a", "pi_a"));
   const got = await license(A);
   assert.equal(got.status, 200);
-  assert.equal(got.body.until, "2028-10-01");
-  assert.ok(verifies(got.body.token, `ramp:${A}:2028-10-01`));
+  assert.equal(got.body.until, LIFETIME_UNTIL);
+  assert.ok(verifies(got.body.token, `ramp:${A}:${LIFETIME_UNTIL}`));
+  await webhook(eventObject(`evt_${++eventCount}`, "invoice.paid", { id: "in_legacy" }));
+  assert.equal((await license(A)).body.until, LIFETIME_UNTIL);
 });
+
 await check("the refresh carries a signed server time bound to the install", async () => {
   const before = Math.floor(Date.now() / 1000);
   const got = await license(A);
@@ -357,126 +309,33 @@ await check("the refresh carries a signed server time bound to the install", asy
   assert.throws(() => signTime(A, -1));
   assert.throws(() => signTime(A, 1.5));
 });
-await check("renewal moves forward", async () => {
-  await webhook(paid(A, "sub_a", unix(2029, 10, 1)));
-  const got = await license(A);
-  assert.equal(got.body.until, "2029-10-01");
-  assert.ok(verifies(got.body.token, `ramp:${A}:2029-10-01`));
+
+await check("a replayed payment event can't re-enable a refunded license", async () => {
+  const first = sessionPaidEvent(B, "cs_b", "pi_b");
+  await webhook(first);
+  assert.equal((await license(B)).status, 200);
+  await webhook(refundedEvent("pi_b", B));
+  assert.equal((await license(B)).status, 410);
+  await webhook(first);
+  assert.equal((await license(B)).status, 410);
 });
 
-subscriptions.sub_b = { status: "active", metadata: { install_id: B } };
-await check("a replayed or late payment can't re-enable a cancelled license", async () => {
-  const first = paid(B, "sub_b", unix(2027, 10, 1));
-  await webhook(first);
-  assert.equal((await license(B)).status, 200);
-  await webhook(deleted(B, "sub_b"));
-  assert.equal((await license(B)).status, 204);
-  // Stripe redelivers the same event (new signature, same id).
-  await webhook(first);
-  assert.equal((await license(B)).status, 204);
-  // A different event for the deleted subscription, even with a later date.
-  await webhook(paid(B, "sub_b", unix(2028, 10, 1)));
-  assert.equal((await license(B)).status, 204);
-});
-await check("a new subscription after a cancellation works", async () => {
-  subscriptions.sub_b2 = { status: "active", metadata: { install_id: B } };
-  await webhook(paid(B, "sub_b2", unix(2028, 11, 1)));
-  const got = await license(B);
-  assert.equal(got.status, 200);
-  assert.equal(got.body.until, "2028-11-01");
-});
-await check("deleting an old subscription keeps the newer one", async () => {
-  await webhook(deleted(B, "sub_b"));
-  assert.equal((await license(B)).status, 200);
-});
-// N1: a new subscription takes over with its own day, even an earlier one.
-await check("cancel a yearly plan, then buy monthly: licensed on the monthly", async () => {
-  const G = "99999999-9999-4999-8999-999999999991";
-  subscriptions.sub_gy = { status: "active", metadata: { install_id: G } };
-  subscriptions.sub_gm = { status: "active", metadata: { install_id: G } };
-  await webhook(paid(G, "sub_gy", unix(2028, 10, 10)));
-  await webhook(deleted(G, "sub_gy"));
-  assert.equal((await license(G)).status, 204);
-  await webhook(paid(G, "sub_gm", unix(2027, 11, 10)));
-  const got = await license(G);
-  assert.equal(got.status, 200);
-  assert.equal(got.body.until, "2027-11-10");
-  assert.ok(verifies(got.body.token, `ramp:${G}:2027-11-10`));
-  // A late event from the deleted yearly plan changes nothing.
-  await webhook(paid(G, "sub_gy", unix(2029, 10, 10)));
-  assert.equal((await license(G)).body.until, "2027-11-10");
-  // The monthly renews forward as usual.
-  await webhook(paid(G, "sub_gm", unix(2027, 12, 10)));
-  assert.equal((await license(G)).body.until, "2027-12-10");
-});
-await check("monthly bought before the yearly's deletion arrives", async () => {
-  const H = "99999999-9999-4999-8999-999999999992";
-  subscriptions.sub_hy = { status: "active", metadata: { install_id: H } };
-  subscriptions.sub_hm = { status: "active", metadata: { install_id: H } };
-  await webhook(paid(H, "sub_hy", unix(2028, 10, 10)));
-  await webhook(paid(H, "sub_hm", unix(2027, 11, 10)));
-  // Both live: the longer one counts.
-  assert.equal((await license(H)).body.until, "2028-10-10");
-  // A late yearly invoice can't take the row back from the monthly...
-  await webhook(paid(H, "sub_hy", unix(2028, 10, 10)));
-  // ...and the yearly's deletion falls back to the monthly, not to nothing.
-  await webhook(deleted(H, "sub_hy"));
-  const got = await license(H);
-  assert.equal(got.status, 200);
-  assert.equal(got.body.until, "2027-11-10");
-  assert.ok(verifies(got.body.token, `ramp:${H}:2027-11-10`));
-  await webhook(deleted(H, "sub_hm"));
-  assert.equal((await license(H)).status, 204);
-});
-// N7: a subscription Stripe doesn't have is acknowledged, not retried.
-await check("an invoice for a missing subscription is acknowledged as cancelled", async () => {
-  const M = "99999999-9999-4999-8999-999999999993";
-  subscriptions.sub_m = { status: "active", metadata: { install_id: M } };
-  await webhook(paid(M, "sub_m", unix(2028, 1, 1)));
-  delete subscriptions.sub_m;
-  await webhook(paid(M, "sub_m", unix(2029, 1, 1)));
-  assert.equal((await license(M)).status, 204);
-  await webhook(paid(M, "sub_gone", unix(2029, 1, 1)));
-  const stored = JSON.parse(readFileSync(process.env.WARMTH_LICENSE_STORE, "utf8"));
-  assert.ok(stored.installs[M].canceled.includes("sub_m"));
-  assert.ok(stored.installs[M].canceled.includes("sub_gone"));
-});
-await check("a transient Stripe error still fails, so Stripe retries", async () => {
-  const T = "99999999-9999-4999-8999-999999999994";
-  subscriptions.sub_t = { status: "active", metadata: { install_id: T } };
-  unreachable.add("sub_t");
-  const event = paid(T, "sub_t", unix(2028, 1, 1));
-  await webhook(event, 502);
-  unreachable.delete("sub_t");
-  // Not recorded as seen: the retry is handled.
-  await webhook(event);
-  assert.equal((await license(T)).body.until, "2028-01-01");
-});
-await check("a subscription Stripe reports canceled doesn't unlock", async () => {
-  subscriptions.sub_c = { status: "canceled", metadata: { install_id: C } };
-  await webhook(paid(C, "sub_c", unix(2028, 10, 1)));
-  assert.equal((await license(C)).status, 204);
-});
 await check("a redelivered event id is handled once", async () => {
   const F = "ffffffff-ffff-4fff-8fff-ffffffffffff";
-  subscriptions.sub_f = { status: "active", metadata: { install_id: F } };
-  const once = paid(F, "sub_f", unix(2028, 10, 1), "evt_once");
+  const once = sessionPaidEvent(F, "cs_f", "pi_f", secretFor(F), "evt_once");
   await webhook(once);
-  // Changed by hand after the event: only the event id stops the redelivery
-  // from writing it again (the date would otherwise move forward).
   saveLicense(F, { until: "2027-01-01", active: false });
   await webhook(once);
-  const row = JSON.parse(readFileSync(process.env.WARMTH_LICENSE_STORE, "utf8")).installs[F];
+  const row = storeOf().installs[F];
   assert.equal(row.until, "2027-01-01");
   assert.equal(row.active, false);
 });
+
 await check("event ids are recorded", () => {
-  const store = JSON.parse(readFileSync(process.env.WARMTH_LICENSE_STORE, "utf8"));
+  const store = storeOf();
   assert.ok(Object.keys(store.events).length >= eventCount - 1);
 });
 
-// N2: rows written before bound tokens held test tokens only; they are
-// neither served nor re-signed.
 await check("an unbound legacy row is not served", async () => {
   const legacy = Buffer.from("ramp:2027-10-01").toString("base64") + ".AAAA";
   saveLicense(D, {
@@ -488,11 +347,8 @@ await check("an unbound legacy row is not served", async () => {
   });
   assert.equal((await license(D)).status, 204);
   assert.equal(licenseFor(D), null);
-  const stored = JSON.parse(readFileSync(process.env.WARMTH_LICENSE_STORE, "utf8"));
-  assert.equal(stored.installs[D].token, legacy);
-  // Nor can it be moved to another install to get a bound token.
+  assert.equal(storeOf().installs[D].token, legacy);
   assert.equal(app.rebindLicense(D, C), "no license");
-  // A row whose token names another install or day isn't served either.
   saveLicense(D, { token: signRamp(A, "2027-10-01") });
   assert.equal((await license(D)).status, 204);
   saveLicense(D, { token: signRamp(D, "2027-09-30") });
@@ -500,10 +356,12 @@ await check("an unbound legacy row is not served", async () => {
   saveLicense(D, { token: signRamp(D, "2027-10-01") });
   assert.equal((await license(D)).status, 200);
 });
+
 await check("a revoked install gets 410", async () => {
   app.revokeLicense(D);
   assert.equal((await license(D)).status, 410);
 });
+
 await check("lapsed replies carry a signed server time", async () => {
   const at = timeFloor + 86400;
   useClockForTests(() => at);
@@ -518,6 +376,7 @@ await check("lapsed replies carry a signed server time", async () => {
     useClockForTests(null);
   }
 });
+
 await check("no time is signed when the server clock is out of bounds", async () => {
   try {
     for (const at of [timeFloor - 1, timeCeiling + 1, 0, NaN]) {
@@ -535,40 +394,25 @@ await check("no time is signed when the server clock is out of bounds", async ()
   }
 });
 
-// Finding 10: the billing portal needs the install's secret.
 const E = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
 const secret = "f".repeat(64);
-const hash = createHash("sha256").update(secret).digest("hex");
-async function checkout(installId, headerSecret) {
-  const headers = { "Content-Type": "application/json" };
-  if (headerSecret) {
-    headers["X-Warmth-Secret"] = headerSecret;
-  }
-  const response = await fetch(`${base}/checkout`, {
-    method: "POST",
-    headers,
-    body: JSON.stringify({ install_id: installId }),
-  });
-  return { status: response.status, body: await response.json() };
-}
+const hash = sha(secret);
 await check("checkout records the secret's hash, never the secret", async () => {
   const got = await checkout(E, secret);
   assert.equal(got.status, 200);
   const params = created.at(-1);
-  assert.equal(params.subscription_data.metadata.install_id, E);
-  assert.equal(params.subscription_data.metadata.secret_hash, hash);
+  assert.equal(params.mode, "payment");
+  assert.equal(params.customer_creation, "always");
+  assert.equal(params.metadata.install_id, E);
+  assert.equal(params.metadata.secret_hash, hash);
+  assert.equal(params.payment_intent_data.metadata.install_id, E);
+  assert.equal(params.payment_intent_data.metadata.secret_hash, hash);
   assert.ok(!JSON.stringify(params).includes(secret));
-  subscriptions.sub_e = {
-    status: "active",
-    metadata: { install_id: E, secret_hash: hash },
-    customer: "cus_e",
-  };
-  await webhook(paid(E, "sub_e", unix(2028, 1, 1)));
-  const portal = await checkout(E, secret);
-  assert.equal(portal.status, 409);
-  assert.equal(portal.body.url, "https://billing.stripe.com/p/session/cus_eeee");
-  // Without the secret it isn't this Mac's license (R1): never the portal,
-  // and (v5) no checkout either while that license is in force.
+  await webhook(sessionPaidEvent(E, "cs_e", "pi_e", secret));
+  const already = await checkout(E, secret);
+  assert.equal(already.status, 409);
+  assert.equal(already.body.error, "already licensed");
+  assert.equal(already.body.url, null);
   const calls = stripeCalls.length;
   const other = await checkout(E, "0".repeat(64));
   assert.equal(other.status, 409);
@@ -577,11 +421,11 @@ await check("checkout records the secret's hash, never the secret", async () => 
   const none = await checkout(E, null);
   assert.equal(none.status, 400);
   assert.deepEqual(none.body, { error: "install secret" });
-  const stored = JSON.parse(readFileSync(process.env.WARMTH_LICENSE_STORE, "utf8"));
+  const stored = storeOf();
   assert.equal(stored.installs[E].secret_hash, hash);
   assert.ok(!JSON.stringify(stored).includes(secret));
 });
-// N8: once a secret is on file, the license needs it.
+
 await check("the license is served only with the install's secret", async () => {
   assert.equal((await license(E, null)).status, 204);
   assert.equal((await license(E)).status, 204);
@@ -589,22 +433,18 @@ await check("the license is served only with the install's secret", async () => 
   assert.equal((await license(E, "not hex")).status, 204);
   const got = await license(E, secret);
   assert.equal(got.status, 200);
-  assert.ok(verifies(got.body.token, `ramp:${E}:2028-01-01`));
-  // No GET, even with the secret: no lookup by install id in a URL.
+  assert.ok(verifies(got.body.token, `ramp:${E}:${LIFETIME_UNTIL}`));
   const get = await fetch(`${base}/license?install_id=${E}`, {
     headers: { "X-Warmth-Secret": secret },
   });
   assert.equal(get.status, 404);
-  // A row without a secret (none are made any more) is served to nobody.
   const N = "99999999-9999-4999-8999-99999999999b";
   saveLicense(N, { active: true, until: "2028-01-01", token: signRamp(N, "2028-01-01") });
   assert.equal(licenseFor(N).until, "2028-01-01");
   assert.equal((await license(N, null)).status, 204);
   assert.equal((await license(N)).status, 204);
 });
-// N3, R1: rebinding is admin-only (node admin.js rebind). It moves the
-// license and leaves nothing behind at the old install id; Stripe events
-// follow the subscription, not the install id in its metadata.
+
 const E2 = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee2";
 await check("there is no HTTP rebind", async () => {
   const response = await fetch(`${base}/rebind`, {
@@ -614,124 +454,63 @@ await check("there is no HTTP rebind", async () => {
   });
   assert.equal(response.status, 404);
 });
-await check("admin rebind moves the license and later payments follow it", async () => {
+
+await check("admin rebind moves the license and later refund follows it", async () => {
   const moved = app.rebindLicense(E, E2);
-  assert.equal(moved.until, "2028-01-01");
-  assert.ok(verifies(moved.token, `ramp:${E2}:2028-01-01`));
-  const stored = JSON.parse(readFileSync(process.env.WARMTH_LICENSE_STORE, "utf8"));
-  assert.equal(stored.installs[E], undefined);
+  assert.equal(moved.until, LIFETIME_UNTIL);
+  assert.ok(verifies(moved.token, `ramp:${E2}:${LIFETIME_UNTIL}`));
+  assert.equal(storeOf().installs[E], undefined);
   assert.equal((await license(E, secret)).status, 204);
   assert.equal((await license(E2, secret)).status, 200);
   assert.equal(app.rebindLicense(E, E2), "no license");
-  // Stripe still names the old install id; the subscription decides.
-  await webhook(paid(E, "sub_e", unix(2029, 1, 1)));
-  const renewed = await license(E2, secret);
-  assert.equal(renewed.body.until, "2029-01-01");
-  assert.ok(verifies(renewed.body.token, `ramp:${E2}:2029-01-01`));
-  assert.equal(licenseFor(E), null);
-  await webhook(deleted(E, "sub_e"));
-  assert.equal((await license(E2, secret)).status, 204);
+  // Refund names the old install id; payment_intent index routes to E2.
+  await webhook(refundedEvent("pi_e", E));
+  assert.equal((await license(E2, secret)).status, 410);
 });
 
-// R1 (patch review v2): moving a license onto someone else's install id and
-// off again must not capture that install's later purchase.
 const attackerSecret = "1".repeat(64);
 const victimSecret = "2".repeat(64);
-// Runs fn, returning what it wrote with console.error (and not printing it).
-async function capturingErrors(fn) {
-  const logged = [];
-  const kept = console.error;
-  console.error = (...parts) => logged.push(parts.join(" "));
-  try {
-    await fn();
-  } finally {
-    console.error = kept;
-  }
-  return logged;
-}
-const storeOf = () => JSON.parse(readFileSync(process.env.WARMTH_LICENSE_STORE, "utf8"));
-function editStore(change) {
-  const store = storeOf();
-  change(store);
-  writeFileSync(process.env.WARMTH_LICENSE_STORE, JSON.stringify(store));
-}
-const alertsPath = join(work, "alerts.jsonl");
-const alerts = () =>
-  existsSync(alertsPath)
-    ? readFileSync(alertsPath, "utf8").trim().split("\n").filter(Boolean).map((line) => JSON.parse(line))
-    : [];
-async function buy(installId, buyerSecret, subscription, end) {
-  const started = await checkout(installId, buyerSecret);
-  assert.equal(started.status, 200, JSON.stringify(started.body));
-  assert.equal(created.at(-1).subscription_data.metadata.secret_hash, sha(buyerSecret));
-  subscriptions[subscription] = {
-    status: "active",
-    metadata: { install_id: installId, secret_hash: sha(buyerSecret) },
-  };
-  await webhook(paid(installId, subscription, end));
-}
+
 await check("a license moved onto a victim's id and away captures nothing", async () => {
-  const A = "a1111111-1111-4111-8111-111111111111";
+  const A1 = "a1111111-1111-4111-8111-111111111111";
   const A2 = "a2222222-2222-4222-8222-222222222222";
   const V = "c3333333-3333-4333-8333-333333333333";
-  await buy(A, attackerSecret, "sub_attacker", unix(2027, 3, 1));
-  // Set up with the admin path, which both versions have.
-  assert.equal(typeof app.rebindLicense(A, V), "object");
+  await buyPayment(A1, attackerSecret, "cs_atk1", "pi_atk1", "cus_atk1");
+  assert.equal(typeof app.rebindLicense(A1, V), "object");
   assert.equal(typeof app.rebindLicense(V, A2), "object");
-  assert.equal((await license(A2, attackerSecret)).body.until, "2027-03-01");
-  // The victim buys on their own install id.
-  await buy(V, victimSecret, "sub_victim", unix(2027, 6, 1));
+  assert.equal((await license(A2, attackerSecret)).body.until, LIFETIME_UNTIL);
+  await buyPayment(V, victimSecret, "cs_vic1", "pi_vic1", "cus_vic1");
   const mine = await license(V, victimSecret);
   assert.equal(mine.status, 200);
-  assert.equal(mine.body.until, "2027-06-01");
-  assert.ok(verifies(mine.body.token, `ramp:${V}:2027-06-01`));
-  // The attacker's license is as it was, and has none of the victim's billing.
-  const theirs = await license(A2, attackerSecret);
-  assert.equal(theirs.body.until, "2027-03-01");
-  const stored = JSON.parse(readFileSync(process.env.WARMTH_LICENSE_STORE, "utf8"));
-  assert.ok(!JSON.stringify(stored.installs[A2]).includes("sub_victim"));
+  assert.ok(verifies(mine.body.token, `ramp:${V}:${LIFETIME_UNTIL}`));
+  const stored = storeOf();
+  assert.ok(!JSON.stringify(stored.installs[A2]).includes("pi_vic1"));
   assert.notEqual(stored.installs[A2].customer, stored.installs[V].customer);
-  for (const id of [A2, V]) {
-    const portal = await checkout(id, attackerSecret);
-    assert.ok(!String(portal.body.url).includes(stored.installs[V].customer), id);
-  }
   assert.equal((await license(V, attackerSecret)).status, 204);
 });
+
 await check("a license moved onto a victim's id captures none of the victim's purchase", async () => {
-  const B = "b4444444-4444-4444-8444-444444444444";
+  const B1 = "b4444444-4444-4444-8444-444444444444";
   const W = "c5555555-5555-4555-8555-555555555555";
-  await buy(B, attackerSecret, "sub_attacker2", unix(2027, 3, 1));
-  assert.equal(typeof app.rebindLicense(B, W, undefined), "object");
-  // The victim can't use the attacker's license.
+  await buyPayment(B1, attackerSecret, "cs_atk2", "pi_atk2", "cus_atk2");
+  assert.equal(typeof app.rebindLicense(B1, W), "object");
   assert.equal((await license(W, victimSecret)).status, 204);
-  // v5: the install's license is in force under another secret, so its id
-  // can't be bought from here (support moves one of them: admin.js rebind).
   const calls = stripeCalls.length;
   const refused = await checkout(W, victimSecret);
   assert.equal(refused.status, 409);
   assert.equal(refused.body.url, undefined);
   assert.equal(stripeCalls.length, calls);
-  // A payment from an older checkout is held, refunded, and not given to
-  // the attacker.
-  subscriptions.sub_victim2 = {
-    status: "active",
-    metadata: { install_id: W, secret_hash: sha(victimSecret) },
-  };
-  const logged = await capturingErrors(() => webhook(paid(W, "sub_victim2", unix(2027, 6, 1))));
+  const logged = await capturingErrors(() =>
+    webhook(sessionPaidEvent(W, "cs_vic2", "pi_vic2", victimSecret)),
+  );
   assert.equal(logged.filter((line) => line.startsWith("MISMATCHED-PURCHASE")).length, 1);
-  assert.ok(effects("refund").some(([, target]) => target.startsWith("pi_in_")));
-  assert.ok(effects("cancel").some(([, target]) => target === "sub_victim2"));
-  const theirs = await license(W, attackerSecret);
-  assert.equal(theirs.body.until, "2027-03-01");
-  const stored = JSON.parse(readFileSync(process.env.WARMTH_LICENSE_STORE, "utf8"));
-  assert.ok(!JSON.stringify(stored.installs[W]).includes("sub_victim2"));
-  // The held buyer's Mac is told its purchase was refunded.
+  assert.ok(effects("refund").some(([, target]) => target === "pi_vic2"));
+  assert.equal((await license(W, attackerSecret)).body.until, LIFETIME_UNTIL);
+  assert.ok(!JSON.stringify(storeOf().installs[W]).includes("pi_vic2"));
   assert.deepEqual((await license(W, victimSecret)).body, {
     error: "refunded",
     message: "This purchase was refunded; contact support",
   });
-  const portal = await checkout(W, attackerSecret);
-  assert.ok(!String(portal.body.url).includes("sub_victim2"));
 });
 
 await check("admin grants and rebinds", async () => {
@@ -739,34 +518,31 @@ await check("admin grants and rebinds", async () => {
   const K2 = "99999999-9999-4999-8999-999999999996";
   assert.equal(app.grantLicense(K, "not a day"), null);
   assert.equal(app.grantLicense(K, "2027-02-30"), null);
-  const granted = app.grantLicense(K.toUpperCase(), "9999-12-31");
-  assert.equal(granted.until, "9999-12-31");
-  // A new secret, returned once; only its hash is stored.
+  const granted = app.grantLicense(K.toUpperCase(), LIFETIME_UNTIL);
+  assert.equal(granted.until, LIFETIME_UNTIL);
   assert.match(granted.secret, /^[0-9a-f]{64}$/);
-  let stored = JSON.parse(readFileSync(process.env.WARMTH_LICENSE_STORE, "utf8"));
+  let stored = storeOf();
   assert.equal(stored.installs[K].secret_hash, sha(granted.secret));
   assert.ok(!JSON.stringify(stored).includes(granted.secret));
   assert.equal((await license(K)).status, 204);
   const got = await license(K, granted.secret);
-  assert.ok(verifies(got.body.token, `ramp:${K}:9999-12-31`));
-  // M1: a grant makes a new secret even when the row has one (it may be a
-  // squatter's), and says so; --keep-secret keeps it.
-  const regranted = app.grantLicense(K, "9999-12-31");
+  assert.ok(verifies(got.body.token, `ramp:${K}:${LIFETIME_UNTIL}`));
+  const regranted = app.grantLicense(K, LIFETIME_UNTIL);
   assert.match(regranted.secret, /^[0-9a-f]{64}$/);
   assert.notEqual(regranted.secret, granted.secret);
   assert.equal(regranted.previous_secret.source, "grant");
   assert.equal((await license(K, granted.secret)).status, 204);
   assert.equal((await license(K, regranted.secret)).status, 200);
-  const kept = app.grantLicense(K, "9999-12-31", { keepSecret: true });
+  const kept = app.grantLicense(K, LIFETIME_UNTIL, { keepSecret: true });
   assert.equal(kept.secret, undefined);
   assert.equal(kept.previous_secret.source, "grant");
   assert.equal((await license(K, regranted.secret)).status, 200);
-  assert.equal(app.rebindLicense(K, K2).until, "9999-12-31");
+  assert.equal(app.rebindLicense(K, K2).until, LIFETIME_UNTIL);
   assert.equal((await license(K, regranted.secret)).status, 204);
-  assert.ok(verifies((await license(K2, regranted.secret)).body.token, `ramp:${K2}:9999-12-31`));
-  stored = JSON.parse(readFileSync(process.env.WARMTH_LICENSE_STORE, "utf8"));
-  assert.equal(stored.installs[K], undefined);
+  assert.ok(verifies((await license(K2, regranted.secret)).body.token, `ramp:${K2}:${LIFETIME_UNTIL}`));
+  assert.equal(storeOf().installs[K], undefined);
 });
+
 await check("admin rebind refuses a destination with a license or a secret", async () => {
   const L = "99999999-9999-4999-8999-999999999997";
   const L2 = "99999999-9999-4999-8999-999999999998";
@@ -775,124 +551,84 @@ await check("admin rebind refuses a destination with a license or a secret", asy
   const grantL2 = app.grantLicense(L2, "2027-09-01");
   assert.equal(app.rebindLicense(L, L2), "destination has a license or a secret");
   assert.equal((await license(L2, grantL2.secret)).body.until, "2027-09-01");
-  // An expired or cancelled row that still holds a Mac's secret counts too.
   saveLicense(L3, { secret_hash: sha("3".repeat(64)) });
   assert.equal(app.rebindLicense(L, L3), "destination has a license or a secret");
   assert.equal(app.rebindLicense(L, L3, { force: true }).until, "2027-08-01");
-  const stored = JSON.parse(readFileSync(process.env.WARMTH_LICENSE_STORE, "utf8"));
+  const stored = storeOf();
   assert.equal(stored.installs[L], undefined);
   assert.equal(stored.installs[L3].secret_hash, sha(grantL.secret));
   assert.equal(stored.archived.at(-1).install, L3);
   assert.ok(verifies((await license(L3, grantL.secret)).body.token, `ramp:${L3}:2027-08-01`));
 });
-// R2: a Mac that lost only its secret gets a new one from support.
+
 await check("admin reset-secret makes a new secret, shown once", async () => {
   const R = "99999999-9999-4999-8999-99999999999a";
   const oldSecret = "4".repeat(64);
-  await buy(R, oldSecret, "sub_r", unix(2027, 4, 1));
+  await buyPayment(R, oldSecret, "cs_r", "pi_r");
   const reset = app.resetSecret(R);
   assert.match(reset.secret, /^[0-9a-f]{64}$/);
   assert.equal(app.resetSecret("not an id"), null);
   assert.equal(app.resetSecret("99999999-9999-4999-8999-9999999999ff"), null);
-  let stored = JSON.parse(readFileSync(process.env.WARMTH_LICENSE_STORE, "utf8"));
+  const stored = storeOf();
   assert.equal(stored.installs[R].secret_hash, sha(reset.secret));
   assert.ok(!JSON.stringify(stored).includes(reset.secret));
   assert.equal((await license(R, oldSecret)).status, 204);
   const got = await license(R, reset.secret);
   assert.equal(got.status, 200);
-  assert.equal(got.body.until, "2027-04-01");
-  // A renewal of the subscription doesn't bring the lost secret back.
-  await webhook(paid(R, "sub_r", unix(2027, 5, 1)));
-  stored = JSON.parse(readFileSync(process.env.WARMTH_LICENSE_STORE, "utf8"));
-  assert.equal(stored.installs[R].secret_hash, sha(reset.secret));
-  assert.equal((await license(R, reset.secret)).body.until, "2027-05-01");
+  assert.equal(got.body.until, LIFETIME_UNTIL);
   assert.equal((await checkout(R, reset.secret)).status, 409);
 });
-await check("a grant gets only the portal's login link", async () => {
+
+await check("a grant returns already licensed with null url", async () => {
   const G2 = "99999999-9999-4999-8999-99999999999c";
   const granted = app.grantLicense(G2, "2027-12-01");
-  assert.equal((await checkout(G2, granted.secret)).body.url, null);
-  process.env.STRIPE_PORTAL_LOGIN_URL = "https://billing.stripe.com/p/login/test";
   const got = await checkout(G2, granted.secret);
   assert.equal(got.status, 409);
-  assert.equal(got.body.url, "https://billing.stripe.com/p/login/test");
-  delete process.env.STRIPE_PORTAL_LOGIN_URL;
+  assert.equal(got.body.error, "already licensed");
+  assert.equal(got.body.url, null);
 });
-// v3 leftover 1, v4 L2: only an admin --force rebind archives a row that
-// still bills; that is a DOUBLE-BILLING alert for support, and nothing
-// cancels the subscription. A purchase replaces only a row with no secret
-// that nobody uses (v6 M1).
-await check("a forced rebind over a billing row raises one DOUBLE-BILLING alert", async () => {
-  const from = "99999999-9999-4999-8999-99999999999d";
-  const X = "99999999-9999-4999-8999-99999999999f";
-  const first = "6".repeat(64);
-  await buy(from, attackerSecret, "sub_from", unix(2027, 7, 1));
-  await buy(X, first, "sub_x_old", unix(2027, 7, 1));
-  const changes = billingChanges.length;
-  const logged = await capturingErrors(async () => {
-    assert.equal(app.rebindLicense(from, X, { force: true }).until, "2027-07-01");
-  });
-  const line = `DOUBLE-BILLING: archived install ${X} still has active subscription sub_x_old; cancel it`;
-  assert.deepEqual(logged.filter((text) => text.startsWith("DOUBLE-BILLING")), [line]);
-  assert.deepEqual(
-    alerts().filter((alert) => alert.kind === "DOUBLE-BILLING").map((alert) => alert.message),
-    [line],
-  );
-  const stored = storeOf();
-  assert.deepEqual(stored.archived.at(-1).still_billing, ["sub_x_old"]);
-  assert.equal(billingChanges.length, changes);
-});
+
 await check("a purchase replaces an unused row with no secret, with no alert", async () => {
   const Y = "99999999-9999-4999-8999-99999999999e";
-  // A row with no secret (from before secrets), lapsed and cancelled.
   saveLicense(Y, {
-    periods: { sub_y_old: "2026-07-01" },
-    canceled: ["sub_y_old"],
+    periods: { pi_y_old: "2026-07-01" },
+    canceled: ["pi_y_old"],
     until: "2026-07-01",
     active: false,
   });
   const before = alerts().length;
-  await buy(Y, "7".repeat(64), "sub_y_new", unix(2027, 8, 1));
+  await buyPayment(Y, "7".repeat(64), "cs_y_new", "pi_y_new");
   assert.equal(alerts().length, before);
-  assert.deepEqual(
-    storeOf().archived.filter((entry) => entry.install === Y).at(-1).still_billing,
-    [],
-  );
-  assert.equal((await license(Y, "7".repeat(64))).body.until, "2027-08-01");
+  assert.equal((await license(Y, "7".repeat(64))).body.until, LIFETIME_UNTIL);
 });
 
-// v6 M1: a lapsed customer's install id (secret on file, no live license
-// or subscription) can't be taken over by a stranger's purchase.
 const lapsedVictim = "e1111111-1111-4111-8111-111111111111";
 const lapsedSecret = "c".repeat(64);
 const lapsedStranger = "d".repeat(64);
 let lapsedBefore;
 await check("a stranger's checkout on a lapsed customer's id is refused", async () => {
   const V = lapsedVictim;
-  // The stranger opens a checkout first; the victim then buys and lapses.
   const opened = await checkout(V, lapsedStranger);
   assert.equal(opened.status, 200);
-  const metadata = created.at(-1).subscription_data.metadata;
-  subscriptions.sub_m1 = {
-    status: "active",
-    metadata,
-    customer: "cus_m1",
-    items: { data: [{ current_period_end: unix(2027, 10, 1) }] },
-  };
+  const metadata = created.at(-1).payment_intent_data.metadata;
   checkoutSessions.cs_m1 = {
+    mode: "payment",
     status: "complete",
     payment_status: "paid",
     client_reference_id: V,
-    subscription: "sub_m1",
+    subscription: null,
+    payment_intent: "pi_m1",
     customer: "cus_m1",
-    invoice: "in_cs_m1",
     metadata,
   };
-  await buy(V, lapsedSecret, "sub_lapsed_v", unix(2026, 4, 1));
-  await webhook(deleted(V, "sub_lapsed_v"));
+  saveLicense(V, {
+    secret_hash: sha(lapsedSecret),
+    until: "2026-04-01",
+    active: false,
+    token: signRamp(V, "2026-04-01"),
+  });
   assert.equal((await license(V, lapsedSecret)).status, 204);
   lapsedBefore = JSON.stringify(storeOf().installs[V]);
-  // A new checkout from the stranger is refused before any Stripe call.
   const calls = stripeCalls.length;
   const refused = await checkout(V, lapsedStranger);
   assert.equal(refused.status, 409);
@@ -900,6 +636,7 @@ await check("a stranger's checkout on a lapsed customer's id is refused", async 
   assert.equal(stripeCalls.length, calls);
   assert.equal(JSON.stringify(storeOf().installs[V]), lapsedBefore);
 });
+
 await check("a stranger's late payment on a lapsed id is held and refunded", async () => {
   const V = lapsedVictim;
   const archivedBefore = (storeOf().archived || []).length;
@@ -907,75 +644,57 @@ await check("a stranger's late payment on a lapsed id is held and refunded", asy
   await capturingErrors(() => webhook(sessionPaid("cs_m1")));
   assert.equal(JSON.stringify(storeOf().installs[V]), lapsedBefore);
   assert.equal((storeOf().archived || []).length, archivedBefore);
-  assert.deepEqual(billingChanges.slice(changes), [
-    ["cancel", "sub_m1", "cancel-cs_m1"],
-    ["refund", "pi_in_cs_m1", "refund-cs_m1"],
-  ]);
-  assert.equal(storeOf().held.find((entry) => entry.subscription === "sub_m1").status, "refunded");
+  assert.deepEqual(billingChanges.slice(changes), [["refund", "pi_m1", "refund-cs_m1"]]);
+  assert.equal(storeOf().held.find((entry) => entry.subscription === "pi_m1").status, "refunded");
   assert.equal((await license(V, lapsedStranger)).body?.error, "refunded");
 });
+
 await check("the lapsed customer still buys again with their own secret", async () => {
   const V = lapsedVictim;
-  await buy(V, lapsedSecret, "sub_back", unix(2027, 6, 1));
+  await buyPayment(V, lapsedSecret, "cs_back", "pi_back");
   const back = await license(V, lapsedSecret);
   assert.equal(back.status, 200);
-  assert.equal(back.body.until, "2027-06-01");
-  assert.ok(verifies(back.body.token, `ramp:${V}:2027-06-01`));
+  assert.equal(back.body.until, LIFETIME_UNTIL);
+  assert.ok(verifies(back.body.token, `ramp:${V}:${LIFETIME_UNTIL}`));
   assert.equal(storeOf().installs[V].secret_hash, sha(lapsedSecret));
 });
 
-// v5, H1: knowing an install id must not let anyone lock its Mac out by
-// paying with their own secret.
 const lockoutVictim = "d6666666-6666-4666-8666-666666666666";
 const lockoutVictimSecret = "8".repeat(64);
 const lockoutAttackerSecret = "9".repeat(64);
 await check("the lockout purchase is refused at checkout, before any Stripe call", async () => {
-  await buy(lockoutVictim, lockoutVictimSecret, "sub_lv", unix(2027, 9, 1));
+  await buyPayment(lockoutVictim, lockoutVictimSecret, "cs_lv", "pi_lv");
   const before = readFileSync(process.env.WARMTH_LICENSE_STORE, "utf8");
   const calls = stripeCalls.length;
   const sessions = created.length;
   const got = await checkout(lockoutVictim, lockoutAttackerSecret);
   assert.equal(got.status, 409);
-  // Generic: nothing about the victim's license.
   assert.deepEqual(got.body, { error: "contact support" });
   assert.equal(stripeCalls.length, calls);
   assert.equal(created.length, sessions);
   assert.equal(readFileSync(process.env.WARMTH_LICENSE_STORE, "utf8"), before);
   const mine = await license(lockoutVictim, lockoutVictimSecret);
   assert.equal(mine.status, 200);
-  assert.equal(mine.body.until, "2027-09-01");
+  assert.equal(mine.body.until, LIFETIME_UNTIL);
 });
 
-// The attack over HTTP: a checkout opened with the victim's id and the
-// attacker's secret before the victim bought, paid afterwards.
-function sessionPaid(sessionId, id = `evt_${++eventCount}`) {
-  return eventObject(
-    id,
-    "checkout.session.completed",
-    checkoutSessionObject(sessionId, checkoutSessions[sessionId]),
-  );
-}
-async function openThenPay({ victim, victimSecret: theirs, attacker, sub, session, victimSub }) {
+async function openThenPay({ victim, victimSecret: theirs, attacker, paymentIntent, session, victimSession, victimPi }) {
   const opened = await checkout(victim, attacker);
   assert.equal(opened.status, 200);
-  const metadata = created.at(-1).subscription_data.metadata;
-  await buy(victim, theirs, victimSub, unix(2027, 9, 1));
-  subscriptions[sub] = {
-    status: "active",
-    metadata,
-    customer: `cus_${sub}`,
-    items: { data: [{ current_period_end: unix(2027, 10, 1) }] },
-  };
+  const metadata = created.at(-1).payment_intent_data.metadata;
+  await buyPayment(victim, theirs, victimSession, victimPi);
   checkoutSessions[session] = {
+    mode: "payment",
     status: "complete",
     payment_status: "paid",
     client_reference_id: victim,
-    subscription: sub,
-    customer: `cus_${sub}`,
-    invoice: `in_${session}`,
+    subscription: null,
+    payment_intent: paymentIntent,
+    customer: `cus_${paymentIntent}`,
     metadata,
   };
 }
+
 await check("a lockout checkout paid later changes nothing for the victim", async () => {
   const V = "d7777777-7777-4777-8777-777777777777";
   const vSecret = "a".repeat(64);
@@ -983,26 +702,22 @@ await check("a lockout checkout paid later changes nothing for the victim", asyn
     victim: V,
     victimSecret: vSecret,
     attacker: lockoutAttackerSecret,
-    sub: "sub_lock1",
+    paymentIntent: "pi_lock1",
     session: "cs_lock1",
-    victimSub: "sub_v1",
+    victimSession: "cs_v1",
+    victimPi: "pi_v1",
   });
   const victimBefore = JSON.stringify(storeOf().installs[V]);
   const archivedBefore = (storeOf().archived || []).length;
   const changes = billingChanges.length;
   let returned;
-  const logged = await capturingErrors(async () => {
+  await capturingErrors(async () => {
     await webhook(sessionPaid("cs_lock1"));
     returned = await fetch(`${base}/success?session_id=cs_lock1`, { redirect: "manual" });
   });
-  assert.equal(logged.filter((line) => line.startsWith("DOUBLE-BILLING")).length, 0);
-  // The victim's row is exactly as it was, and still theirs.
   assert.equal(JSON.stringify(storeOf().installs[V]), victimBefore);
   assert.equal((storeOf().archived || []).length, archivedBefore);
-  const mine = await license(V, vSecret);
-  assert.equal(mine.body.until, "2027-09-01");
-  assert.ok(verifies(mine.body.token, `ramp:${V}:2027-09-01`));
-  // v5 L3: the held buyer is told, on /success and by /license.
+  assert.equal((await license(V, vSecret)).body.until, LIFETIME_UNTIL);
   assert.equal(returned.status, 409);
   assert.equal(await returned.text(), "This purchase was refunded; contact support");
   assert.equal(returned.headers.get("location"), null);
@@ -1012,61 +727,52 @@ await check("a lockout checkout paid later changes nothing for the victim", asyn
     error: "refunded",
     message: "This purchase was refunded; contact support",
   });
-  // Nobody else learns anything.
   assert.equal((await license(V, "0".repeat(64))).status, 204);
   assert.equal((await license(V, null)).status, 204);
-  // Only the attacker's new subscription and its payment were touched.
-  assert.deepEqual(billingChanges.slice(changes), [
-    ["cancel", "sub_lock1", "cancel-cs_lock1"],
-    ["refund", "pi_in_cs_lock1", "refund-cs_lock1"],
-  ]);
-  const held = storeOf().held.find((entry) => entry.subscription === "sub_lock1");
+  assert.deepEqual(billingChanges.slice(changes), [["refund", "pi_lock1", "refund-cs_lock1"]]);
+  const held = storeOf().held.find((entry) => entry.subscription === "pi_lock1");
   assert.equal(held.install, V);
-  assert.equal(held.session, "cs_lock1");
   assert.equal(held.status, "refunded");
-  assert.equal(storeOf().subscriptions.sub_lock1, null);
-  const alert = alerts().filter((entry) => entry.kind === "MISMATCHED-PURCHASE" && entry.session === "cs_lock1");
-  assert.equal(alert.length, 1);
-  // The victim's renewals still land.
-  await webhook(paid(V, "sub_v1", unix(2028, 9, 1)));
-  assert.equal((await license(V, vSecret)).body.until, "2028-09-01");
-  assert.equal(storeOf().installs[V].secret_hash, sha(vSecret));
+  assert.equal(storeOf().subscriptions.pi_lock1, null);
+  assert.equal(
+    alerts().filter((entry) => entry.kind === "MISMATCHED-PURCHASE" && entry.session === "cs_lock1").length,
+    1,
+  );
 });
-await check("replays and a second event for a held session refund once", async () => {
+
+await check("replays for a held session refund once", async () => {
   const V = "d8888888-8888-4888-8888-888888888888";
   await openThenPay({
     victim: V,
     victimSecret: "b".repeat(64),
     attacker: lockoutAttackerSecret,
-    sub: "sub_lock2",
+    paymentIntent: "pi_lock2",
     session: "cs_lock2",
-    victimSub: "sub_v2",
+    victimSession: "cs_v2",
+    victimPi: "pi_v2",
   });
   const changes = billingChanges.length;
   const first = sessionPaid("cs_lock2");
   await capturingErrors(async () => {
     await webhook(first);
     await webhook(first);
-    // Stripe's invoice.paid for the same purchase, a different event.
-    await webhook(paid(V, "sub_lock2", unix(2027, 11, 1)));
   });
   const calls = billingChanges.slice(changes);
-  assert.deepEqual(calls.filter(([kind]) => kind === "cancel"), [["cancel", "sub_lock2", "cancel-cs_lock2"]]);
-  assert.deepEqual(calls.filter(([kind]) => kind === "refund"), [
-    ["refund", "pi_in_cs_lock2", "refund-cs_lock2"],
-  ]);
+  assert.deepEqual(calls.filter(([kind]) => kind === "refund"), [["refund", "pi_lock2", "refund-cs_lock2"]]);
   assert.equal(alerts().filter((entry) => entry.session === "cs_lock2").length, 1);
-  assert.equal((await license(V, "b".repeat(64))).body.until, "2027-09-01");
+  assert.equal((await license(V, "b".repeat(64))).body.until, LIFETIME_UNTIL);
 });
+
 await check("a crash between the refund and its record doesn't refund twice", async () => {
   const V = "d9999999-9999-4999-8999-999999999999";
   await openThenPay({
     victim: V,
     victimSecret: "c".repeat(64),
     attacker: lockoutAttackerSecret,
-    sub: "sub_lock3",
+    paymentIntent: "pi_lock3",
     session: "cs_lock3",
-    victimSub: "sub_v3",
+    victimSession: "cs_v3",
+    victimPi: "pi_v3",
   });
   const changes = billingChanges.length;
   const event = sessionPaid("cs_lock3");
@@ -1075,54 +781,55 @@ await check("a crash between the refund and its record doesn't refund twice", as
     throw new Error("crash after the refund");
   };
   await capturingErrors(() => webhook(event, 500));
-  assert.equal(storeOf().held.find((entry) => entry.subscription === "sub_lock3").status, "pending");
-  // Stripe retries the event: the same keys, so nothing is done twice.
+  assert.equal(storeOf().held.find((entry) => entry.subscription === "pi_lock3").status, "pending");
   await capturingErrors(() => webhook(event));
   const calls = billingChanges.slice(changes);
   assert.equal(calls.filter(([kind]) => kind === "refund").length, 2);
   assert.ok(calls.every(([kind, , key]) => key === `${kind}-cs_lock3`));
-  assert.deepEqual(effects("refund").filter(([, target]) => target === "pi_in_cs_lock3").length, 1);
-  assert.deepEqual(effects("cancel").filter(([, target]) => target === "sub_lock3").length, 1);
-  assert.equal(storeOf().held.find((entry) => entry.subscription === "sub_lock3").status, "refunded");
+  assert.equal(effects("refund").filter(([, target]) => target === "pi_lock3").length, 1);
+  assert.equal(storeOf().held.find((entry) => entry.subscription === "pi_lock3").status, "refunded");
   assert.equal(alerts().filter((entry) => entry.session === "cs_lock3").length, 1);
 });
+
 await check("a failed refund stays held, alerts once, and is retried", async () => {
   const V = "daaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
   await openThenPay({
     victim: V,
     victimSecret: "d".repeat(64),
     attacker: lockoutAttackerSecret,
-    sub: "sub_lock4",
+    paymentIntent: "pi_lock4",
     session: "cs_lock4",
-    victimSub: "sub_v4",
+    victimSession: "cs_v4",
+    victimPi: "pi_v4",
   });
-  failingRefunds.add("pi_in_cs_lock4");
+  failingRefunds.add("pi_lock4");
   const event = sessionPaid("cs_lock4");
   await capturingErrors(async () => {
     await webhook(event, 502);
     await webhook(event, 502);
   });
-  assert.equal(storeOf().held.find((entry) => entry.subscription === "sub_lock4").status, "failed");
-  const failed = alerts().filter((entry) => entry.kind === "REFUND-FAILED" && entry.session === "cs_lock4");
-  assert.equal(failed.length, 1);
-  failingRefunds.delete("pi_in_cs_lock4");
+  assert.equal(storeOf().held.find((entry) => entry.subscription === "pi_lock4").status, "failed");
+  assert.equal(
+    alerts().filter((entry) => entry.kind === "REFUND-FAILED" && entry.session === "cs_lock4").length,
+    1,
+  );
+  failingRefunds.delete("pi_lock4");
   await capturingErrors(() => webhook(event));
-  assert.equal(storeOf().held.find((entry) => entry.subscription === "sub_lock4").status, "refunded");
-  assert.equal(effects("refund").filter(([, target]) => target === "pi_in_cs_lock4").length, 1);
-  assert.equal((await license(V, "d".repeat(64))).body.until, "2027-09-01");
+  assert.equal(storeOf().held.find((entry) => entry.subscription === "pi_lock4").status, "refunded");
+  assert.equal(effects("refund").filter(([, target]) => target === "pi_lock4").length, 1);
+  assert.equal((await license(V, "d".repeat(64))).body.until, LIFETIME_UNTIL);
 });
 
-// v5 L1: a retry after Stripe's idempotency keys expired finds the
-// cancel and refund already done, and treats that as success.
 await check("a retry past the idempotency window finishes without a second refund", async () => {
   const V = "deeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
   await openThenPay({
     victim: V,
     victimSecret: "5".repeat(64),
     attacker: lockoutAttackerSecret,
-    sub: "sub_lock6",
+    paymentIntent: "pi_lock6",
     session: "cs_lock6",
-    victimSub: "sub_v6",
+    victimSession: "cs_v6",
+    victimPi: "pi_v6",
   });
   const event = sessionPaid("cs_lock6");
   app.testHooks.afterRefund = () => {
@@ -1130,122 +837,33 @@ await check("a retry past the idempotency window finishes without a second refun
     throw new Error("crash after the refund");
   };
   await capturingErrors(() => webhook(event, 500));
-  // More than 24 hours later: Stripe has forgotten the keys.
-  billingDone.delete("cancel-cs_lock6");
   billingDone.delete("refund-cs_lock6");
   await capturingErrors(() => webhook(event));
-  const held = storeOf().held.find((entry) => entry.subscription === "sub_lock6");
+  const held = storeOf().held.find((entry) => entry.subscription === "pi_lock6");
   assert.equal(held.status, "refunded");
   assert.equal(alerts().filter((entry) => entry.kind === "REFUND-FAILED" && entry.session === "cs_lock6").length, 0);
-  assert.ok(refundedPayments.has("pi_in_cs_lock6"));
+  assert.ok(refundedPayments.has("pi_lock6"));
   assert.equal(
-    billingChanges.filter(([kind, target]) => kind === "refund" && target === "pi_in_cs_lock6").length,
+    billingChanges.filter(([kind, target]) => kind === "refund" && target === "pi_lock6").length,
     2,
   );
 });
 
-// v8: at the pinned API version an invoice carries no payment fields
-// (the sandbox run found v7 cancelling but never refunding). The payment
-// comes from Stripe, through the invoice the server resolved itself.
 const heldSuccess = (session) =>
   fetch(`${base}/success?session_id=${session}`, { redirect: "manual" });
-await check("a held purchase's payment comes from its expanded invoice", async () => {
-  const V = "e7777777-7777-4777-8777-777777777771";
-  await openThenPay({
-    victim: V,
-    victimSecret: "6".repeat(64),
-    attacker: lockoutAttackerSecret,
-    sub: "sub_lock7",
-    session: "cs_lock7",
-    victimSub: "sub_v7",
-  });
-  const event = sessionPaid("cs_lock7");
-  assert.equal(event.api_version, stripeApiVersion);
-  assert.equal(event.data.object.payment_intent, null);
-  const changes = billingChanges.length;
-  const calls = invoiceCalls.length;
-  await capturingErrors(() => webhook(event));
-  assert.deepEqual(invoiceCalls.slice(calls), [["retrieve", "in_cs_lock7", ["payments"]]]);
-  assert.deepEqual(billingChanges.slice(changes), [
-    ["cancel", "sub_lock7", "cancel-cs_lock7"],
-    ["refund", "pi_in_cs_lock7", "refund-cs_lock7"],
-  ]);
-  const held = storeOf().held.find((entry) => entry.subscription === "sub_lock7");
-  assert.equal(held.status, "refunded");
-  assert.equal(held.invoice, "in_cs_lock7");
-  assert.deepEqual(held.payment, { payment_intent: "pi_in_cs_lock7" });
-  assert.equal((await license(V, "6".repeat(64))).body.until, "2027-09-01");
-});
-await check("invoice.paid first, with the payment only in the invoice's payments list", async () => {
-  const V = "e7777777-7777-4777-8777-777777777772";
-  await openThenPay({
-    victim: V,
-    victimSecret: "7".repeat(64),
-    attacker: lockoutAttackerSecret,
-    sub: "sub_lock8",
-    session: "cs_lock8",
-    victimSub: "sub_v8",
-  });
-  listOnlyInvoices.add("in_cs_lock8");
-  // Stripe sent invoice.paid before checkout.session.completed in the
-  // sandbox, and the event's invoice has no payment fields at all.
-  const first = paid(V, "sub_lock8", unix(2027, 10, 1));
-  const invoice = first.data.object;
-  for (const field of ["payment_intent", "charge", "payments"]) {
-    assert.ok(!(field in invoice), field);
-  }
-  const changes = billingChanges.length;
-  const calls = invoiceCalls.length;
-  await capturingErrors(async () => {
-    await webhook(first);
-    await webhook(sessionPaid("cs_lock8"));
-    await webhook(first);
-  });
-  // The invoice is the one the checkout session made, not the event's.
-  assert.deepEqual(invoiceCalls.slice(calls), [
-    ["retrieve", "in_cs_lock8", ["payments"]],
-    ["list", "in_cs_lock8"],
-  ]);
-  assert.deepEqual(
-    billingChanges.slice(changes).filter(([kind]) => kind === "refund"),
-    [["refund", "pi_in_cs_lock8", "refund-cs_lock8"]],
-  );
-  assert.equal(effects("refund").filter(([, target]) => target === "pi_in_cs_lock8").length, 1);
-  assert.equal(storeOf().held.find((entry) => entry.subscription === "sub_lock8").status, "refunded");
-  assert.equal(alerts().filter((entry) => entry.session === "cs_lock8").length, 1);
-});
-await check("an invoice that bills another subscription is not refunded", async () => {
-  const V = "e7777777-7777-4777-8777-777777777773";
-  await openThenPay({
-    victim: V,
-    victimSecret: "1".repeat(64),
-    attacker: lockoutAttackerSecret,
-    sub: "sub_lock9",
-    session: "cs_lock9",
-    victimSub: "sub_v9",
-  });
-  invoiceOwners.in_cs_lock9 = "sub_v9";
-  await capturingErrors(() => webhook(sessionPaid("cs_lock9"), 500));
-  assert.equal(effects("refund").filter(([, target]) => target === "pi_in_cs_lock9").length, 0);
-  assert.equal(storeOf().held.find((entry) => entry.subscription === "sub_lock9").status, "failed");
-  assert.equal(
-    alerts().filter((entry) => entry.kind === "REFUND-FAILED" && entry.session === "cs_lock9").length,
-    1,
-  );
-  assert.equal((await license(V, lockoutAttackerSecret)).body.error, "pending");
-  assert.equal(storeOf().installs[V].secret_hash, sha("1".repeat(64)));
-});
+
 await check("the held buyer is told pending until the refund succeeds, then refunded", async () => {
   const V = "e7777777-7777-4777-8777-777777777774";
   await openThenPay({
     victim: V,
     victimSecret: "2".repeat(64),
     attacker: lockoutAttackerSecret,
-    sub: "sub_lock10",
+    paymentIntent: "pi_lock10",
     session: "cs_lock10",
-    victimSub: "sub_v10",
+    victimSession: "cs_v10",
+    victimPi: "pi_v10",
   });
-  failingRefunds.add("pi_in_cs_lock10");
+  failingRefunds.add("pi_lock10");
   let early;
   await capturingErrors(async () => {
     await webhook(sessionPaid("cs_lock10"), 502);
@@ -1256,7 +874,7 @@ await check("the held buyer is told pending until the refund succeeds, then refu
   assert.equal(await early.text(), pending.message);
   assert.deepEqual((await license(V, lockoutAttackerSecret)).body, pending);
   assert.equal((await license(V, null)).status, 204);
-  failingRefunds.delete("pi_in_cs_lock10");
+  failingRefunds.delete("pi_lock10");
   let late;
   await capturingErrors(async () => {
     late = await heldSuccess("cs_lock10");
@@ -1267,20 +885,22 @@ await check("the held buyer is told pending until the refund succeeds, then refu
     error: "refunded",
     message: "This purchase was refunded; contact support",
   });
-  assert.equal(effects("refund").filter(([, target]) => target === "pi_in_cs_lock10").length, 1);
-  assert.equal((await license(V, "2".repeat(64))).body.until, "2027-09-01");
+  assert.equal(effects("refund").filter(([, target]) => target === "pi_lock10").length, 1);
+  assert.equal((await license(V, "2".repeat(64))).body.until, LIFETIME_UNTIL);
 });
+
 await check("events in another API version are handled and logged once", async () => {
-  const other = { ...deleted(A, "sub_nobody"), api_version: "2024-06-20" };
+  const other = { ...refundedEvent("pi_nobody", null), api_version: "2024-06-20" };
   const logged = await capturingErrors(async () => {
     await webhook(other);
     await webhook({ ...other, id: `evt_${++eventCount}` });
   });
-  assert.equal(logged.filter((line) => line.startsWith("WEBHOOK-VERSION: event api_version 2024-06-20")).length, 1);
+  assert.equal(
+    logged.filter((line) => line.startsWith("WEBHOOK-VERSION: event api_version 2024-06-20")).length,
+    1,
+  );
 });
-// v8.1: personal fields a recapture could leak (names, phone numbers,
-// addresses, card fingerprints) must be null in every fixture. A country,
-// the public test card's last4 (4242) and *_check results may stay.
+
 const personalKey = (key) =>
   key === "name" ||
   key.endsWith("_name") ||
@@ -1305,17 +925,13 @@ function personalLeaks(value, path = "") {
     return personalLeaks(entry, at);
   });
 }
+
 await check("the Stripe fixtures are the pinned version and carry nothing secret", () => {
   assert.equal(fixtureApiVersion, stripeApiVersion);
   const names = fixtureNames();
-  for (const needed of ["invoice", "invoice-expand-payments", "invoice-payments-list", "refund"]) {
+  for (const needed of ["refund"]) {
     assert.ok(names.includes(needed), needed);
   }
-  const invoice = fixture("invoice");
-  for (const field of ["payment_intent", "charge", "payments"]) {
-    assert.ok(!(field in invoice), field);
-  }
-  assert.ok(!("payments" in fixture("event-invoice-paid").data.object));
   for (const name of names) {
     const text = readFileSync(
       join(dirname(fileURLToPath(import.meta.url)), "fixtures", "stripe-2026-03-25", `${name}.json`),
@@ -1332,76 +948,65 @@ await check("the Stripe fixtures are the pinned version and carry nothing secret
     assert.ok(!/@(?!example\.invalid")/.test(text), name);
     assert.ok(!/"livemode":\s*true/.test(text), name);
     assert.deepEqual(personalLeaks(parsed), [], name);
-    // No transaction references or other long numbers kept as strings.
     assert.ok(!/"(?!0+")[0-9]{10,}"/.test(text), name);
-    // Every Stripe id is a stable fake.
     for (const id of text.match(/"[a-z]+_(?:test_)?[A-Za-z0-9]{10,}"/g) || []) {
       assert.match(id, /fixture\d{4}"$|_[a-z_]+"$/, `${name} ${id}`);
     }
   }
 });
 
-// v5 H1: a Mac holding its install's secret buys again once its license
-// has lapsed, including right after support's reset-secret.
 await check("an expired customer buys again", async () => {
   const X = "dfffffff-ffff-4fff-8fff-ffffffffffff";
   const mine = "3".repeat(64);
-  await buy(X, mine, "sub_lapsed", unix(2026, 3, 1));
+  saveLicense(X, {
+    secret_hash: sha(mine),
+    until: "2026-03-01",
+    active: true,
+    token: signRamp(X, "2026-03-01"),
+  });
   assert.equal((await license(X, mine)).status, 204);
-  await buy(X, mine, "sub_again", unix(2027, 3, 1));
+  await buyPayment(X, mine, "cs_again", "pi_again");
   const got = await license(X, mine);
   assert.equal(got.status, 200);
-  assert.equal(got.body.until, "2027-03-01");
-  assert.ok(verifies(got.body.token, `ramp:${X}:2027-03-01`));
+  assert.equal(got.body.until, LIFETIME_UNTIL);
+  assert.ok(verifies(got.body.token, `ramp:${X}:${LIFETIME_UNTIL}`));
   assert.equal(storeOf().installs[X].secret_hash, sha(mine));
 });
+
 await check("a customer buys again after reset-secret", async () => {
   const X = "e0000000-0000-4000-8000-000000000001";
-  // Lapsed, its subscription not yet cancelled: still in use, so a
-  // stranger (or the lost secret) can't buy it.
-  await buy(X, "4".repeat(64), "sub_lost", unix(2026, 2, 1));
+  saveLicense(X, {
+    secret_hash: sha("4".repeat(64)),
+    until: "2026-02-01",
+    active: false,
+    token: signRamp(X, "2026-02-01"),
+  });
   const reset = app.resetSecret(X);
   assert.deepEqual((await checkout(X, "4".repeat(64))).body, { error: "contact support" });
-  await buy(X, reset.secret, "sub_found", unix(2027, 2, 1));
+  await buyPayment(X, reset.secret, "cs_found", "pi_found");
   const got = await license(X, reset.secret);
   assert.equal(got.status, 200);
-  assert.equal(got.body.until, "2027-02-01");
+  assert.equal(got.body.until, LIFETIME_UNTIL);
   assert.equal(storeOf().installs[X].secret_hash, sha(reset.secret));
 });
 
-// v4 L1: /success hands out the token once, within an hour.
 await check("/success serves the token once, and only within an hour", async () => {
   const S = "dbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
   const S2 = "dccccccc-cccc-4ccc-8ccc-cccccccccccc";
-  for (const [id, sub, session] of [
-    [S, "sub_s", "cs_s"],
-    [S2, "sub_s2", "cs_s2"],
-  ]) {
-    await buy(id, secretFor(id), sub, unix(2027, 5, 1));
-    checkoutSessions[session] = {
-      status: "complete",
-      payment_status: "paid",
-      client_reference_id: id,
-      subscription: sub,
-      metadata: { secret_hash: sha(secretFor(id)) },
-    };
-  }
+  await buyPayment(S, secretFor(S), "cs_s", "pi_s");
+  await buyPayment(S2, secretFor(S2), "cs_s2", "pi_s2");
   const success = (session) => fetch(`${base}/success?session_id=${session}`, { redirect: "manual" });
   const once = await success("cs_s");
   assert.equal(once.status, 302);
   assert.ok(once.headers.get("location").startsWith("warmth://license?token="));
   assert.equal((await success("cs_s")).status, 202);
-  // Seen paid more than an hour ago: no token, even the first time.
-  await webhook(sessionPaid("cs_s2"));
   editStore((store) => {
     store.sessions.cs_s2.completed_at -= 3601;
   });
   assert.equal((await success("cs_s2")).status, 202);
-  // The app still gets it from /license, with its secret.
-  assert.equal((await license(S2)).body.until, "2027-05-01");
+  assert.equal((await license(S2)).body.until, LIFETIME_UNTIL);
 });
 
-// v4 L2: alerts reach support, with no secrets in them.
 await check("alerts go to alerts.jsonl and the support webhook, without secrets", async () => {
   const received = [];
   const hook = createServer((req, res) => {
@@ -1421,9 +1026,10 @@ await check("alerts go to alerts.jsonl and the support webhook, without secrets"
     victim: V,
     victimSecret: "e".repeat(64),
     attacker: lockoutAttackerSecret,
-    sub: "sub_lock5",
+    paymentIntent: "pi_lock5",
     session: "cs_lock5",
-    victimSub: "sub_v5",
+    victimSession: "cs_v5",
+    victimPi: "pi_v5",
   });
   try {
     await capturingErrors(() => webhook(sessionPaid("cs_lock5")));
@@ -1452,11 +1058,9 @@ await check("alerts go to alerts.jsonl and the support webhook, without secrets"
   });
   assert.equal(listed.status, 0, listed.stderr);
   assert.ok(listed.stdout.includes("MISMATCHED-PURCHASE: install dddddddd-1111"), listed.stdout);
-  assert.ok(listed.stdout.includes("DOUBLE-BILLING: archived install"));
   assert.ok(listed.stdout.includes(`alerts in ${alertsPath}`));
 });
 
-// Finding 11: generic errors.
 await check("Stripe errors don't leak", async () => {
   const response = await fetch(`${base}/success?session_id=x`);
   assert.equal(response.status, 502);
@@ -1494,13 +1098,6 @@ await check("an unreadable store is a plain 503 and is left alone", async () => 
   process.env.WARMTH_LICENSE_STORE = kept;
 });
 
-// .env.example is committed and copied into .env, so it must never carry a
-// secret. Its defaults (cents, base URL, port) stay; any key whose name holds
-// SECRET, KEY or TOKEN must be empty, no value may start with sk_, rk_ or
-// whsec_, and no line may match the pre-commit hook's patterns
-// (scripts/secret-patterns.txt). Same KEY=value grammar as loadEnv; comments
-// and blank lines are skipped. A failure names the key (or the line number),
-// never the value.
 await check(".env.example carries no secrets", () => {
   const here = dirname(fileURLToPath(import.meta.url));
   const patterns = readFileSync(join(here, "..", "scripts", "secret-patterns.txt"), "utf8")
@@ -1530,8 +1127,6 @@ await check(".env.example carries no secrets", () => {
   assert.ok(found.length === 0, `.env.example: ${found.join("; ")}`);
 });
 
-// One purchase covers 3 Macs. The paying install stays the subscription
-// index. Other Macs redeem a single-use code and get their own token.
 const S1 = "51111111-1111-4111-8111-111111111111";
 const S2 = "52222222-2222-4222-8222-222222222222";
 const S3 = "53333333-3333-4333-8333-333333333333";
@@ -1548,19 +1143,11 @@ async function seats(path, installId, headerSecret, extra = {}) {
     body: JSON.stringify({ install_id: installId, ...extra }),
   });
   const text = await response.text();
-  let body = null;
-  if (text) {
-    body = JSON.parse(text);
-  }
-  return { status: response.status, body };
+  return { status: response.status, body: text ? JSON.parse(text) : null };
 }
+
 await check("a second Mac rides the paying Mac's purchase", async () => {
-  subscriptions.sub_s1 = {
-    status: "active",
-    metadata: { install_id: S1, secret_hash: sha(secretFor(S1)) },
-    customer: "cus_5111",
-  };
-  await webhook(paid(S1, "sub_s1", unix(2028, 6, 1)));
+  await buyPayment(S1, secretFor(S1), "cs_s1", "pi_s1", "cus_5111");
   assert.equal((await license(S1)).status, 200);
 
   const granted = app.grantLicense(GX, "2028-01-01");
@@ -1576,8 +1163,8 @@ await check("a second Mac rides the paying Mac's purchase", async () => {
   assert.match(minted.body.code, /^[0-9a-f]{10}$/);
   assert.equal(minted.body.cap, 3);
   const code = minted.body.code;
-  const stored = JSON.parse(readFileSync(process.env.WARMTH_LICENSE_STORE, "utf8"));
-  assert.equal(stored.subscriptions.sub_s1, S1);
+  const stored = storeOf();
+  assert.equal(stored.subscriptions.pi_s1, S1);
   assert.ok(!JSON.stringify(stored.seat_codes).includes(code));
 
   saveLicense(CX, { secret_hash: sha("ab".repeat(32)), secret_source: "purchase" });
@@ -1588,8 +1175,8 @@ await check("a second Mac rides the paying Mac's purchase", async () => {
   assert.equal((await seats("/seats", S2, secretFor(S2), { code: "nope" })).status, 404);
   const joined = await seats("/seats", S2, secretFor(S2), { code });
   assert.equal(joined.status, 200);
-  assert.equal(joined.body.until, "2028-06-01");
-  assert.ok(verifies(joined.body.token, `ramp:${S2}:2028-06-01`));
+  assert.equal(joined.body.until, LIFETIME_UNTIL);
+  assert.ok(verifies(joined.body.token, `ramp:${S2}:${LIFETIME_UNTIL}`));
   assert.equal((await seats("/seats", S3, secretFor(S3), { code })).status, 404);
   assert.equal((await license(S2)).status, 200);
   assert.equal((await license(S2, secretFor(S1))).status, 204);
@@ -1597,25 +1184,19 @@ await check("a second Mac rides the paying Mac's purchase", async () => {
   const again = await seats("/seats/code", S1, secretFor(S1));
   const third = await seats("/seats", S3, secretFor(S3), { code: again.body.code });
   assert.equal(third.status, 200);
-  assert.ok(verifies(third.body.token, `ramp:${S3}:2028-06-01`));
+  assert.ok(verifies(third.body.token, `ramp:${S3}:${LIFETIME_UNTIL}`));
   const full = await seats("/seats/code", S2, secretFor(S2));
   assert.equal(full.status, 409);
   assert.equal(full.body.error, "full");
   assert.equal(full.body.cap, 3);
 
-  const after = JSON.parse(readFileSync(process.env.WARMTH_LICENSE_STORE, "utf8"));
-  assert.equal(after.subscriptions.sub_s1, S1);
+  const after = storeOf();
+  assert.equal(after.subscriptions.pi_s1, S1);
   assert.equal(after.installs[S2].seat, "cus_5111");
   assert.equal(after.installs[S2].subscription, undefined);
 
-  await webhook(paid(S1, "sub_s1", unix(2029, 6, 1)));
-  const renewed = await license(S2);
-  assert.equal(renewed.body.until, "2029-06-01");
-  assert.ok(verifies(renewed.body.token, `ramp:${S2}:2029-06-01`));
-  assert.equal((await license(S3)).body.until, "2029-06-01");
-
-  await webhook(deleted(S1, "sub_s1"));
-  assert.equal((await license(S1)).status, 204);
+  await webhook(refundedEvent("pi_s1", S1));
+  assert.equal((await license(S1)).status, 410);
   assert.equal((await license(S2)).status, 204);
   assert.equal((await license(S3)).status, 204);
 });
@@ -1623,16 +1204,11 @@ await check("a second Mac rides the paying Mac's purchase", async () => {
 await check("uppercase install_id normalizes to lowercase across paid, license, checkout, and revoke", async () => {
   const U = "57777777-aaaa-4bbb-8ccc-dddddddddddd";
   const U_UP = U.toUpperCase();
-  subscriptions.sub_u1 = {
-    status: "active",
-    metadata: { install_id: U_UP, secret_hash: sha(secretFor(U)) },
-    customer: "cus_5777",
-  };
-  await webhook(paid(U_UP, "sub_u1", unix(2028, 7, 1)));
+  await webhook(sessionPaidEvent(U_UP, "cs_u1", "pi_u1", secretFor(U), `evt_${++eventCount}`, "cus_5777"));
   const got = await license(U_UP, secretFor(U));
   assert.equal(got.status, 200);
-  assert.ok(verifies(got.body.token, `ramp:${U}:2028-07-01`));
-  assert.equal(licenseFor(U_UP)?.until, "2028-07-01");
+  assert.ok(verifies(got.body.token, `ramp:${U}:${LIFETIME_UNTIL}`));
+  assert.equal(licenseFor(U_UP)?.until, LIFETIME_UNTIL);
   const co = await fetch(`${base}/checkout`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Warmth-Secret": secretFor(U) },
@@ -1642,6 +1218,113 @@ await check("uppercase install_id normalizes to lowercase across paid, license, 
   assert.equal((await co.json()).error, "already licensed");
   app.revokeLicense(U_UP);
   assert.equal((await license(U_UP, secretFor(U))).status, 410);
+});
+
+await check("one-time purchase unlocks through 9999-12-31, seats inherit, refund revokes", async () => {
+  const P1 = "61111111-1111-4111-8111-111111111111";
+  const P2 = "62222222-2222-4222-8222-222222222222";
+  const p1Secret = secretFor(P1);
+  const p2Secret = secretFor(P2);
+
+  const co = await checkout(P1, p1Secret);
+  assert.equal(co.status, 200);
+  const params = created.at(-1);
+  assert.equal(params.mode, "payment");
+  assert.equal(params.customer_creation, "always");
+  assert.equal(params.metadata.install_id, P1);
+  assert.equal(params.metadata.secret_hash, sha(p1Secret));
+  assert.equal(params.payment_intent_data.metadata.install_id, P1);
+  assert.equal(params.payment_intent_data.metadata.secret_hash, sha(p1Secret));
+
+  const session = {
+    id: "cs_lifetime_1",
+    mode: "payment",
+    status: "complete",
+    payment_status: "paid",
+    client_reference_id: P1,
+    payment_intent: "pi_lifetime_1",
+    customer: "cus_lifetime_1",
+    metadata: { install_id: P1, secret_hash: sha(p1Secret) },
+  };
+  checkoutSessions.cs_lifetime_1 = session;
+  const completedEvent = eventObject(
+    "evt_lifetime_1",
+    "checkout.session.completed",
+    checkoutSessionObject("cs_lifetime_1", session),
+  );
+  await Promise.all([webhook(completedEvent), webhook(completedEvent)]);
+
+  const got = await license(P1, p1Secret);
+  assert.equal(got.status, 200);
+  assert.equal(got.body.until, LIFETIME_UNTIL);
+  assert.ok(verifies(got.body.token, `ramp:${P1}:${LIFETIME_UNTIL}`));
+
+  const dup = await checkout(P1, p1Secret);
+  assert.equal(dup.status, 409);
+  assert.equal(dup.body.error, "already licensed");
+  assert.equal(dup.body.until, LIFETIME_UNTIL);
+  assert.equal(dup.body.url, null);
+
+  const success = await fetch(`${base}/success?session_id=cs_lifetime_1`, { redirect: "manual" });
+  assert.equal(success.status, 302);
+  assert.ok(success.headers.get("location").startsWith("warmth://license?token="));
+  const successAgain = await fetch(`${base}/success?session_id=cs_lifetime_1`, { redirect: "manual" });
+  assert.equal(successAgain.status, 202);
+
+  const minted = await seats("/seats/code", P1, p1Secret);
+  assert.equal(minted.status, 200);
+  const joined = await seats("/seats", P2, p2Secret, { code: minted.body.code });
+  assert.equal(joined.status, 200);
+  assert.equal(joined.body.until, LIFETIME_UNTIL);
+  assert.ok(verifies(joined.body.token, `ramp:${P2}:${LIFETIME_UNTIL}`));
+
+  // Partial refund does NOT revoke.
+  await webhook(refundedEvent("pi_lifetime_1", P1, { amount: 2000, refunded: 500 }));
+  assert.equal((await license(P1, p1Secret)).status, 200);
+  assert.equal((await license(P2, p2Secret)).status, 200);
+
+  // Full refund revokes payer (410) and deactivates seat (204).
+  await webhook(refundedEvent("pi_lifetime_1", P1, { amount: 2000, refunded: 2000 }));
+  assert.equal((await license(P1, p1Secret)).status, 410);
+  assert.equal((await license(P2, p2Secret)).status, 204);
+});
+
+await check("duplicate one-time payment on claimed install triggers automatic refund", async () => {
+  const Q1 = "71111111-1111-4111-8111-111111111111";
+  const ownerSecret = secretFor(Q1);
+  const dupSecret = "9".repeat(64);
+  await webhook(sessionPaidEvent(Q1, "cs_dup_owner", "pi_dup_owner", ownerSecret, "evt_dup_owner"));
+  assert.equal((await license(Q1, ownerSecret)).status, 200);
+
+  const logged = await capturingErrors(() =>
+    webhook(sessionPaidEvent(Q1, "cs_dup_second", "pi_dup_second", dupSecret, "evt_dup_second")),
+  );
+  assert.ok(logged.some((line) => line.startsWith("MISMATCHED-PURCHASE")));
+  assert.ok(effects("refund").some(([, target]) => target === "pi_dup_second"));
+  assert.equal((await license(Q1, ownerSecret)).status, 200);
+  assert.equal((await license(Q1, dupSecret)).status, 409);
+  const heldAfter = (storeOf().held || []).find((item) => item.subscription === "pi_dup_second");
+  assert.equal(heldAfter?.status, "refunded");
+});
+
+await check("refunding an unrelated payment_intent does not revoke a newer active license", async () => {
+  const R1 = "81111111-1111-4111-8111-111111111111";
+  const r1Secret = secretFor(R1);
+  await webhook(sessionPaidEvent(R1, "cs_active_r1", "pi_active_r1", r1Secret, "evt_active_r1"));
+  assert.equal((await license(R1, r1Secret)).status, 200);
+
+  await webhook(refundedEvent("pi_old_unrelated", R1));
+  assert.equal((await license(R1, r1Secret)).status, 200);
+});
+
+await check("charge.refunded revokes a one-time purchase keyed by session id", async () => {
+  const T1 = "91111111-1111-4111-8111-111111111111";
+  const t1Secret = secretFor(T1);
+  await webhook(sessionPaidEvent(T1, "cs_no_pi_s1", null, t1Secret, "evt_no_pi_s1"));
+  assert.equal((await license(T1, t1Secret)).status, 200);
+
+  await webhook(refundedEvent("pi_arrived_later_s1", T1));
+  assert.equal((await license(T1, t1Secret)).status, 410);
 });
 
 server.close();

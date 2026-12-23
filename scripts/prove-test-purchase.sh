@@ -1,7 +1,7 @@
 #!/bin/bash
-# Prove a test-mode purchase without touching the real license file.
-# With no STRIPE_SECRET_KEY, exit 2. A real key prints one Checkout URL
-# for a fresh install id. The caller completes payment in the browser.
+# Run server/setup.js with a temporary WARMTH_LICENSE_STORE without touching
+# the real license file. With no STRIPE_SECRET_KEY, exit 2.
+# Note: node setup.js updates server/.env in place.
 set -euo pipefail
 
 root="$(git rev-parse --show-toplevel)"
@@ -36,10 +36,9 @@ if [[ -z "${STRIPE_SECRET_KEY:-}" ]]; then
   exit 2
 fi
 
-tmp="$(mktemp -d /tmp/nsv.XXXX)"
 store="$(mktemp -d /tmp/nsstore.XXXX)"
 cleanup() {
-  rm -rf "$tmp" "$store"
+  rm -rf "$store"
 }
 trap cleanup EXIT
 
@@ -50,7 +49,7 @@ export PUBLIC_BASE_URL="${PUBLIC_BASE_URL:-http://127.0.0.1:8787}"
   node setup.js
 ) || fail "could not set up the test price"
 
-echo "checkout setup wrote a temp store. Complete payment only from a /tmp/nsv home." >&2
+echo "setup completed with a temp store (server/.env was updated in place)." >&2
 after="$(stamp "$real")"
 if [[ "$before" != "$after" ]]; then
   echo "real license mtime changed" >&2

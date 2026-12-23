@@ -98,6 +98,12 @@ static void checkParsers(void) {
   expectBool(@"clock 0:00", parseClockText(@"0:00", &minute), YES);
   expectLong(@"clock 0:00 value", minute, 0);
   expectBool(@"clock 8:30 bare", parseClockText(@"8:30", &minute), NO);
+  useHourCycleForTests(24);
+  expectBool(@"clock 9:30 bare in 24h", parseClockText(@"9:30", &minute), YES);
+  expectLong(@"clock 9:30 value in 24h", minute, 9 * 60 + 30);
+  expectBool(@"clock 12:00 bare in 24h", parseClockText(@"12:00", &minute), YES);
+  expectLong(@"clock 12:00 value in 24h", minute, 12 * 60);
+  useHourCycleForTests(12);
   expectBool(@"clock 24:00", parseClockText(@"24:00", &minute), NO);
   expectBool(@"clock inject", parseClockText(@"8:30pm;id", &minute), NO);
   expectBool(@"clock 8:60pm", parseClockText(@"8:60pm", &minute), NO);
@@ -714,6 +720,47 @@ static void checkTrial(void) {
 
   [fm removeItemAtPath:trialFile error:NULL];
   useTrialTodayForTests(nil);
+
+  // Server-time refresh during unpaid 14-day trial.
+  {
+    static const uint8_t key[32] = {0x31, 0xcb, 0x1d, 0xe8, 0x3c, 0xf5, 0x19, 0xef, 0x2b, 0x4c, 0xc9, 0x6b, 0x8d, 0x73, 0x94, 0x18, 0x12, 0xc5, 0x0e, 0x83, 0xfd, 0xcc, 0xea, 0x6d, 0xce, 0x44, 0x2a, 0x62, 0xa8, 0x02, 0xa9, 0xd8};
+    static const uint8_t t2099Sig[64] = {0xb0, 0x90, 0x32, 0xd7, 0xb6, 0x2c, 0xed, 0x89, 0x0a, 0xa7, 0x96, 0xf6, 0x93, 0x77, 0x4c, 0xd4, 0x79, 0x44, 0xd5, 0xb7, 0xcf, 0x9d, 0x70, 0x65, 0xbb, 0xe6, 0xbd, 0x29, 0x5a, 0x27, 0xbb, 0x80, 0xf6, 0xd1, 0x8c, 0x7b, 0xea, 0x8a, 0xf0, 0xbf, 0x35, 0x00, 0x56, 0x4e, 0xc7, 0x6d, 0x16, 0x7e, 0xe5, 0x17, 0xd5, 0xaa, 0x40, 0x52, 0x4b, 0x55, 0x5a, 0x76, 0x72, 0xd6, 0x4f, 0x51, 0xf1, 0x05};
+    NSString *installID = @"5f0e1c2a-3b4d-4e6f-8a9b-0c1d2e3f4a5b";
+    NSString *timeFile = [dir stringByAppendingPathComponent:@"server-time"];
+    [installID writeToFile:[dir stringByAppendingPathComponent:@"install-id"]
+                atomically:YES
+                  encoding:NSUTF8StringEncoding
+                     error:NULL];
+    forgetInstallIdentityForTests();
+    [fm removeItemAtPath:licenseFile error:NULL];
+    [fm removeItemAtPath:timeFile error:NULL];
+    useRampPublicKeyForTests(key);
+
+    // 1. Active trial with no server-time -> rampLicenseNeedsRefresh() == YES.
+    [@"2099-01-01\n" writeToFile:trialFile
+                      atomically:YES
+                        encoding:NSUTF8StringEncoding
+                           error:NULL];
+    useTrialTodayForTests(@"2099-01-02");
+    expectBool(@"trial with no server-time needs refresh", rampLicenseNeedsRefresh(), YES);
+
+    // 2. Signed server-time for 2099-01-01 (4070908800): trial started 2098-12-17
+    //    (15 days earlier) + local clock rolled back (no test override) -> 0 days left.
+    NSString *t2099 =
+        tokenFor([NSString stringWithFormat:@"warmth-time:%@:4070908800", installID], t2099Sig);
+    expectBool(@"save t2099 for trial rollback test", rampSaveServerTime(t2099), YES);
+    useTrialTodayForTests(nil);
+    [@"2098-12-17\n" writeToFile:trialFile
+                      atomically:YES
+                        encoding:NSUTF8StringEncoding
+                           error:NULL];
+    expectLong(@"trial with server-time 15 days ahead and local clock rolled back has 0 days left",
+               rampTrialDaysLeft(), 0);
+
+    [fm removeItemAtPath:timeFile error:NULL];
+    [fm removeItemAtPath:trialFile error:NULL];
+    useRampPublicKeyForTests(NULL);
+  }
 }
 
 static void isolateHome(void) {

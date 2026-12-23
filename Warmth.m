@@ -110,8 +110,9 @@ BOOL parseNumber(const char *s, long min, long max, long *out) {
     return NO;
   }
   char *end = NULL;
+  errno = 0;
   long value = strtol(s, &end, 10);
-  if (end == s || *end != '\0' || value < min || value > max) {
+  if (end == s || *end != '\0' || errno == ERANGE || value < min || value > max) {
     return NO;
   }
   *out = value;
@@ -167,7 +168,7 @@ BOOL parseClockText(NSString *text, int *out) {
     if (ampm == 2) {
       hour += 12;
     }
-  } else if (hour >= 1 && hour <= 12) {
+  } else if (hour >= 1 && hour <= 12 && !hourCycleIs24()) {
     return NO;
   }
   *out = (int)(hour * 60 + minute);
@@ -206,6 +207,7 @@ long glideWarmth(int fromMinute, int toMinute, long fromValue, long maxv,
   return value;
 }
 
+static id tokenLock(void);
 static int gHourCycle = 0;
 
 static NSString *clockPath(void) {
@@ -224,15 +226,21 @@ static BOOL macUses24Hour(void) {
 
 void useHourCycleForTests(int cycle) {
   if (cycle == 0 || cycle == 12 || cycle == 24) {
-    gHourCycle = cycle;
+    @synchronized(tokenLock()) {
+      gHourCycle = cycle;
+    }
   }
 }
 
 BOOL hourCycleIs24(void) {
-  if (gHourCycle == 24) {
+  int cycle;
+  @synchronized(tokenLock()) {
+    cycle = gHourCycle;
+  }
+  if (cycle == 24) {
     return YES;
   }
-  if (gHourCycle == 12) {
+  if (cycle == 12) {
     return NO;
   }
   return macUses24Hour();
@@ -242,12 +250,14 @@ void readHourCycle(void) {
   NSString *text = [NSString stringWithContentsOfFile:clockPath()
                                               encoding:NSUTF8StringEncoding
                                                  error:NULL];
-  if ([text hasPrefix:@"24"]) {
-    gHourCycle = 24;
-  } else if ([text hasPrefix:@"12"]) {
-    gHourCycle = 12;
-  } else {
-    gHourCycle = 0;
+  @synchronized(tokenLock()) {
+    if ([text hasPrefix:@"24"]) {
+      gHourCycle = 24;
+    } else if ([text hasPrefix:@"12"]) {
+      gHourCycle = 12;
+    } else {
+      gHourCycle = 0;
+    }
   }
 }
 
@@ -271,7 +281,9 @@ BOOL writeHourCycle(int cycle) {
       setAttributes:@{NSFilePosixPermissions : @0600}
            ofItemAtPath:clockPath()
                   error:NULL];
-  gHourCycle = cycle;
+  @synchronized(tokenLock()) {
+    gHourCycle = cycle;
+  }
   return YES;
 }
 
@@ -473,7 +485,6 @@ typedef struct {
   off_t size;
   time_t mtimeSec;
   long mtimeNsec;
-  __unsafe_unretained NSString *text;
 } CachedFile;
 
 static NSString *gCachedLicenseText;
@@ -493,10 +504,9 @@ static void invalidateHotFileCache(void) {
 static NSString *readCachedSupportFile(NSString *name, NSString * __strong *slot,
                                        CachedFile *meta) {
   NSString *path = [supportDir() stringByAppendingPathComponent:name];
-  struct stat st;
-  BOOL hasStat = stat(path.fileSystemRepresentation, &st) == 0;
   @synchronized(tokenLock()) {
-    if (!hasStat) {
+    struct stat st;
+    if (stat(path.fileSystemRepresentation, &st) != 0) {
       meta->valid = NO;
       *slot = nil;
       return nil;
@@ -687,12 +697,16 @@ BOOL rampLicenseNeedsRefresh(void) {
   if (rampLicenseRenewingSoon()) {
     return YES;
   }
-  NSString *text = [NSString stringWithContentsOfFile:licensePath()
-                                              encoding:NSUTF8StringEncoding
-                                                 error:NULL];
-  NSString *payload = tokenPayload([text stringByTrimmingCharactersInSet:
-                                             [NSCharacterSet whitespaceAndNewlineCharacterSet]]);
+  NSString *payload = tokenPayload(cachedLicenseText());
   if (payload == nil) {
+    if (rampTrialDaysLeft() > 0) {
+      long long server = rampSavedServerTime();
+      NSString *serverDay = server > 0 ? formatUTCDay((time_t)server) : nil;
+      NSString *localDay = formatUTCDay((time_t)[NSDate date].timeIntervalSince1970);
+      if (serverDay == nil || ![serverDay isEqualToString:localDay]) {
+        return YES;
+      }
+    }
     return NO;
   }
   NSString *day = rampPayloadDay(payload, rampInstallID());
@@ -786,6 +800,25 @@ BOOL rampSaveServerTime(NSString *token) {
 // permissions problem, a truncated or garbled file) is left alone and
 // reported, never overwritten with a new ID. Creation goes through link(2),
 // so two processes (the app and the CLI) can't each create a different one.
+static BOOL writeAll(int fd, const void *buf, size_t len) {
+  const uint8_t *p = (const uint8_t *)buf;
+  size_t done = 0;
+  while (done < len) {
+    ssize_t n = write(fd, p + done, len - done);
+    if (n < 0) {
+      if (errno == EINTR) {
+        continue;
+      }
+      return NO;
+    }
+    if (n == 0) {
+      return NO;
+    }
+    done += (size_t)n;
+  }
+  return YES;
+}
+
 static BOOL createSupportFileOnce(NSString *name, NSString *text, BOOL *exists) {
   *exists = NO;
   if (!ensureSupportDir()) {
@@ -800,7 +833,7 @@ static BOOL createSupportFileOnce(NSString *name, NSString *text, BOOL *exists) 
     return NO;
   }
   NSData *bytes = [[text stringByAppendingString:@"\n"] dataUsingEncoding:NSUTF8StringEncoding];
-  BOOL wrote = write(fd, bytes.bytes, bytes.length) == (ssize_t)bytes.length && fsync(fd) == 0;
+  BOOL wrote = writeAll(fd, bytes.bytes, bytes.length) && fsync(fd) == 0;
   close(fd);
   int linked = wrote ? link(tmp.fileSystemRepresentation, path.fileSystemRepresentation) : -1;
   int linkError = errno;
@@ -1029,7 +1062,7 @@ BOOL rampSaveInstallSecret(NSString *value, BOOL replace, NSString **error) {
         NSData *bytes =
             [[secret stringByAppendingString:@"\n"] dataUsingEncoding:NSUTF8StringEncoding];
         BOOL wrote =
-            write(fd, bytes.bytes, bytes.length) == (ssize_t)bytes.length && fsync(fd) == 0;
+            writeAll(fd, bytes.bytes, bytes.length) && fsync(fd) == 0;
         close(fd);
         saved = wrote && rename(tmp.fileSystemRepresentation, path.fileSystemRepresentation) == 0;
         if (!saved) {
@@ -1272,7 +1305,11 @@ static NSInteger fetchLicense(NSString **tokenOut, NSString **heldOut) {
                                                    error:NULL];
   NSInteger status = 0;
   NSString *serverTime = nil;
-  NSData *received = httpJSON(@"POST", [rampServerOrigin() stringByAppendingString:@"/license"],
+  NSString *origin = rampServerOrigin();
+  if (origin == nil) {
+    return -1;
+  }
+  NSData *received = httpJSON(@"POST", [origin stringByAppendingString:@"/license"],
                               json, rampInstallSecret(), &status, &serverTime);
   // Any reply, lapsed (204, 410) included, may carry the signed server
   // time; it is verified and saved before the status is looked at. An old
@@ -1303,7 +1340,7 @@ static NSInteger fetchLicense(NSString **tokenOut, NSString **heldOut) {
   return 200;
 }
 
-static NSString *checkoutOrPortal(NSInteger *statusOut) {
+static NSString *createCheckout(NSInteger *statusOut) {
   if (statusOut != NULL) {
     *statusOut = -1;
   }
@@ -1314,12 +1351,16 @@ static NSString *checkoutOrPortal(NSInteger *statusOut) {
   NSDictionary *body = @{@"install_id" : installID};
   NSData *json = [NSJSONSerialization dataWithJSONObject:body options:0 error:NULL];
   NSInteger status = 0;
-  NSData *received = httpJSON(@"POST", [rampServerOrigin() stringByAppendingString:@"/checkout"],
+  NSString *origin = rampServerOrigin();
+  if (origin == nil) {
+    return nil;
+  }
+  NSData *received = httpJSON(@"POST", [origin stringByAppendingString:@"/checkout"],
                               json, rampInstallSecret(), &status, NULL);
   if (statusOut != NULL) {
     *statusOut = status;
   }
-  if ((status != 200 && status != 409) || received == nil) {
+  if (status != 200 || received == nil) {
     return nil;
   }
   id parsed = [NSJSONSerialization JSONObjectWithData:received options:0 error:NULL];
@@ -1330,8 +1371,8 @@ static NSString *checkoutOrPortal(NSInteger *statusOut) {
   if (![url isKindOfClass:[NSString class]] || url.length == 0) {
     return nil;
   }
-  // Review finding 2: only Stripe Checkout or the billing portal is opened,
-  // whatever the server says. Anything else counts as a failed request.
+  // Review finding 2: only Stripe Checkout is opened, whatever the server
+  // says. Anything else counts as a failed request.
   if (!rampPurchaseURLAllowed(url)) {
     if (statusOut != NULL) {
       *statusOut = -1;
@@ -1427,13 +1468,10 @@ int rampTakeLicenseUpdate(NSString **stdoutLine, NSString **stderrLine) {
   return 0;
 }
 
-int rampBeginPurchase(NSString **openURL, BOOL *portal, NSString **stdoutLine,
+int rampBeginPurchase(NSString **openURL, NSString **stdoutLine,
                       NSString **stderrLine) {
   if (openURL != NULL) {
     *openURL = nil;
-  }
-  if (portal != NULL) {
-    *portal = NO;
   }
   if (stdoutLine != NULL) {
     *stdoutLine = nil;
@@ -1482,20 +1520,8 @@ int rampBeginPurchase(NSString **openURL, BOOL *portal, NSString **stdoutLine,
     return 2;
   }
   NSInteger checkoutStatus = 0;
-  NSString *url = checkoutOrPortal(&checkoutStatus);
+  NSString *url = createCheckout(&checkoutStatus);
   if (checkoutStatus == 409) {
-    if (url != nil) {
-      if (openURL != NULL) {
-        *openURL = url;
-      }
-      if (portal != NULL) {
-        *portal = YES;
-      }
-      if (stdoutLine != NULL && rampPaidLicensed()) {
-        *stdoutLine = unlockedLine();
-      }
-      return 1;
-    }
     if (rampPaidLicensed()) {
       if (stdoutLine != NULL) {
         *stdoutLine = unlockedLine();
@@ -1686,8 +1712,9 @@ NSString *clockString(int minute) {
       sFmtSystem.timeStyle = NSDateFormatterShortStyle;
       sFmtSystem.dateStyle = NSDateFormatterNoStyle;
     }
+    int cycle = gHourCycle;
     NSDateFormatter *fmt =
-        gHourCycle == 24 ? sFmt24 : (gHourCycle == 12 ? sFmt12 : sFmtSystem);
+        cycle == 24 ? sFmt24 : (cycle == 12 ? sFmt12 : sFmtSystem);
     NSDateComponents *parts = [[NSDateComponents alloc] init];
     parts.year = 2026;
     parts.month = 1;

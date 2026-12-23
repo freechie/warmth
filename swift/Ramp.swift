@@ -234,8 +234,10 @@ final class RampEngine {
   }
 
   /// Slider release and hotkeys. False, with nothing changed, when the write fails.
+  /// When `peak` is given (a drag that rose above the release point), max is raised
+  /// once before retargeting so the ramp never bounces through a lower max.
   @discardableResult
-  func applyWarmth(_ warmth: Warmth) -> Bool {
+  func applyWarmth(_ warmth: Warmth, max peak: Int? = nil) -> Bool {
     guard let stored = hardware.write(warmth) else { return false }
     guard isLicensed else {
       clear()
@@ -252,9 +254,13 @@ final class RampEngine {
         phase = .idle
         tonight.fullAt = nil
       }
+      if let peak {
+        raiseMax(Swift.min(peak, 100))
+      }
       return true
     }
-    raiseMax(warmth.percent)
+    let targetMax = peak.map { Swift.max(warmth.percent, Swift.min($0, 100)) } ?? warmth.percent
+    raiseMax(targetMax)
     if let scheduled, inWindow {
       ensureFullAt(scheduled.window, now: scheduled.now)
       retarget(scheduled.now, from: stored, end: scheduled.window.end)

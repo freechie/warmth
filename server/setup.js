@@ -1,10 +1,34 @@
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import Stripe from "stripe";
 import { envPath, loadEnv, stripeApiVersion } from "./app.js";
 
 function writeEnv(values) {
-  const lines = Object.entries(values).map(([key, value]) => `${key}=${value}`);
-  writeFileSync(envPath, `${lines.join("\n")}\n`, { mode: 0o600 });
+  let existing = "";
+  try {
+    existing = readFileSync(envPath, "utf8");
+  } catch (error) {
+    if (error.code !== "ENOENT") {
+      throw error;
+    }
+  }
+  const remaining = new Map(Object.entries(values));
+  const lines = existing
+    ? existing.split(/\r?\n/).filter((line, index, arr) => index < arr.length - 1 || line !== "")
+    : [];
+  const merged = lines.map((line) => {
+    const match = line.match(/^([A-Z0-9_]+)=/);
+    if (match && remaining.has(match[1])) {
+      const key = match[1];
+      const value = remaining.get(key);
+      remaining.delete(key);
+      return `${key}=${value}`;
+    }
+    return line;
+  });
+  for (const [key, value] of remaining.entries()) {
+    merged.push(`${key}=${value}`);
+  }
+  writeFileSync(envPath, `${merged.join("\n")}\n`, { mode: 0o600 });
 }
 
 loadEnv();
@@ -21,7 +45,7 @@ if (process.env.STRIPE_API_HOST) {
   stripeOptions.protocol = "http";
 }
 const stripe = new Stripe(key, stripeOptions);
-const cents = Number(process.env.STRIPE_ANNUAL_CENTS || 2000);
+const cents = Number(process.env.STRIPE_PRICE_CENTS || process.env.STRIPE_ANNUAL_CENTS || 2000);
 const base = (process.env.PUBLIC_BASE_URL || "http://127.0.0.1:8787").replace(
   /\/$/,
   "",
@@ -48,24 +72,15 @@ const prices = await stripe.prices.list({
   limit: 100,
 });
 price = prices.data.find(
-  (item) => item.recurring?.interval === "year" && item.unit_amount === cents,
+  (item) => !item.recurring && item.currency === "usd" && item.unit_amount === cents,
 );
 if (!price) {
   price = await stripe.prices.create({
     product: product.id,
     currency: "usd",
     unit_amount: cents,
-    recurring: { interval: "year" },
   });
 }
-
-const portal = await stripe.billingPortal.configurations.create({
-  business_profile: { headline: "Warmth Pro" },
-  features: {
-    payment_method_update: { enabled: true },
-    subscription_cancel: { enabled: true, mode: "at_period_end" },
-  },
-});
 
 let webhookSecret = process.env.STRIPE_WEBHOOK_SECRET || "";
 if (base.startsWith("https://")) {
@@ -73,11 +88,7 @@ if (base.startsWith("https://")) {
     url: `${base}/webhook`,
     // Event payloads in the version the server is pinned to.
     api_version: stripeApiVersion,
-    enabled_events: [
-      "invoice.paid",
-      "checkout.session.completed",
-      "customer.subscription.deleted",
-    ],
+    enabled_events: ["checkout.session.completed", "charge.refunded"],
   });
   webhookSecret = endpoint.secret || webhookSecret;
 }
@@ -86,19 +97,18 @@ writeEnv({
   STRIPE_SECRET_KEY: key,
   STRIPE_WEBHOOK_SECRET: webhookSecret,
   STRIPE_PRICE_ID: price.id,
-  STRIPE_ANNUAL_CENTS: String(cents),
+  STRIPE_PRICE_CENTS: String(cents),
   PUBLIC_BASE_URL: base,
   WARMTH_LICENSE_KEY: process.env.WARMTH_LICENSE_KEY || "",
   PORT: process.env.PORT || "8787",
 });
 
 console.log(`product ${product.id}`);
-console.log(`price ${price.id} ${cents} cents per year`);
-console.log(`portal ${portal.id}`);
+console.log(`price ${price.id} ${cents} cents one-time`);
 if (!base.startsWith("https://")) {
   console.log(
-    "Local webhook: stripe listen --events checkout.session.completed,invoice.paid," +
-      "customer.subscription.deleted --forward-to localhost:8787/webhook" +
+    "Local webhook: stripe listen --events checkout.session.completed,charge.refunded" +
+      " --forward-to localhost:8787/webhook" +
       ` (its "Ready" line must name API version ${stripeApiVersion})`,
   );
 }

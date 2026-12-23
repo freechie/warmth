@@ -535,19 +535,13 @@ export function WarmthDemo() {
 
           {/* Footer Items */}
           <div className={`border-t pt-2 text-[12.5px] ${dividerClass}`}>
-            <button
-              type="button"
-              className={`block w-full rounded-lg px-1.5 py-1 text-left transition ${hoverRowBg}`}
-            >
+            <div className="block w-full rounded-lg px-1.5 py-1 text-left opacity-70">
               Settings...
-            </button>
-            <button
-              type="button"
-              className={`flex w-full items-center justify-between rounded-lg px-1.5 py-1 text-left transition ${hoverRowBg}`}
-            >
+            </div>
+            <div className="flex w-full items-center justify-between rounded-lg px-1.5 py-1 text-left opacity-70">
               <span>Quit Warmth</span>
               <span className={`text-[11.5px] ${mutedText}`}>⌘Q</span>
-            </button>
+            </div>
           </div>
         </div>
       </div>
