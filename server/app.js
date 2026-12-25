@@ -1,8 +1,10 @@
 import { createHash, createPrivateKey, randomBytes, sign, timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
 import {
+  accessSync,
   appendFileSync,
   closeSync,
+  constants,
   fsyncSync,
   mkdirSync,
   openSync,
@@ -1878,6 +1880,13 @@ export function createApp(
         try {
           readStoreReadonly();
           loadSigningKey();
+          try {
+            accessSync(dirname(storeFile()), constants.W_OK);
+          } catch (accessErr) {
+            if (accessErr?.code !== "ENOENT") {
+              throw accessErr;
+            }
+          }
           send(res, 200, { ok: true });
         } catch (error) {
           console.error("GET /health:", error);
@@ -2211,7 +2220,13 @@ export function createApp(
     } catch (error) {
       const [status, message] = failure(error);
       if (status >= 500) {
-        console.error(`${req.method} ${req.url?.split("?")[0]}:`, error);
+        console.error(`${req.method} ${req.url?.split("?")[0]}:`, {
+          name: error?.name,
+          type: error?.type,
+          code: error?.code,
+          requestId: error?.requestId,
+          message: error?.message,
+        });
       }
       send(res, status, { error: message });
       if (status === 413) {

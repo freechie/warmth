@@ -8,6 +8,10 @@ if (!Number.isInteger(port) || port < 0 || port > 65535) {
   process.exit(1);
 }
 const server = listen(port);
+server.on("error", (error) => {
+  console.error("license server failed:", error.message);
+  process.exit(1);
+});
 server.on("listening", () => {
   console.log(`license server ${publicBase()} port ${port}`);
 });

@@ -2,6 +2,7 @@
   "name": "warmth",
   "compatibility_date": "2026-12-16",
   "assets": {
-    "directory": "./out"
+    "directory": "./out",
+    "not_found_handling": "404-page"
   }
 }

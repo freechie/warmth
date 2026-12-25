@@ -3,7 +3,7 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 import { WarmthDemo } from "@/components/WarmthDemo";
 import { DOWNLOAD_URL, REPO_URL, SUPPORT_EMAIL, SUPPORT_MAILTO } from "@/lib/links";
 
-const PRO_PRICE = process.env.NEXT_PUBLIC_PRO_PRICE;
+const PRO_PRICE = process.env.NEXT_PUBLIC_PRO_PRICE?.trim() || "One-time purchase";
 
 export default function Home() {
   return (
@@ -193,7 +193,7 @@ export default function Home() {
               Set it once. Glide into evening.
             </h2>
             <p className="mt-2 text-sm text-black/60 sm:text-base dark:text-white/60">
-              One-time purchase · Up to 3 Macs · No account · Works offline.
+              14-day free trial · One-time purchase · Up to 3 Macs · No account · Works offline.
             </p>
           </div>
 
@@ -229,12 +229,13 @@ export default function Home() {
                   Warmth Pro
                 </div>
                 <div className="mt-1 text-3xl font-semibold">
-                  {PRO_PRICE ?? "One-time purchase"}
+                  {PRO_PRICE}
                 </div>
                 <p className="mt-2 text-sm text-black/60 dark:text-white/60">
                   Gradual Evening Ramp across up to 3 Macs, verified offline.
                 </p>
                 <ul className="mt-5 space-y-2 text-sm text-black/80 dark:text-white/80">
+                  <li>• 14-day free trial before you buy</li>
                   <li>• Everything in Free</li>
                   <li>• Evening Ramp glides warmth to your Max</li>
                   <li>• Custom Full at climax time (12h or 24h)</li>

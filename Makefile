@@ -141,6 +141,9 @@ install: all license-server-check
 	rm -rf "$(PREFIX)/Nightshift.app" "$(PREFIX)/Warmth.app"
 	cp -R $(SWIFT_APP) "$(PREFIX)/Warmth.app"
 
+uninstall:
+	rm -rf "$(PREFIX)/bin/warmth" "$(PREFIX)/Warmth.app"
+
 # A release must carry a usable license server: checked before anything is
 # built, so a bad or missing LICENSE_SERVER stops here with the reason.
 package: license-server-check
@@ -166,4 +169,4 @@ clean:
 hooks:
 	git config core.hooksPath scripts/hooks
 
-.PHONY: all debug swift test server-test install package clean hooks secret-scan workspace-open-check
+.PHONY: all debug swift test server-test install uninstall package clean hooks secret-scan workspace-open-check
