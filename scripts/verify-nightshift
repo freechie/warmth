@@ -8,8 +8,8 @@ ROOT=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
 APP="$ROOT/Warmth.app"
 BIN="$APP/Contents/MacOS/warmth-swift"
 UI="$ROOT/scripts/verify-nightshift-ui.applescript"
-RUN="${NIGHTSHIFT_VERIFY_RUN:-/tmp/nightshift-verify-run}"
-EVIDENCE="${NIGHTSHIFT_VERIFY_EVIDENCE:-/tmp/nightshift-verify-evidence}"
+RUN="${WARMTH_VERIFY_RUN:-${NIGHTSHIFT_VERIFY_RUN:-/tmp/warmth-verify-run}}"
+EVIDENCE="${WARMTH_VERIFY_EVIDENCE:-${NIGHTSHIFT_VERIFY_EVIDENCE:-/tmp/warmth-verify-evidence}}"
 
 usage() {
   echo "usage: scripts/verify-nightshift launch|doctor|drive|cleanup" >&2
@@ -202,6 +202,10 @@ case "$cmd" in
     printf '%s\n' "$name" >"$EVIDENCE/settings/window-title.txt"
     # shellcheck disable=SC2046
     set -- $(awk '{ print $2, $3, $4, $5 }' "$EVIDENCE/settings/bounds.txt")
+    if [ "$#" -ne 4 ]; then
+      echo "drive: malformed bounds.txt" >&2
+      exit 1
+    fi
     screencapture -x -R"$1,$2,$3,$4" "$EVIDENCE/settings/general.png"
     if ! grep -F -q "Open at login" "$EVIDENCE/settings/general.txt"; then
       echo "drive: Settings page is missing Open at login" >&2

@@ -185,19 +185,14 @@ export function WarmthDemo() {
     }
   };
 
-  const popoverSurface = previewDark
-    ? "border-white/15 bg-[#2c2c2e]/92 text-[#f5f5f7] shadow-black/50"
-    : "border-black/10 bg-white/90 text-[#1d1d1f] shadow-black/12";
+  const popoverSurface =
+    "border-black/10 bg-white/90 text-[#1d1d1f] shadow-black/12 dark:border-white/15 dark:bg-[#2c2c2e]/92 dark:text-[#f5f5f7] dark:shadow-black/50";
 
-  const dividerClass = previewDark ? "border-white/12" : "border-black/10";
-  const mutedText = previewDark ? "text-white/55" : "text-black/50";
-  const wellBg = previewDark
-    ? "bg-white/12 text-white/85"
-    : "bg-black/[0.08] text-black/75";
-  const selectedRowBg = previewDark ? "bg-white/12" : "bg-black/[0.07]";
-  const hoverRowBg = previewDark
-    ? "hover:bg-white/[0.06]"
-    : "hover:bg-black/[0.04]";
+  const dividerClass = "border-black/10 dark:border-white/12";
+  const mutedText = "text-black/50 dark:text-white/55";
+  const wellBg = "bg-black/[0.08] text-black/75 dark:bg-white/12 dark:text-white/85";
+  const selectedRowBg = "bg-black/[0.07] dark:bg-white/12";
+  const hoverRowBg = "hover:bg-black/[0.04] dark:hover:bg-white/[0.06]";
   const selectClass = previewDark
     ? "border-white/15 bg-[#3a3a3c] text-[#f5f5f7]"
     : "border-black/10 bg-white text-[#1d1d1f]";

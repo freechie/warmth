@@ -83,6 +83,8 @@ static void checkParsers(void) {
   expectBool(@"parseNumber trailing", parseNumber("40x", 0, 100, &number), NO);
   expectBool(@"parseNumber empty", parseNumber("", 0, 100, &number), NO);
   expectBool(@"parseNumber null", parseNumber(NULL, 0, 100, &number), NO);
+  expectBool(@"parseNumber leading space", parseNumber(" 40", 0, 100, &number), NO);
+  expectBool(@"parseNumber leading plus", parseNumber("+40", 0, 100, &number), NO);
 
   int minute = -1;
   expectBool(@"clock 8:30pm", parseClockText(@"8:30pm", &minute), YES);
@@ -108,6 +110,10 @@ static void checkParsers(void) {
   expectBool(@"clock inject", parseClockText(@"8:30pm;id", &minute), NO);
   expectBool(@"clock 8:60pm", parseClockText(@"8:60pm", &minute), NO);
   expectBool(@"clock 0:30am", parseClockText(@"0:30am", &minute), NO);
+  expectBool(@"clock 8:30 p.m.", parseClockText(@"8:30 p.m.", &minute), YES);
+  expectLong(@"clock 8:30 p.m. value", minute, 1230);
+  expectBool(@"clock 8:3.0pm", parseClockText(@"8:3.0pm", &minute), NO);
+  expectBool(@"clock spaced digits", parseClockText(@"1 2:3 0 p m", &minute), NO);
 }
 
 static void checkMath(void) {

@@ -119,7 +119,8 @@ static BOOL onlyChars(NSString *text, NSString *allowed, NSUInteger maxLen) {
 }
 
 BOOL parseNumber(const char *s, long min, long max, long *out) {
-  if (s == NULL || out == NULL) {
+  if (s == NULL || out == NULL || s[0] == '\0' ||
+      isspace((unsigned char)s[0]) || s[0] == '+') {
     return NO;
   }
   char *end = NULL;
@@ -145,19 +146,32 @@ BOOL parseClockText(NSString *text, int *out) {
                              options:0
                                range:NSMakeRange(0, raw.length)];
   }
-  NSString *flat = [[[raw componentsSeparatedByCharactersInSet:spaces]
-      componentsJoinedByString:@""] lowercaseString];
-  flat = [flat stringByReplacingOccurrencesOfString:@"." withString:@""];
+  NSString *flat = [[raw stringByTrimmingCharactersInSet:spaces] lowercaseString];
   if (flat.length == 0) {
     return NO;
   }
   int ampm = 0;
-  if ([flat hasSuffix:@"am"]) {
-    ampm = 1;
-    flat = [flat substringToIndex:flat.length - 2];
-  } else if ([flat hasSuffix:@"pm"]) {
-    ampm = 2;
-    flat = [flat substringToIndex:flat.length - 2];
+  NSArray<NSString *> *amSuffixes = @[ @"a.m.", @"a.m", @"am" ];
+  NSArray<NSString *> *pmSuffixes = @[ @"p.m.", @"p.m", @"pm" ];
+  for (NSString *suffix in amSuffixes) {
+    if ([flat hasSuffix:suffix]) {
+      ampm = 1;
+      flat = [flat substringToIndex:flat.length - suffix.length];
+      break;
+    }
+  }
+  if (ampm == 0) {
+    for (NSString *suffix in pmSuffixes) {
+      if ([flat hasSuffix:suffix]) {
+        ampm = 2;
+        flat = [flat substringToIndex:flat.length - suffix.length];
+        break;
+      }
+    }
+  }
+  flat = [flat stringByTrimmingCharactersInSet:spaces];
+  if (flat.length == 0 || !onlyChars(flat, @"0123456789:", 5)) {
+    return NO;
   }
   NSArray<NSString *> *parts = [flat componentsSeparatedByString:@":"];
   if (parts.count < 1 || parts.count > 2 || (ampm == 0 && parts.count == 1)) {
@@ -1688,7 +1702,7 @@ int rampBeginPurchase(NSString **openURL, NSString **stdoutLine,
     // won't sell it from this Mac (patch review v5).
     if (stderrLine != NULL) {
       *stderrLine = @"this install ID already has a license under another install secret; "
-                    @"contact support with warmth license id";
+                    @"contact jrm90@me.com with warmth license id";
     }
     return 2;
   }
@@ -1723,7 +1737,7 @@ static NSString *seatError(NSInteger status, NSData *body, NSString *fallback) {
     return @"That code was not accepted.";
   }
   if ([error isEqual:@"claimed"]) {
-    return @"This Mac already has a license. Contact support.";
+    return @"This Mac already has a license. Contact jrm90@me.com.";
   }
   if ([error isEqual:@"licensed"]) {
     return @"This Mac already has a license.";

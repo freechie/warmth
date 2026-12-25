@@ -17,7 +17,7 @@ export default function PrivacyPage() {
       </p>
       <p>
         The license server also keeps the install ID, the Stripe customer ID,
-        and the day the license runs through. A join code for another Mac is
+        and the license status. A join code for another Mac is
         kept as a hash for 15 minutes.
       </p>
       <p>

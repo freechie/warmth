@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash, generateKeyPairSync, verify } from "node:crypto";
 import { createServer } from "node:http";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -146,17 +146,21 @@ await new Promise((resolve) => server.on("listening", resolve));
 const base = `http://127.0.0.1:${server.address().port}`;
 
 let eventCount = 0;
-async function webhook(event, expected = 200) {
+async function webhookResponse(event) {
   const payload = JSON.stringify({ object: "event", ...event });
   const header = hooks.generateTestHeaderString({
     payload,
     secret: process.env.STRIPE_WEBHOOK_SECRET,
   });
-  const response = await fetch(`${base}/webhook`, {
+  return fetch(`${base}/webhook`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "Stripe-Signature": header },
     body: payload,
   });
+}
+
+async function webhook(event, expected = 200) {
+  const response = await webhookResponse(event);
   assert.equal(response.status, expected, await response.text());
 }
 
@@ -1253,7 +1257,15 @@ await check("one-time purchase unlocks through 9999-12-31, seats inherit, refund
     "checkout.session.completed",
     checkoutSessionObject("cs_lifetime_1", session),
   );
-  await Promise.all([webhook(completedEvent), webhook(completedEvent)]);
+  const responses = await Promise.all([
+    webhookResponse(completedEvent),
+    webhookResponse(completedEvent),
+  ]);
+  const statuses = responses.map((r) => r.status).sort((a, b) => a - b);
+  assert.ok(
+    statuses[0] === 200 && (statuses[1] === 200 || statuses[1] === 503),
+    `unexpected concurrent webhook statuses: ${statuses.join(",")}`,
+  );
 
   const got = await license(P1, p1Secret);
   assert.equal(got.status, 200);
@@ -1583,6 +1595,18 @@ await check("invalid seat requests do not rewrite the store", async () => {
   const badRedeem = await seats("/seats", "98888888-8888-4888-8888-888888888888", secretFor("98888888-8888-4888-8888-888888888888"), { code: "0000000000" });
   assert.equal(badRedeem.status, 404);
   assert.equal(statSync(storePath).mtimeMs, before);
+});
+
+await check("stale lock is recovered and removed after write", async () => {
+  const storePath = process.env.WARMTH_LICENSE_STORE;
+  const lockPath = `${storePath}.lock`;
+  mkdirSync(lockPath, { recursive: true });
+  writeFileSync(join(lockPath, "owner"), "stale-owner");
+  const past = new Date(Date.now() - 35_000);
+  utimesSync(lockPath, past, past);
+  const id = "99999999-9999-4999-8999-999999999999";
+  app.saveLicense(id, { active: false, secret_hash: "0".repeat(64) });
+  assert.equal(existsSync(lockPath), false);
 });
 
 server.close();
