@@ -19,7 +19,10 @@ final class RampNotifier: NSObject, UNUserNotificationCenterDelegate {
     appLog.info("ramp notice \(String(describing: notice), privacy: .public)")
     guard Bundle.main.bundleIdentifier != nil else { return }
     let formatted = rampNoticeMessage(notice)
-    Task { @MainActor in
+    let identifier = formatted.identifier
+    let title = formatted.title
+    let body = formatted.body
+    Task.detached {
       let center = UNUserNotificationCenter.current()
       let status = await center.notificationSettings().authorizationStatus
       if status == .notDetermined {
@@ -29,10 +32,10 @@ final class RampNotifier: NSObject, UNUserNotificationCenterDelegate {
         return
       }
       let content = UNMutableNotificationContent()
-      content.title = formatted.title
-      content.body = formatted.body
+      content.title = title
+      content.body = body
       let request = UNNotificationRequest(
-        identifier: formatted.identifier,
+        identifier: identifier,
         content: content,
         trigger: nil
       )
