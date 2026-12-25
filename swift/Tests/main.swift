@@ -712,6 +712,31 @@ func rampTests() {
     earlyHW.now = 19 * 60 + 31
     earlyRamp.tick()
     check(earlyHW.writes == writesAfterCancel, "tick after cancelling early ramp does not write to hardware")
+
+    // Lowering Max during .early retargets the early glide instead of dropping warmth backwards.
+    earlyHW.now = 19 * 60
+    earlyHW.enabled = true
+    earlyHW.current = 40
+    check(earlyRamp.setMax(60) == .saved, "early setMax test resets max to 60")
+    check(earlyRamp.setFullAt(20 * 60) == .early, "start early ramp for setMax test")
+    earlyHW.now = 19 * 60 + 30
+    check(earlyRamp.setMax(30) == .retargeted, "lowering max during early ramp returns .retargeted")
+    earlyHW.now = 19 * 60 + 31
+    earlyRamp.tick()
+    check((earlyHW.current ?? 0) >= 30, "tick after lowering max during early ramp does not drop below new max")
+
+    // Waking after fullAtClock but before window.start keeps .early holding at max instead of dropping to 1% at turn-on.
+    earlyHW.now = 19 * 60
+    earlyHW.enabled = true
+    earlyHW.current = 40
+    check(earlyRamp.setMax(60) == .retargeted, "wake after fullAt resets max to 60")
+    check(earlyRamp.setFullAt(20 * 60) == .early, "start early ramp for wake-after-fullAt test")
+    earlyHW.now = 21 * 60 + 15
+    earlyRamp.handleClockOrWakeChange()
+    if case .early = earlyRamp.phase {} else { check(false, "wake after fullAt before window.start preserves .early") }
+    earlyHW.now = 22 * 60
+    earlyRamp.tick()
+    check((earlyHW.current ?? 0) >= 60, "window.start after wake-after-fullAt holds at max instead of dropping to 1%")
   }
 
   // Unset max still arms to 1% before window.start, but window.start adopts pre-arm strength (or unsetMax 50), not 1%.

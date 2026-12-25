@@ -109,7 +109,39 @@ private final class SettingsGroupView: NSView {
 private final class TintSwatch: NSControl {
   var tint: BarTint = .accent
   var chosen = false {
-    didSet { needsDisplay = true }
+    didSet {
+      setAccessibilityValue(chosen ? 1 : 0)
+      needsDisplay = true
+    }
+  }
+
+  override init(frame frameRect: NSRect) {
+    super.init(frame: frameRect)
+    setAccessibilityElement(true)
+    setAccessibilityRole(.radioButton)
+    setAccessibilityValue(0)
+  }
+
+  required init?(coder: NSCoder) {
+    super.init(coder: coder)
+    setAccessibilityElement(true)
+    setAccessibilityRole(.radioButton)
+    setAccessibilityValue(0)
+  }
+
+  override var acceptsFirstResponder: Bool { true }
+
+  override func accessibilityPerformPress() -> Bool {
+    sendAction(action, to: target)
+    return true
+  }
+
+  override func keyDown(with event: NSEvent) {
+    if event.charactersIgnoringModifiers == " " || event.keyCode == 36 {
+      sendAction(action, to: target)
+    } else {
+      super.keyDown(with: event)
+    }
   }
 
   override func draw(_ dirtyRect: NSRect) {
@@ -281,6 +313,7 @@ private final class TintChooser: NSStackView {
   }
 
   @objc private func swatchPicked(_ sender: TintSwatch) {
+    well.deactivate()
     show(sender.tint)
     onPick?(sender.tint)
   }
@@ -356,6 +389,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
   private var checkoutPollGeneration = 0
   private var addMacGeneration = 0
   private var checkoutInitialUntil: String?
+  private let rampProBadge = ProBadge(frame: .zero)
   // Setting the Full at picker to the ramp's minute must not save it.
   private var refreshing = false
 
@@ -402,6 +436,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
       maxValue.stringValue = "—"
     }
     unlockButton.isHidden = paid
+    rampProBadge.isHidden = paid
     let custom = snapshot.schedule == .custom
     fullPicker.isEnabled = paid && custom
     if !paid {
@@ -517,7 +552,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
         row("Schedule", caption: "Custom uses your hours.", control: schedulePopup),
         row("Hours", caption: "Set in System Settings › Displays.", control: hoursControl(), verticalPadding: 18),
       ]),
-      section("Evening Ramp", accessory: ProBadge(frame: .zero), rows: [
+      section("Evening Ramp", accessory: rampProBadge, rows: [
         maxRow(maxLine),
         row("Full at", captionView: fullCaption, control: fullPicker),
       ], footer: "Glides to Max throughout the day and reaches it at the time you set."),
@@ -709,6 +744,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     sender.isEnabled = false
     checkoutPollGeneration += 1
     addMacGeneration += 1
+    addMacButton.isEnabled = true
     let generation = checkoutPollGeneration
     checkoutInitialUntil = rampPaidLicensed() ? (rampLicenseUntil() as String?) : nil
     licenseHeld = .waitingForCheckout
@@ -1790,6 +1826,8 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     let appItem = NSMenuItem()
     let appMenu = NSMenu(title: "Warmth")
     appMenu.addItem(withTitle: "Close Warmth Settings", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "")
+    appMenu.addItem(.separator())
+    appMenu.addItem(withTitle: "Quit Warmth", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
     appItem.submenu = appMenu
     bar.addItem(appItem)
 

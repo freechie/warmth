@@ -407,11 +407,17 @@ final class RampEngine {
     guard isLicensed else { return .locked }
     guard (1...100).contains(percent) else { return .invalid }
     guard rememberMax(percent) else { return .saveFailed }
-    if let scheduled = customNow(), scheduled.window.contains(scheduled.now), scheduled.status.enabled {
-      ensureFullAt(scheduled.window, now: scheduled.now)
-      // Glides to a lower max instead of jumping.
-      retarget(scheduled.now, from: hardware.strength() ?? applied ?? percent, end: scheduled.window.end)
-      return .retargeted
+    if let scheduled = customNow(), scheduled.status.enabled {
+      if scheduled.window.contains(scheduled.now) {
+        ensureFullAt(scheduled.window, now: scheduled.now)
+        // Glides to a lower max instead of jumping.
+        retarget(scheduled.now, from: hardware.strength() ?? applied ?? percent, end: scheduled.window.end)
+        return .retargeted
+      }
+      if case .early = phase {
+        retarget(scheduled.now, from: hardware.strength() ?? applied ?? percent, end: scheduled.window.end, early: true)
+        return .retargeted
+      }
     }
     // #37: outside the window a max below the current warmth caps it now.
     if hardware.nightShift()?.enabled == true, let current = hardware.strength(), current > percent,
@@ -501,14 +507,24 @@ final class RampEngine {
       return
     }
     if !scheduled.window.contains(scheduled.now) {
-      if case .early = phase,
+      if case .early(let glide) = phase,
         let clock = settings.fullAtClock,
-        scheduled.window.isAhead(of: scheduled.now, clock: clock),
         scheduled.status.enabled
       {
-        let current = hardware.strength() ?? applied ?? 1
-        retarget(scheduled.now, from: Swift.max(current, 1), end: scheduled.window.end, early: true)
-        return
+        if scheduled.window.isAhead(of: scheduled.now, clock: clock) {
+          let current = hardware.strength() ?? applied ?? 1
+          retarget(scheduled.now, from: Swift.max(current, 1), end: scheduled.window.end, early: true)
+          return
+        }
+        if minutesBetween(glide.fromMinute.c, scheduled.now.c) <= minutesBetween(glide.fromMinute.c, scheduled.window.start.c) {
+          var current = hardware.strength() ?? applied ?? 0
+          if let max = settings.max, let stored = hardware.write(max) {
+            applied = stored
+            current = stored
+          }
+          phase = .early(Glide(from: scheduled.now, value: Swift.max(current, 1), to: scheduled.now))
+          return
+        }
       }
       clear()
       return

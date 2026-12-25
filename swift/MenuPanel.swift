@@ -255,10 +255,10 @@ final class ReleaseSlider: NSSlider {
 
   // Live warmth while the bead is held needs commitsOnRelease = false so every
   // continuous action applies. Release-only sliders (Ramp Max) keep the gate.
+  private var trackingMouse = false
   var shouldCommit: Bool {
     if commitsOnRelease {
-      guard let type = NSApp.currentEvent?.type else { return true }
-      return releasing || type == .keyDown || type == .scrollWheel
+      return releasing || !trackingMouse
     }
     return true
   }
@@ -293,7 +293,9 @@ final class ReleaseSlider: NSSlider {
 
   override func mouseDown(with event: NSEvent) {
     snapped = false
+    trackingMouse = true
     super.mouseDown(with: event)
+    trackingMouse = false
     defer { snapped = false }
     if !commitsOnRelease && NSApp.currentEvent?.type == .leftMouseUp {
       return

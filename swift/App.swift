@@ -118,6 +118,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
       name: NSNotification.Name.NSSystemClockDidChange,
       object: nil
     )
+    NotificationCenter.default.addObserver(
+      self,
+      selector: #selector(clockOrWakeChanged(_:)),
+      name: NSNotification.Name.NSSystemTimeZoneDidChange,
+      object: nil
+    )
     NSWorkspace.shared.notificationCenter.addObserver(
       self,
       selector: #selector(clockOrWakeChanged(_:)),

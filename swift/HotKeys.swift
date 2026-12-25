@@ -204,6 +204,8 @@ final class WarmthHotKeys {
         self.scheduleRepeat(generation: generation, first: false)
       } else if self.hold.keyReadable {
         self.scheduleRepeat(generation: generation, first: false, idlePoll: true)
+      } else {
+        self.finishHold()
       }
     }
   }
@@ -323,6 +325,17 @@ final class WarmthHotKeys {
   private func stopMenuPoll() {
     menuTimer?.invalidate()
     menuTimer = nil
+    for i in 0..<2 where menuHeld[i] {
+      let shortcut = shortcut(at: i)
+      let down = CGEventSource.keyState(.hidSystemState, key: CGKeyCode(shortcut.keyCode))
+      if !down {
+        menuHeld[i] = false
+        onReleased(id: UInt32(i + 1))
+      }
+    }
+    if hold.direction != 0, !hold.keyReadable {
+      finishHold()
+    }
     menuClosedAt = GetCurrentEventTime()
   }
 
