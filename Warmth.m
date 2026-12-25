@@ -371,7 +371,7 @@ static void useTestKeyFromEnvironment(void) {
 #endif
 
 NSString *rampOffer(void) {
-  return @"The ramp is a paid feature. Unlock it with warmth license";
+  return @"The ramp is a paid feature. Unlock it with warmth buy (or warmth license <code>).";
 }
 
 static NSString *supportDir(void) {
@@ -1586,7 +1586,10 @@ static NSInteger fetchLicense(NSString **tokenOut, NSString **heldOut) {
   return 200;
 }
 
-static NSString *createCheckout(NSInteger *statusOut) {
+static NSString *createCheckout(NSInteger *statusOut, NSString **errorOut) {
+  if (errorOut != NULL) {
+    *errorOut = nil;
+  }
   if (statusOut != NULL) {
     *statusOut = -1;
   }
@@ -1608,6 +1611,15 @@ static NSString *createCheckout(NSInteger *statusOut) {
     *statusOut = status;
   }
   if (status != 200 || received == nil) {
+    if (errorOut != NULL && received != nil) {
+      id errParsed = [NSJSONSerialization JSONObjectWithData:received options:0 error:NULL];
+      if ([errParsed isKindOfClass:[NSDictionary class]]) {
+        id errValue = ((NSDictionary *)errParsed)[@"error"];
+        if ([errValue isKindOfClass:[NSString class]]) {
+          *errorOut = errValue;
+        }
+      }
+    }
     return nil;
   }
   id parsed = [NSJSONSerialization JSONObjectWithData:received options:0 error:NULL];
@@ -1765,9 +1777,10 @@ int rampBeginPurchase(NSString **openURL, NSString **stdoutLine,
     return 2;
   }
   NSInteger checkoutStatus = 0;
-  NSString *url = createCheckout(&checkoutStatus);
+  NSString *checkoutError = nil;
+  NSString *url = createCheckout(&checkoutStatus, &checkoutError);
   if (checkoutStatus == 409) {
-    if (rampPaidLicensed()) {
+    if ([checkoutError isEqual:@"already licensed"] && rampPaidLicensed()) {
       if (stdoutLine != NULL) {
         *stdoutLine = unlockedLine();
       }
@@ -1821,6 +1834,9 @@ static NSString *seatError(NSInteger status, NSData *body, NSString *fallback) {
   }
   if ([error isEqual:@"unlicensed"]) {
     return @"This Mac has no active purchase.";
+  }
+  if (status == 429 || [error isEqual:@"rate limited"]) {
+    return @"Too many requests. Try again in a minute.";
   }
   if (status < 0 || status == 0 || status == 503) {
     return @"could not reach the license server";
@@ -1986,6 +2002,9 @@ NSString *clockString(int minute) {
 
 NSString *warmthSentence(long now, long maxv, const char *state, int full) {
   if (maxv < 0) {
+    if (state != NULL && strcmp(state, "off") == 0) {
+      return @"off, no max set";
+    }
     return [NSString stringWithFormat:@"%ld, no max set", now];
   }
   if (state != NULL && strcmp(state, "off") == 0) {

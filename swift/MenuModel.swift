@@ -756,7 +756,7 @@ final class MenuFacade {
       guard let arg = stripPrefix("login ", from: line), let on = onOffWire(arg) else {
         return "failed"
       }
-      if loginOn() == on { return onOffReply(on) }
+      if on, loginOn() { return onOffReply(true) }
       return setLogin(on)
     case kNSCommandDark:
       if line == "dark" {

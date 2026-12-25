@@ -1047,7 +1047,8 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
       seatCode.isHidden = true
     }
     let paid = rampPaidLicensed()
-    let until = (rampLicenseUntil() as String?).map(licenseDay)
+    let rawUntil = rampLicenseUntil() as String?
+    let until = rawUntil == "9999-12-31" ? nil : rawUntil.map(licenseDay)
     let soon = rampLicenseRenewingSoon()
     let trialDays = Int(rampTrialDaysLeft())
     let trialEnded = !paid && trialDays == 0 && rampTrialStarted()

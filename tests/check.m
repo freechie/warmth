@@ -155,6 +155,7 @@ static void checkSentences(void) {
 
   expectBool(@"write junk cycle", writeHourCycle(13), NO);
   expectText(@"no max", warmthSentence(40, -1, "idle", -1), @"40, no max set");
+  expectText(@"off with no max", warmthSentence(50, -1, "off", -1), @"off, no max set");
   expectText(@"off", warmthSentence(0, 90, "off", -1), @"off, max 90");
   expectText(@"at max", warmthSentence(90, 90, "holding", -1),
              @"Warmth is at 90%");

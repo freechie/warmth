@@ -551,15 +551,22 @@ static int runDoctor(void) {
   printf("app: %s\n", bin != nil ? bin.UTF8String : "not found");
 
   char reply[64];
-  if (talk("status\n", reply, sizeof(reply)) == 0) {
+  int daemonRC = talk("status\n", reply, sizeof(reply));
+  if (daemonRC == 0) {
     printf("daemon: running (%s)\n", reply);
+  } else if (daemonRC > 0) {
+    printf("daemon: running (error: %s)\n", reply[0] ? reply : "failed");
   } else {
     printf("daemon: not running\n");
   }
 
   if (rampPaidLicensed()) {
     NSString *until = rampLicenseUntil();
-    printf("license: paid (until %s)\n", until != nil ? until.UTF8String : "unknown");
+    if ([until isEqualToString:@"9999-12-31"]) {
+      printf("license: paid (lifetime)\n");
+    } else {
+      printf("license: paid (until %s)\n", until != nil ? until.UTF8String : "unknown");
+    }
   } else if (rampTrialActive()) {
     printf("license: trial (%d days left)\n", rampTrialDaysLeft());
   } else {
@@ -593,8 +600,10 @@ static int runOptionCommand(int argc, const char *argv[], const char *cmd,
   char reply[64];
   snprintf(line, sizeof(line), "%s%s%s\n", cmd, argc == 2 ? "" : " ",
            argc == 2 ? "" : argv[2]);
-  return finishReply(ask(line, reply, sizeof(reply)), reply, failMsg,
-                     unsupportedMsg);
+  char readFail[64];
+  snprintf(readFail, sizeof(readFail), "failed to read %s", cmd);
+  return finishReply(ask(line, reply, sizeof(reply)), reply,
+                     argc == 2 ? readFail : failMsg, unsupportedMsg);
 }
 
 int main(int argc, const char *argv[]) {
