@@ -19,6 +19,7 @@ function shutdown(signal) {
     await flushAlerts();
     process.exit(0);
   });
+  server.closeIdleConnections();
 }
 
 process.on("SIGTERM", () => shutdown("SIGTERM"));

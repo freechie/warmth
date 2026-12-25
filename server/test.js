@@ -1428,6 +1428,15 @@ await check("webhook accepts signed payloads larger than 64 KB", async () => {
   assert.equal(response.status, 200);
 });
 
+await check("webhook rejects missing signature before buffering", async () => {
+  const response = await fetch(`${base}/webhook`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: "{}",
+  });
+  assert.equal(response.status, 400);
+});
+
 await check("concurrent duplicate webhook while in-flight returns 503", async () => {
   let releaseRefund;
   let refundStarted;

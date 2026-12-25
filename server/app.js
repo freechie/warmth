@@ -87,12 +87,18 @@ function warnApiVersion(version) {
   );
 }
 
+const STRIPE_TIMEOUT_MS = 15_000;
+
 export function stripeClient() {
   const key = process.env.STRIPE_SECRET_KEY;
   if (!key) {
     return null;
   }
-  const options = { apiVersion: stripeApiVersion };
+  const options = {
+    apiVersion: stripeApiVersion,
+    timeout: STRIPE_TIMEOUT_MS,
+    maxNetworkRetries: 1,
+  };
   if (process.env.STRIPE_API_HOST) {
     options.host = process.env.STRIPE_API_HOST;
     options.port = Number(process.env.STRIPE_API_PORT || 12111);
@@ -2008,16 +2014,26 @@ export function createApp(
       }
 
       if (req.method === "POST" && url.pathname === "/webhook") {
-        const payload = await collect(req, WEBHOOK_MAX_BODY_BYTES);
         const secret = process.env.STRIPE_WEBHOOK_SECRET;
         if (!secret) {
           send(res, 503, "webhook is not configured");
           return;
         }
+        const signature = req.headers["stripe-signature"];
+        if (typeof signature !== "string" || !signature) {
+          send(res, 400, { error: "missing signature" });
+          return;
+        }
+        const contentLength = Number(req.headers["content-length"]);
+        if (Number.isFinite(contentLength) && contentLength > WEBHOOK_MAX_BODY_BYTES) {
+          send(res, 413, { error: "payload too large" });
+          return;
+        }
+        const payload = await collect(req, WEBHOOK_MAX_BODY_BYTES);
         const webhookStripe = stripe || new Stripe("sk_test_local", { apiVersion: stripeApiVersion });
         const event = webhookStripe.webhooks.constructEvent(
           payload,
-          req.headers["stripe-signature"],
+          signature,
           secret,
         );
         warnApiVersion(event.api_version);

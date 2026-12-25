@@ -38,7 +38,7 @@ SKIP_STAMPS := $(or $(MAKE_DRY_RUN),$(and $(MAKECMDGOALS),$(if $(ONLY_NON_BUILD)
 LICENSE_QUOTED := '$(subst ','\'',$(LICENSE_SERVER))'
 DEBUG_QUOTED := '$(subst ','\'',$(DEBUG))'
 ifeq ($(SKIP_STAMPS),)
-$(shell printf '%s\n' $(LICENSE_QUOTED) | cmp -s - $(LICENSE_STAMP) || { rm -f warmth warmth-swift build/swift/Warmth-app.o; printf '%s\n' $(LICENSE_QUOTED) > $(LICENSE_STAMP); })
+$(shell printf '%s\n' $(LICENSE_QUOTED) | cmp -s - $(LICENSE_STAMP) || { rm -f warmth warmth-swift build/swift/Warmth-app.o $(SWIFT_APP)/Contents/MacOS/warmth-swift; printf '%s\n' $(LICENSE_QUOTED) > $(LICENSE_STAMP); })
 $(shell printf '%s\n' $(DEBUG_QUOTED) | cmp -s - $(DEBUG_STAMP) || { rm -f warmth warmth-swift build/swift/*.o $(SWIFT_APP)/Contents/MacOS/warmth-swift warmth-tests logic-tests swift-tests warmth-testkey warmth-cli-test license-server-check; printf '%s\n' $(DEBUG_QUOTED) > $(DEBUG_STAMP); })
 endif
 DIST := dist
@@ -134,10 +134,10 @@ $(SWIFT_APP)/Contents/MacOS/warmth-swift: warmth-swift swift/Info.plist swift/Wa
 
 install: all license-server-check
 	@./license-server-check install
-	install -d $(PREFIX)/bin
-	install -m 755 warmth $(PREFIX)/bin
-	rm -rf $(PREFIX)/Nightshift.app $(PREFIX)/Warmth.app
-	cp -R $(SWIFT_APP) $(PREFIX)/Warmth.app
+	install -d "$(PREFIX)/bin"
+	install -m 755 warmth "$(PREFIX)/bin"
+	rm -rf "$(PREFIX)/Nightshift.app" "$(PREFIX)/Warmth.app"
+	cp -R $(SWIFT_APP) "$(PREFIX)/Warmth.app"
 
 # A release must carry a usable license server: checked before anything is
 # built, so a bad or missing LICENSE_SERVER stops here with the reason.

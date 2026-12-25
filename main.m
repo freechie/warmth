@@ -259,9 +259,14 @@ static int finishReply(int sent, const char *reply, const char *failText,
   return 1;
 }
 
-static void reapChild(pid_t pid) {
-  while (waitpid(pid, NULL, 0) < 0 && errno == EINTR) {
+static BOOL reapChild(pid_t pid) {
+  int status = 0;
+  while (waitpid(pid, &status, 0) < 0) {
+    if (errno != EINTR) {
+      return NO;
+    }
   }
+  return WIFEXITED(status) && WEXITSTATUS(status) == 0;
 }
 
 static int openSettings(const char *url) {
@@ -271,7 +276,10 @@ static int openSettings(const char *url) {
     fprintf(stderr, "could not open System Settings\n");
     return 1;
   }
-  reapChild(opened);
+  if (!reapChild(opened)) {
+    fprintf(stderr, "could not open System Settings\n");
+    return 1;
+  }
   return 0;
 }
 
@@ -678,7 +686,10 @@ int main(int argc, const char *argv[]) {
         fprintf(stderr, "could not open checkout\n");
         return 1;
       }
-      reapChild(opened);
+      if (!reapChild(opened)) {
+        fprintf(stderr, "could not open checkout\n");
+        return 1;
+      }
       for (int i = 0; i < 90; i++) {
         sleep(2);
         int got = rampTakeLicenseUpdate(&out, &err);
