@@ -445,14 +445,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   }
 
   private func clearBarTitle(on button: NSStatusBarButton) {
-    button.title = button.image == nil ? "NS" : ""
+    button.title = button.image == nil ? "Warmth" : ""
     button.imagePosition = button.image == nil ? .imageLeading : .imageOnly
   }
 
   private func armBarTitleTimer() {
     barTitleTimer?.invalidate()
     let timer = Timer(
-      timeInterval: menuBarTitleSeconds,
+      timeInterval: WarmthConstants.menuBarTitleSeconds,
       target: self,
       selector: #selector(hideBarTitle),
       userInfo: nil,

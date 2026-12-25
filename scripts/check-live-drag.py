@@ -112,7 +112,7 @@ def intent_pair(panel: str) -> tuple[str, str]:
     return settling_intents[0], tick_intents[0]
 
 
-def intent_kind(name: str, live_kind: str) -> str:
+def intent_kind(name: str) -> str:
     if name == "stageWarmth":
         return "stage"
     if name == "setWarmth":
@@ -142,7 +142,7 @@ def stage_result(live_on: bool, enabled: bool, percent: int, live_kind: str) -> 
     return live_kind, live_on
 
 
-def check(live_kind: str, tick_intent: str, release_intent: str, preview_intent: str) -> list[str]:
+def check(live_kind: str, tick_intent: str, preview_intent: str) -> list[str]:
     failures: list[str] = []
     for live_on in (True, False):
         for enabled in (True, False):
@@ -168,11 +168,6 @@ def check(live_kind: str, tick_intent: str, release_intent: str, preview_intent:
                                 ]
                             )
                         )
-                release_kind = release_intent if release_intent != "stage" else live_kind
-                if release_kind == "stage":
-                    release_kind, _after = stage_result(live_on, enabled, percent, live_kind)
-                # Release is allowed to commit. Record nothing unless a live caller failed.
-                del release_kind
     return failures
 
 
@@ -200,14 +195,14 @@ def main() -> int:
     if commit_flag(nightshift, "BOOL applyStrength") != "commit-yes":
         raise Drift("applyStrength no longer commits")
     live_kind = live_arm_kind(stage, preview_flag)
-    tick_kind = intent_kind(tick, live_kind)
-    release_kind = intent_kind(settling, live_kind)
+    tick_kind = intent_kind(tick)
+    intent_kind(settling)
     preview_kind = "stage"
     covered = "\n".join(
         [stage, write, current, mouse_down, hotkey_preview, hotkey_commit, preview_c, apply_c]
     )
     digest = hashlib.sha256(covered.encode()).hexdigest()
-    failures = check(live_kind, tick_kind, release_kind, preview_kind)
+    failures = check(live_kind, tick_kind, preview_kind)
     if failures:
         print(failures[0])
         print(f"failures: {len(failures)}")

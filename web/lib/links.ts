@@ -15,5 +15,7 @@ function safeHttpsUrl(raw: string): string {
 export const SUPPORT_EMAIL = "jrm90@me.com";
 export const SUPPORT_MAILTO = `mailto:${SUPPORT_EMAIL}`;
 export const REPO_URL = "https://github.com/freechie/warmth";
+export const THEME_STORAGE_KEY = "warmth-theme";
+export const DARK_MEDIA_QUERY = "(prefers-color-scheme: dark)";
 
 export const DOWNLOAD_URL = safeHttpsUrl(process.env.NEXT_PUBLIC_DOWNLOAD_URL || "");

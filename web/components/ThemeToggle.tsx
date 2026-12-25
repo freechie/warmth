@@ -1,8 +1,9 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import { DARK_MEDIA_QUERY, THEME_STORAGE_KEY } from "@/lib/links";
 
-const THEME_KEY = "warmth-theme";
+const THEME_KEY = THEME_STORAGE_KEY;
 const THEME_EVENT = "warmth-theme-change";
 
 export function getCurrentTheme(): boolean {
@@ -26,7 +27,7 @@ function subscribeTheme(callback: () => void) {
     if (event.key === THEME_KEY) {
       const dark =
         event.newValue === null
-          ? window.matchMedia("(prefers-color-scheme: dark)").matches
+          ? window.matchMedia(DARK_MEDIA_QUERY).matches
           : event.newValue === "dark";
       document.documentElement.classList.toggle("dark", dark);
       callback();

@@ -93,7 +93,7 @@ enum MenuIntent: Equatable {
 // so a held thumb covers 48...52 catch / 47...53 hold (softer than ±3/±6).
 // One threshold flips at the same point both ways and the thumb chatters there;
 // two thresholds do not.
-func shouldStaySnapped(raw: Int, snapped: Bool, mid: Int = 50, enter: Int = 2, exit: Int = 4) -> Bool {
+func shouldStaySnapped(raw: Int, snapped: Bool, mid: Int = WarmthConstants.sliderMidpoint, enter: Int = 2, exit: Int = 4) -> Bool {
   let distance = abs(raw - mid)
   return snapped ? distance < exit : distance <= enter
 }
@@ -295,9 +295,6 @@ func statusItemTitle(for reading: WarmthReading, showWarmthInBar: Bool) -> Strin
   case .unreadable, .unavailable: return ""
   }
 }
-
-// How long the percent stays beside the icon after it changes.
-let menuBarTitleSeconds: TimeInterval = 3
 
 // The bar text shows when it changes, then hides. A later refresh of the same
 // text stays hidden, so the ramp tick does not bring the percent back.
@@ -519,7 +516,7 @@ struct MenuFiles {
   var legacyMaxURL: URL? = nil
   var legacyFullURL: URL? = nil
 
-  static let swiftBundleID = "io.github.freechie.warmth"
+  static let swiftBundleID = WarmthConstants.bundleID
 
   static func live() -> MenuFiles {
     let home = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
@@ -881,7 +878,7 @@ func updateNotice(local: String, remoteTag: String) -> String {
 // become the sentence in Settings.
 func trustedUpdateNotice(_ text: String) -> String? {
   if text == "You're up to date." || text == "Couldn't check for updates."
-    || text == "No release published."
+    || text == WarmthConstants.noReleasePublishedNotice
   {
     return text
   }

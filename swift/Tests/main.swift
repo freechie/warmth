@@ -106,7 +106,7 @@ check(menuBarTitleReveal(current: "50%", previous: "50%", visible: true) == Menu
 check(menuBarTitleReveal(current: "50%", previous: "50%", visible: false) == MenuBarTitleReveal(text: "50%", visible: false), "a refresh of the same percent stays hidden")
 check(menuBarTitleReveal(current: "60%", previous: "50%", visible: false) == MenuBarTitleReveal(text: "60%", visible: true), "a changed percent is shown again")
 check(menuBarTitleReveal(current: "", previous: "50%", visible: true) == MenuBarTitleReveal(text: "", visible: false), "turning the bar percent off hides it")
-check(menuBarTitleSeconds == 3, "the bar percent hides after 3 seconds")
+check(WarmthConstants.menuBarTitleSeconds == 3, "the bar percent hides after 3 seconds")
 check(menuBarWarmthShown(in: "") && menuBarWarmthShown(in: "icon horizon\n"), "a menubar file without warmth stays shown")
 check(menuBarWarmthShown(in: "warmth off\n") == false, "warmth off hides the bar percent")
 check(menuBarText(setting: "warmth", value: "off", in: "icon horizon\n") == "icon horizon\nwarmth off\n", "warmth off keeps the other menubar lines")

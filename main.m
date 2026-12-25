@@ -42,23 +42,22 @@ static NSString *appBinary(void) {
   }
   NSString *dir = [NSString stringWithUTF8String:resolved].stringByDeletingLastPathComponent;
   NSFileManager *files = [NSFileManager defaultManager];
-  NSString *beside = [dir stringByAppendingPathComponent:
-                               @"Warmth.app/Contents/MacOS/warmth-swift"];
+  NSString *const rel = @"Warmth.app/Contents/MacOS/warmth-swift";
+  NSString *beside = [dir stringByAppendingPathComponent:rel];
   if ([files isExecutableFileAtPath:beside]) {
     return beside;
   }
   NSString *installed = [[dir stringByDeletingLastPathComponent]
-      stringByAppendingPathComponent:
-          @"Warmth.app/Contents/MacOS/warmth-swift"];
+      stringByAppendingPathComponent:rel];
   if ([files isExecutableFileAtPath:installed]) {
     return installed;
   }
-  NSString *systemApp = @"/Applications/Warmth.app/Contents/MacOS/warmth-swift";
+  NSString *systemApp = [@"/Applications" stringByAppendingPathComponent:rel];
   if ([files isExecutableFileAtPath:systemApp]) {
     return systemApp;
   }
   NSString *userApp = [NSHomeDirectory()
-      stringByAppendingPathComponent:@"Applications/Warmth.app/Contents/MacOS/warmth-swift"];
+      stringByAppendingPathComponent:[@"Applications" stringByAppendingPathComponent:rel]];
   if ([files isExecutableFileAtPath:userApp]) {
     return userApp;
   }

@@ -244,6 +244,7 @@ for _ in range(len(replies)):
 s.close()
 ' "$sock_path" &
 mock_pid=$!
+trap 'kill "$mock_pid" 2>/dev/null || true; wait "$mock_pid" 2>/dev/null || true; rm -rf "$sock_home"' EXIT INT TERM
 for _ in $(seq 1 30); do
   [ -S "$sock_path" ] && break
   sleep 0.05
@@ -290,6 +291,7 @@ for cmd in "" "50" "0" "schedule" "clock 24" "max 80" "dark"; do
 done
 wait "$mock_pid" 2>/dev/null || true
 rm -rf "$sock_home"
+trap - EXIT INT TERM
 
 if [ "$fail" -ne 0 ]; then
   echo "$fail failed"

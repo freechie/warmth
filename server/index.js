@@ -1,7 +1,12 @@
 import { flushAlerts, listen, loadEnv, publicBase } from "./app.js";
 
 loadEnv();
-const port = Number(process.env.PORT || 8787);
+const rawPort = process.env.PORT === undefined || process.env.PORT === "" ? "8787" : process.env.PORT;
+const port = Number(rawPort);
+if (!Number.isInteger(port) || port < 0 || port > 65535) {
+  console.error(`invalid PORT: ${rawPort}`);
+  process.exit(1);
+}
 const server = listen(port);
 server.on("listening", () => {
   console.log(`license server ${publicBase()} port ${port}`);

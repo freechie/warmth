@@ -29,12 +29,18 @@ function writeEnv(values) {
     if (match && remaining.has(match[1])) {
       const key = match[1];
       const value = remaining.get(key);
+      if (typeof value === "string" && /[\r\n]/.test(value)) {
+        throw new Error(`refusing to write multiline value for ${key}`);
+      }
       remaining.delete(key);
       return `${key}=${value}`;
     }
     return line;
   });
   for (const [key, value] of remaining.entries()) {
+    if (typeof value === "string" && /[\r\n]/.test(value)) {
+      throw new Error(`refusing to write multiline value for ${key}`);
+    }
     merged.push(`${key}=${value}`);
   }
   const tmp = `${envPath}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
@@ -97,14 +103,16 @@ if (!product) {
 }
 
 let price = null;
-const prices = await stripe.prices.list({
+for await (const item of stripe.prices.list({
   product: product.id,
   active: true,
   limit: 100,
-});
-price = prices.data.find(
-  (item) => !item.recurring && item.currency === "usd" && item.unit_amount === cents,
-);
+})) {
+  if (!item.recurring && item.currency === "usd" && item.unit_amount === cents) {
+    price = item;
+    break;
+  }
+}
 if (!price) {
   price = await stripe.prices.create({
     product: product.id,
@@ -115,9 +123,14 @@ if (!price) {
 
 let webhookSecret = process.env.STRIPE_WEBHOOK_SECRET || "";
 if (base.startsWith("https://")) {
-  const existing = await stripe.webhookEndpoints.list({ limit: 100 });
   const targetUrl = `${base}/webhook`;
-  const match = existing.data.find((entry) => entry.url === targetUrl);
+  let match = null;
+  for await (const entry of stripe.webhookEndpoints.list({ limit: 100 })) {
+    if (entry.url === targetUrl) {
+      match = entry;
+      break;
+    }
+  }
   if (match) {
     if (!webhookSecret) {
       console.warn(`webhook endpoint already exists for ${targetUrl}; keeping STRIPE_WEBHOOK_SECRET`);

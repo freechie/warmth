@@ -975,7 +975,7 @@ final class MenuPanel: NSView {
   private let sunsetRow: ScheduleRow
   private let turnOnPicker = NSDatePicker()
   private let turnOffPicker = NSDatePicker()
-  private let maxSlider = ReleaseSlider(value: 50, minValue: 1, maxValue: 100, target: nil, action: nil)
+  private let maxSlider = ReleaseSlider(value: Double(WarmthConstants.sliderMidpoint), minValue: 1, maxValue: 100, target: nil, action: nil)
   private let maxValue = NSTextField(labelWithString: "—")
   private let proBadge = ProBadge(frame: .zero)
   private let scheduleHeader: SectionHeader

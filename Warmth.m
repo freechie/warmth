@@ -1814,7 +1814,7 @@ static NSString *seatError(NSInteger status, NSData *body, NSString *fallback) {
     return @"That code was not accepted.";
   }
   if ([error isEqual:@"claimed"]) {
-    return @"This Mac already has a license. Contact jrm90@me.com.";
+    return [NSString stringWithFormat:@"This Mac already has a license. Contact %@.", kSupportEmail];
   }
   if ([error isEqual:@"licensed"]) {
     return @"This Mac already has a license.";

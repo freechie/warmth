@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Google_Sans, Geist_Mono } from "next/font/google";
+import { DARK_MEDIA_QUERY, THEME_STORAGE_KEY } from "@/lib/links";
 import "./globals.css";
 
 const googleSans = Google_Sans({
@@ -24,7 +25,7 @@ export const metadata: Metadata = {
   },
 };
 
-const themeScript = `(function(){try{var t=localStorage.getItem("warmth-theme");var d=t==="dark"||(t!=="light"&&window.matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.classList.toggle("dark",d);}catch(e){}})();`;
+const themeScript = `(function(){try{var t=localStorage.getItem(${JSON.stringify(THEME_STORAGE_KEY)});var d=t==="dark"||(t!=="light"&&window.matchMedia(${JSON.stringify(DARK_MEDIA_QUERY)}).matches);document.documentElement.classList.toggle("dark",d);}catch(e){}})();`;
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (

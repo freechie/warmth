@@ -361,7 +361,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
   private let tintChooser = TintChooser()
   private let schedulePopup = NSPopUpButton()
   private let hoursLabel = NSTextField(labelWithString: "—")
-  private let maxSlider = ReleaseSlider(value: 50, minValue: 1, maxValue: 100, target: nil, action: nil)
+  private let maxSlider = ReleaseSlider(value: Double(WarmthConstants.sliderMidpoint), minValue: 1, maxValue: 100, target: nil, action: nil)
   private let maxValue = NSTextField(labelWithString: "—")
   private let maxCaption = SettingsFormCaption(wrappingLabelWithString: "")
   private let fullPicker = NSDatePicker()

@@ -17,41 +17,36 @@ if [ ! -f "$patterns" ] || [ ! -f "$awk_file" ]; then
   exit 1
 fi
 
-if [ -z "$repo" ]; then
+if [ "$mode" != "self-test" ] && [ -z "$repo" ]; then
   repo=$(git rev-parse --show-toplevel)
 fi
 
 # Print hits on stdout and return 1 when any line matches. Return 0 when
-# none match. The matched text stays in a temp file and is removed.
+# none match. Matched text is piped directly to awk and never written to disk.
 scan_repo() {
   cached=$1
-  raw=$(mktemp)
   pat_file=$(mktemp)
-  trap 'rm -f "$raw" "$pat_file"' EXIT INT TERM
+  trap 'rm -f "$pat_file"' EXIT INT TERM
   if ! grep -v -e '^#' -e '^$' "$patterns" >"$pat_file" || [ ! -s "$pat_file" ]; then
-    rm -f "$raw" "$pat_file"
+    rm -f "$pat_file"
     trap - EXIT INT TERM
     printf 'secret scan: no patterns loaded from %s\n' "$patterns" >&2
     return 2
   fi
   status=0
   # shellcheck disable=SC2086
-  git -C "$repo" -c color.ui=false grep $cached -I -n -E -f "$pat_file" -- . >"$raw" || status=$?
-  if [ "$status" -eq 1 ]; then
-    rm -f "$raw" "$pat_file"
-    trap - EXIT INT TERM
+  out=$(git -C "$repo" -c color.ui=false grep $cached -I -n -E -f "$pat_file" -- . | awk -f "$awk_file") || status=$?
+  rm -f "$pat_file"
+  trap - EXIT INT TERM
+  if [ -n "$out" ]; then
+    printf '%s\n' "$out"
+    return 1
+  fi
+  if [ "$status" -eq 0 ] || [ "$status" -eq 1 ]; then
     return 0
   fi
-  if [ "$status" -ne 0 ]; then
-    rm -f "$raw" "$pat_file"
-    trap - EXIT INT TERM
-    printf 'secret scan: git grep failed (%s)\n' "$status" >&2
-    return "$status"
-  fi
-  awk -f "$awk_file" "$raw"
-  rm -f "$raw" "$pat_file"
-  trap - EXIT INT TERM
-  return 1
+  printf 'secret scan: git grep failed (%s)\n' "$status" >&2
+  return "$status"
 }
 
 report() {

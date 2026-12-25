@@ -32,7 +32,7 @@ export function loadEnv() {
   try {
     for (const line of readFileSync(envPath, "utf8").split(/\r?\n/)) {
       const match = line.match(/^([A-Z0-9_]+)=(.*)$/);
-      if (match && !process.env[match[1]]) {
+      if (match && process.env[match[1]] === undefined) {
         let value = match[2];
         if (
           value.length >= 2 &&
@@ -402,6 +402,38 @@ function releaseLock(lock, owner, lockIno) {
   }
 }
 
+function runWithLock(lock, change) {
+  const owner = `${process.pid}-${Date.now()}-${randomBytes(8).toString("hex")}`;
+  let lockIno;
+  let wroteOwner = false;
+  try {
+    lockIno = statSync(lock).ino;
+    writeFileSync(join(lock, "owner"), owner);
+    wroteOwner = true;
+    const store = readStore();
+    const saved = change(store);
+    writeStore(store);
+    return saved;
+  } finally {
+    if (wroteOwner) {
+      releaseLock(lock, owner, lockIno);
+    } else if (lockIno !== undefined) {
+      try {
+        if (statSync(lock).ino === lockIno) {
+          unlinkSync(join(lock, "owner"));
+          rmdirSync(lock);
+        }
+      } catch {
+        try {
+          if (statSync(lock).ino === lockIno) {
+            rmdirSync(lock);
+          }
+        } catch {}
+      }
+    }
+  }
+}
+
 function withStore(change) {
   const lock = `${storeFile()}.lock`;
   mkdirSync(dirname(lock), { recursive: true });
@@ -423,26 +455,7 @@ function withStore(change) {
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, LOCK_POLL_MS);
     }
   }
-  const owner = `${process.pid}-${Date.now()}-${randomBytes(8).toString("hex")}`;
-  let lockIno;
-  let wroteOwner = false;
-  try {
-    lockIno = statSync(lock).ino;
-    writeFileSync(join(lock, "owner"), owner);
-    wroteOwner = true;
-    const store = readStore();
-    const saved = change(store);
-    writeStore(store);
-    return saved;
-  } finally {
-    if (wroteOwner) {
-      releaseLock(lock, owner, lockIno);
-    } else {
-      try {
-        rmdirSync(lock);
-      } catch {}
-    }
-  }
+  return runWithLock(lock, change);
 }
 
 const storeQueues = new Map();
@@ -478,26 +491,7 @@ async function withStoreAsync(change) {
         await new Promise((resolve) => setTimeout(resolve, LOCK_POLL_MS));
       }
     }
-    const owner = `${process.pid}-${Date.now()}-${randomBytes(8).toString("hex")}`;
-    let lockIno;
-    let wroteOwner = false;
-    try {
-      lockIno = statSync(lock).ino;
-      writeFileSync(join(lock, "owner"), owner);
-      wroteOwner = true;
-      const store = readStore();
-      const saved = change(store);
-      writeStore(store);
-      return saved;
-    } finally {
-      if (wroteOwner) {
-        releaseLock(lock, owner, lockIno);
-      } else {
-        try {
-          rmdirSync(lock);
-        } catch {}
-      }
-    }
+    return runWithLock(lock, change);
   } finally {
     releaseQueue();
     if (storeQueues.get(path) === tail) {
@@ -623,11 +617,24 @@ export function listAlerts() {
 const deliveries = new Set();
 const alertDedupeCache = new Map();
 function knownAlertDedupes(file) {
-  let set = alertDedupeCache.get(file);
-  if (!set) {
-    set = new Set(listAlerts().map((alert) => alert.dedupe).filter(Boolean));
-    alertDedupeCache.set(file, set);
+  let st;
+  try {
+    st = statSync(file);
+  } catch {
+    alertDedupeCache.delete(file);
+    return new Set();
   }
+  const cached = alertDedupeCache.get(file);
+  if (
+    cached &&
+    cached.ino === st.ino &&
+    cached.mtimeMs === st.mtimeMs &&
+    cached.size === st.size
+  ) {
+    return cached.set;
+  }
+  const set = new Set(listAlerts().map((alert) => alert.dedupe).filter(Boolean));
+  alertDedupeCache.set(file, { ino: st.ino, mtimeMs: st.mtimeMs, size: st.size, set });
   return set;
 }
 function raiseAlert(kind, key, message, details = {}) {
@@ -1702,9 +1709,18 @@ function createRateLimiter(config) {
       if (!entry && buckets.size >= maxBuckets) {
         prune(now);
         if (buckets.size >= maxBuckets) {
-          const oldest = buckets.keys().next().value;
-          if (oldest !== undefined) {
-            buckets.delete(oldest);
+          let victim;
+          for (const [k, existing] of buckets) {
+            if (existing.count <= max) {
+              victim = k;
+              break;
+            }
+          }
+          if (victim === undefined) {
+            victim = buckets.keys().next().value;
+          }
+          if (victim !== undefined) {
+            buckets.delete(victim);
           }
         }
       }
@@ -1790,6 +1806,7 @@ export function createApp(
       : {
           max: rateLimit?.licenseMax ?? DEFAULT_LICENSE_RATE_LIMIT_MAX,
           windowMs: rateLimit?.windowMs ?? DEFAULT_RATE_LIMIT_WINDOW_MS,
+          maxBuckets: rateLimit?.maxBuckets,
         },
   );
   const checkWebhookRate = createRateLimiter(
@@ -1798,6 +1815,7 @@ export function createApp(
       : {
           max: rateLimit?.webhookMax ?? DEFAULT_WEBHOOK_RATE_LIMIT_MAX,
           windowMs: rateLimit?.windowMs ?? DEFAULT_RATE_LIMIT_WINDOW_MS,
+          maxBuckets: rateLimit?.maxBuckets,
         },
   );
   const proxyHops = parseProxyHops(

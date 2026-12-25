@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { REPO_URL, SUPPORT_MAILTO } from "@/lib/links";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { DOWNLOAD_URL } from "@/lib/links";
 
@@ -98,10 +99,16 @@ export function LegalLayout({
           <span>Warmth for macOS</span>
           <div className="flex flex-wrap gap-5">
             <a
-              href="https://github.com/freechie/warmth"
+              href={REPO_URL}
               className="transition hover:text-[#1d1d1f] dark:hover:text-white"
             >
               GitHub
+            </a>
+            <a
+              href={SUPPORT_MAILTO}
+              className="transition hover:text-[#1d1d1f] dark:hover:text-white"
+            >
+              Support
             </a>
             <Link href="/privacy" className={linkClass("privacy")}>
               Privacy Policy
