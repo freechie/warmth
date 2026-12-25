@@ -1198,8 +1198,8 @@ await check("a second Mac rides the paying Mac's purchase", async () => {
 
   await webhook(refundedEvent("pi_s1", S1));
   assert.equal((await license(S1)).status, 410);
-  assert.equal((await license(S2)).status, 204);
-  assert.equal((await license(S3)).status, 204);
+  assert.equal((await license(S2)).status, 410);
+  assert.equal((await license(S3)).status, 410);
 });
 
 await check("uppercase install_id normalizes to lowercase across paid, license, checkout, and revoke", async () => {
@@ -1284,10 +1284,10 @@ await check("one-time purchase unlocks through 9999-12-31, seats inherit, refund
   assert.equal((await license(P1, p1Secret)).status, 200);
   assert.equal((await license(P2, p2Secret)).status, 200);
 
-  // Full refund revokes payer (410) and deactivates seat (204).
+  // Full refund revokes payer (410) and deactivates seat (410).
   await webhook(refundedEvent("pi_lifetime_1", P1, { amount: 2000, refunded: 2000 }));
   assert.equal((await license(P1, p1Secret)).status, 410);
-  assert.equal((await license(P2, p2Secret)).status, 204);
+  assert.equal((await license(P2, p2Secret)).status, 410);
 });
 
 await check("duplicate one-time payment on claimed install triggers automatic refund", async () => {
@@ -1509,6 +1509,80 @@ await check("GET /health reports 200 when healthy and 503 when key is missing", 
       process.env.WARMTH_LICENSE_KEY = prevKey;
     }
   }
+});
+
+await check("revoked install is refused checkout and in-flight payment is held and refunded", async () => {
+  const RV = "96666666-6666-4666-8666-666666666666";
+  const rvSecret = secretFor(RV);
+  await buyPayment(RV, rvSecret, "cs_rv1", "pi_rv1", "cus_rv1");
+  await webhook(refundedEvent("pi_rv1", RV));
+  assert.equal((await license(RV, rvSecret)).status, 410);
+
+  const co = await checkout(RV, rvSecret);
+  assert.equal(co.status, 409);
+
+  await capturingErrors(() =>
+    webhook(sessionPaidEvent(RV, "cs_rv2", "pi_rv2", rvSecret, "evt_rv2", "cus_rv1")),
+  );
+  assert.ok(effects("refund").some(([, target]) => target === "pi_rv2"));
+  assert.equal(storeOf().installs[RV].active, false);
+  assert.equal((await license(RV, rvSecret)).status, 410);
+});
+
+await check("former seat Mac buying its own license does not keep a phantom grant after refund", async () => {
+  const FP = "92222222-2222-4222-8222-222222222222";
+  const FS = "93333333-3333-4333-8333-333333333333";
+  const fpSecret = secretFor(FP);
+  const fsSecret = secretFor(FS);
+  await buyPayment(FP, fpSecret, "cs_fp1", "pi_fp1", "cus_fp1");
+  const minted = await seats("/seats/code", FP, fpSecret);
+  const joined = await seats("/seats", FS, fsSecret, { code: minted.body.code });
+  assert.equal(joined.status, 200);
+
+  await webhook(refundedEvent("pi_fp1", FP));
+  assert.equal((await license(FS, fsSecret)).status, 410);
+
+  await buyPayment(FS, fsSecret, "cs_fs1", "pi_fs1", "cus_fs1");
+  assert.equal((await license(FS, fsSecret)).status, 200);
+  assert.equal(storeOf().installs[FS].periods[""], undefined);
+
+  await webhook(refundedEvent("pi_fs1", FS));
+  assert.equal((await license(FS, fsSecret)).status, 410);
+});
+
+await check("grantLicense on a former seat Mac uses the requested date and clears seat fields", async () => {
+  const GP = "94444444-4444-4444-8444-444444444444";
+  const GS = "95555555-5555-4555-8555-555555555555";
+  const gpSecret = secretFor(GP);
+  const gsSecret = secretFor(GS);
+  await buyPayment(GP, gpSecret, "cs_gp1", "pi_gp1", "cus_gp1");
+  const minted = await seats("/seats/code", GP, gpSecret);
+  await seats("/seats", GS, gsSecret, { code: minted.body.code });
+
+  const granted = app.grantLicense(GS, "2027-06-01", { keepSecret: true });
+  assert.equal(granted.until, "2027-06-01");
+  assert.equal(granted.seat, undefined);
+  assert.equal(granted.customer, undefined);
+  assert.equal(granted.periods[""], "2027-06-01");
+});
+
+await check("out-of-order charge.refunded before checkout.session.completed blocks license", async () => {
+  const OO = "97777777-7777-4777-8777-777777777777";
+  const ooSecret = secretFor(OO);
+  await webhook(refundedEvent("pi_oo1", OO));
+  await webhook(sessionPaidEvent(OO, "cs_oo1", "pi_oo1", ooSecret, "evt_oo1", "cus_oo1"));
+  assert.equal((await license(OO, ooSecret)).status, 204);
+});
+
+await check("invalid seat requests do not rewrite the store", async () => {
+  const { statSync } = await import("node:fs");
+  const storePath = process.env.WARMTH_LICENSE_STORE;
+  const before = statSync(storePath).mtimeMs;
+  const badMint = await seats("/seats/code", "98888888-8888-4888-8888-888888888888", secretFor("98888888-8888-4888-8888-888888888888"));
+  assert.equal(badMint.status, 204);
+  const badRedeem = await seats("/seats", "98888888-8888-4888-8888-888888888888", secretFor("98888888-8888-4888-8888-888888888888"), { code: "0000000000" });
+  assert.equal(badRedeem.status, 404);
+  assert.equal(statSync(storePath).mtimeMs, before);
 });
 
 server.close();

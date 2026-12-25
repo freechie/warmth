@@ -883,6 +883,22 @@ async function mintSeatCodeAsync(installId, presentedHash) {
   if (!idPattern.test(installId || "") || !presentedHash) {
     return { error: "install_id" };
   }
+  const id = installId.toLowerCase();
+  const snap = readStoreReadonly();
+  const row = snap.installs[id];
+  if (!row || !sameHash(presentedHash, row.secret_hash)) {
+    return { error: "secret" };
+  }
+  if (!liveLicense(row, id)) {
+    return { error: "unlicensed" };
+  }
+  const customer = row.seat || row.customer;
+  if (!customer) {
+    return { error: "grant" };
+  }
+  if (!bestPayer(snap, customer)) {
+    return { error: "unlicensed" };
+  }
   return withStoreAsync((store) => mintSeatCodeInStore(store, installId, presentedHash));
 }
 
@@ -948,6 +964,12 @@ async function redeemSeatAsync(installId, presentedHash, code) {
   if (!hash) {
     return { error: "code" };
   }
+  const snap = readStoreReadonly();
+  const now = Date.now();
+  const list = Array.isArray(snap.seat_codes) ? snap.seat_codes : [];
+  if (!list.some((entry) => entry && typeof entry.exp === "number" && entry.exp > now && sameHash(entry.hash, hash))) {
+    return { error: "code" };
+  }
   return withStoreAsync((store) => redeemSeatInStore(store, installId, presentedHash, hash));
 }
 
@@ -984,7 +1006,7 @@ function periodsOf(row) {
     return row.periods;
   }
   const periods = {};
-  if (typeof row.until === "string") {
+  if (typeof row.until === "string" && !row.seat) {
     periods[typeof row.subscription === "string" ? row.subscription : ""] = row.until;
   }
   return periods;
@@ -1025,6 +1047,21 @@ function settleRow(row, installId) {
 // follows whichever live subscription runs longest. A customer who cancels a
 // yearly plan and then buys a monthly one gets the monthly's day, earlier
 // or not, and a late event from the deleted plan can't take it away.
+function noteRefundedIntent(store, paymentIntent) {
+  if (!paymentIntent) {
+    return;
+  }
+  const now = Math.floor(Date.now() / 1000);
+  const refunded = store.refunded_intents || {};
+  for (const [id, at] of Object.entries(refunded)) {
+    if (typeof at !== "number" || now - at > kEventDays * 86400) {
+      delete refunded[id];
+    }
+  }
+  refunded[paymentIntent] = now;
+  store.refunded_intents = refunded;
+}
+
 export async function rememberPaid(installId, untilUnix, details = {}) {
   if (!idPattern.test(installId || "") || !untilUnix) {
     return null;
@@ -1034,6 +1071,9 @@ export async function rememberPaid(installId, untilUnix, details = {}) {
   const { subscription = null, customer = null, secret = null, session = null } = details;
   return withStoreAsync((store) => {
     noteSessionCompletedInStore(store, session);
+    if (subscription && Object.hasOwn(store.refunded_intents || {}, subscription)) {
+      return null;
+    }
     const index = subscriptionIndex(store);
     let row;
     let firstAttach = false;
@@ -1095,6 +1135,29 @@ export async function rememberPaid(installId, untilUnix, details = {}) {
       }
       row = row || {};
       firstAttach = !known;
+      if (firstAttach && row.revoked) {
+        const canceled = Array.isArray(row.canceled) ? row.canceled : [];
+        if (subscription && !canceled.includes(subscription)) {
+          index[subscription] = null;
+          const held = heldList(store);
+          if (!held.some((entry) => entry.subscription === subscription)) {
+            held.push({
+              subscription,
+              install: installId,
+              session: session || null,
+              secret_hash: secret,
+              customer,
+              at: Math.floor(Date.now() / 1000),
+              status: "pending",
+            });
+            if (held.length > MAX_HELD) {
+              held.splice(0, held.length - MAX_HELD);
+            }
+          }
+          return { held: subscription };
+        }
+        return null;
+      }
       if (subscription) {
         index[subscription] = installId;
       }
@@ -1130,6 +1193,9 @@ export async function rememberPaid(installId, untilUnix, details = {}) {
     }
     // Buying a subscription of its own takes this Mac off someone else's seats.
     if (firstAttach && subscription) {
+      if (row.seat && !customer) {
+        delete row.customer;
+      }
       delete row.seat;
     }
     store.installs[installId] = row;
@@ -1174,6 +1240,10 @@ export function grantLicense(installId, day, { keepSecret = false } = {}) {
       periods[""] = day;
     }
     row.periods = periods;
+    if (row.seat) {
+      delete row.seat;
+      delete row.customer;
+    }
     settleRow(row, installId);
     store.installs[installId] = row;
     refreshSeats(store, row.customer);
@@ -1344,6 +1414,9 @@ export async function onChargeRefunded(charge) {
     return null;
   }
   return withStoreAsync((store) => {
+    if (paymentIntent) {
+      noteRefundedIntent(store, paymentIntent);
+    }
     const index = subscriptionIndex(store);
     let id = null;
     let cancelKey = paymentIntent;
@@ -1579,13 +1652,13 @@ function createRateLimiter(config) {
 }
 
 function clientAddress(req, trustProxy) {
-  if (trustProxy) {
-    if (process.env.WARMTH_TRUST_CF_IP === "1") {
-      const cf = req.headers["cf-connecting-ip"];
-      if (typeof cf === "string" && cf.trim()) {
-        return cf.trim();
-      }
+  if (process.env.WARMTH_TRUST_CF_IP === "1") {
+    const cf = req.headers["cf-connecting-ip"];
+    if (typeof cf === "string" && cf.trim()) {
+      return cf.trim();
     }
+  }
+  if (trustProxy) {
     const xff = req.headers["x-forwarded-for"];
     if (typeof xff === "string" && xff.trim()) {
       const parts = xff
@@ -1675,6 +1748,10 @@ export function createApp(
           return;
         }
         const stored = readStoreReadonly().installs[installId];
+        if (stored && stored.revoked) {
+          send(res, 409, { error: "contact support" });
+          return;
+        }
         const owned = Boolean(stored && sameHash(presented, stored.secret_hash));
         // v5 H1, v6 M1: an install whose row holds a secret (or is in use)
         // belongs to that secret. Anyone else is refused before any Stripe
@@ -1752,7 +1829,7 @@ export function createApp(
           send(res, 204, "", undefined, timed);
           return;
         }
-        if (stored.revoked) {
+        if (stored.revoked || (stored.seat && !stored.active)) {
           send(res, 410, "", undefined, timed);
           return;
         }
