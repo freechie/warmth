@@ -685,6 +685,11 @@ final class MenuFacade {
   }
 
   // One warmthd.sock line → one token reply. English stays in the CLI.
+  private func stripPrefix(_ prefix: String, from line: String) -> String? {
+    guard line.hasPrefix(prefix) else { return nil }
+    return String(line.dropFirst(prefix.count))
+  }
+
   func reply(
     to line: String,
     loginOn: @MainActor () -> Bool,
@@ -698,8 +703,8 @@ final class MenuFacade {
       guard let wire = ramp.statusWire() else { return "failed" }
       return statusWireLine(now: wire.now, max: wire.max, state: wire.state, full: wire.full)
     case kNSCommandMax:
-      guard line.hasPrefix("max "),
-        let value = parseCommandNumber(String(line.dropFirst(4)), lo: 1, hi: 100)
+      guard let arg = stripPrefix("max ", from: line),
+        let value = parseCommandNumber(arg, lo: 1, hi: 100)
       else { return "failed" }
       switch ramp.setMaxFromCommand(value) {
       case .locked: return "locked"
@@ -708,8 +713,8 @@ final class MenuFacade {
         return "\(ramp.settings.max?.percent ?? value)"
       }
     case kNSCommandRamp:
-      guard line.hasPrefix("ramp "),
-        let minute = parseCommandNumber(String(line.dropFirst(5)), lo: 0, hi: 1439)
+      guard let arg = stripPrefix("ramp ", from: line),
+        let minute = parseCommandNumber(arg, lo: 0, hi: 1439)
       else { return "failed" }
       switch ramp.setFullAtFromCommand(minute) {
       case .locked: return "locked"
@@ -731,8 +736,8 @@ final class MenuFacade {
       if line == "schedule" {
         return scheduleWireName(schedule())
       }
-      guard line.hasPrefix("schedule "),
-        let mode = scheduleMode(wire: String(line.dropFirst(9))),
+      guard let arg = stripPrefix("schedule ", from: line),
+        let mode = scheduleMode(wire: arg),
         changeSchedule(mode)
       else { return "failed" }
       return scheduleWireName(schedule())
@@ -740,8 +745,7 @@ final class MenuFacade {
       if line == "clock" {
         return hourCycleIs24() ? "24" : "12"
       }
-      guard line.hasPrefix("clock ") else { return "failed" }
-      let cycleText = String(line.dropFirst(6))
+      guard let cycleText = stripPrefix("clock ", from: line) else { return "failed" }
       let cycle: Int32
       if cycleText == "24" { cycle = 24 }
       else if cycleText == "12" { cycle = 12 }
@@ -752,7 +756,7 @@ final class MenuFacade {
       if line == "login" {
         return onOffReply(loginOn())
       }
-      guard line.hasPrefix("login "), let on = onOffWire(String(line.dropFirst(6))) else {
+      guard let arg = stripPrefix("login ", from: line), let on = onOffWire(arg) else {
         return "failed"
       }
       if loginOn() == on { return onOffReply(on) }
@@ -761,7 +765,7 @@ final class MenuFacade {
       if line == "dark" {
         return onOffReply(darkMode())
       }
-      guard line.hasPrefix("dark "), let on = onOffWire(String(line.dropFirst(5))) else {
+      guard let arg = stripPrefix("dark ", from: line), let on = onOffWire(arg) else {
         return "failed"
       }
       changeDarkMode(on)
@@ -772,7 +776,7 @@ final class MenuFacade {
         guard let on = trueTone() else { return "unsupported" }
         return onOffReply(on)
       }
-      guard line.hasPrefix("tone "), let on = onOffWire(String(line.dropFirst(5))) else {
+      guard let arg = stripPrefix("tone ", from: line), let on = onOffWire(arg) else {
         return "failed"
       }
       guard trueTone() != nil else { return "unsupported" }

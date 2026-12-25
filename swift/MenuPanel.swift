@@ -1040,6 +1040,8 @@ final class MenuPanel: NSView {
     rampDisclosure = DisclosureBody(content: rampBody)
     appearanceDisclosure = DisclosureBody(content: appearanceBody)
     super.init(coder: coder)
+    wire()
+    assemble()
   }
 
   func render(_ snapshot: MenuSnapshot) {

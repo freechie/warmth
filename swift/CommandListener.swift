@@ -238,51 +238,8 @@ final class CommandListener: @unchecked Sendable {
 
   private func serve(client: Int32) {
     defer { close(client) }
-    var one: Int32 = 1
-    guard setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size)) == 0 else {
-      return
-    }
-    var tv = timeval(tv_sec: 2, tv_usec: 0)
-    _ = setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
-    _ = setsockopt(client, SOL_SOCKET, SO_SNDTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
-    var peer: uid_t = 0
-    var gid: gid_t = 0
-    if getpeereid(client, &peer, &gid) != 0 || peer != getuid() {
-      return
-    }
-    var buf = [CChar](repeating: 0, count: 128)
-    var used = 0
-    var nlIndex: Int?
-    let deadline = DispatchTime.now().uptimeNanoseconds + 2_000_000_000
-    while used < buf.count - 1 {
-      let now = DispatchTime.now().uptimeNanoseconds
-      guard now < deadline else { return }
-      let remUs = max(1, Int((deadline - now) / 1_000))
-      var rem = timeval(tv_sec: remUs / 1_000_000, tv_usec: Int32(remUs % 1_000_000))
-      _ = setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &rem, socklen_t(MemoryLayout<timeval>.size))
-      let n = buf.withUnsafeMutableBufferPointer { ptr -> Int in
-        guard let base = ptr.baseAddress else { return -1 }
-        return read(client, base + used, ptr.count - 1 - used)
-      }
-      if n < 0 {
-        if errno == EINTR { continue }
-        return
-      }
-      if n == 0 { break }
-      let prev = used
-      used += n
-      if let found = buf[prev..<used].firstIndex(of: Int8(UInt8(ascii: "\n"))) {
-        nlIndex = found
-        break
-      }
-    }
-    guard used > 0 else { return }
-    buf[used] = 0
-    guard let nl = nlIndex, nl > 0, !buf[0..<nl].contains(0) else {
-      _ = "failed\n".withCString { write(client, $0, 7) }
-      return
-    }
-    let raw = String(decoding: buf[0..<nl].map { UInt8(bitPattern: $0) }, as: UTF8.self)
+    guard configureAndAuthClient(client) else { return }
+    guard let raw = readCommandLine(from: client) else { return }
     state.lock()
     let active = running
     state.unlock()
@@ -295,7 +252,60 @@ final class CommandListener: @unchecked Sendable {
         return handler?(raw) ?? "failed"
       }
     }
-    let bytes = Array((replyBody + "\n").utf8)
+    writeReply(replyBody, to: client)
+  }
+
+  private func configureAndAuthClient(_ client: Int32) -> Bool {
+    var one: Int32 = 1
+    guard setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size)) == 0 else {
+      return false
+    }
+    var tv = timeval(tv_sec: 2, tv_usec: 0)
+    _ = setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
+    _ = setsockopt(client, SOL_SOCKET, SO_SNDTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
+    var peer: uid_t = 0
+    var gid: gid_t = 0
+    return getpeereid(client, &peer, &gid) == 0 && peer == getuid()
+  }
+
+  private func readCommandLine(from client: Int32) -> String? {
+    var buf = [CChar](repeating: 0, count: 128)
+    var used = 0
+    var nlIndex: Int?
+    let deadline = DispatchTime.now().uptimeNanoseconds + 2_000_000_000
+    while used < buf.count - 1 {
+      let now = DispatchTime.now().uptimeNanoseconds
+      guard now < deadline else { return nil }
+      let remUs = max(1, Int((deadline - now) / 1_000))
+      var rem = timeval(tv_sec: remUs / 1_000_000, tv_usec: Int32(remUs % 1_000_000))
+      _ = setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &rem, socklen_t(MemoryLayout<timeval>.size))
+      let n = buf.withUnsafeMutableBufferPointer { ptr -> Int in
+        guard let base = ptr.baseAddress else { return -1 }
+        return read(client, base + used, ptr.count - 1 - used)
+      }
+      if n < 0 {
+        if errno == EINTR { continue }
+        return nil
+      }
+      if n == 0 { break }
+      let prev = used
+      used += n
+      if let found = buf[prev..<used].firstIndex(of: Int8(UInt8(ascii: "\n"))) {
+        nlIndex = found
+        break
+      }
+    }
+    guard used > 0 else { return nil }
+    buf[used] = 0
+    guard let nl = nlIndex, nl > 0, !buf[0..<nl].contains(0) else {
+      _ = "failed\n".withCString { write(client, $0, 7) }
+      return nil
+    }
+    return String(decoding: buf[0..<nl].map { UInt8(bitPattern: $0) }, as: UTF8.self)
+  }
+
+  private func writeReply(_ body: String, to client: Int32) {
+    let bytes = Array((body + "\n").utf8)
     let writeDeadline = DispatchTime.now().uptimeNanoseconds + 2_000_000_000
     var written = 0
     bytes.withUnsafeBufferPointer { ptr in

@@ -647,7 +647,7 @@ int main(int argc, const char *argv[]) {
       NSString *out = nil;
       NSString *err = nil;
       int step = rampBeginPurchase(&url, &out, &err);
-      if (step == 0) {
+      if (step == kWarmthRampOK) {
         if (out != nil) {
           printf("%s\n", out.UTF8String);
         }
@@ -656,7 +656,7 @@ int main(int argc, const char *argv[]) {
         }
         return 0;
       }
-      if (step != 1 || url == nil) {
+      if (step != kWarmthRampOpenCheckout || url == nil) {
         fprintf(stderr, "%s\n", (err != nil ? err : @"could not open checkout").UTF8String);
         return 1;
       }
@@ -682,7 +682,7 @@ int main(int argc, const char *argv[]) {
       for (int i = 0; i < 90; i++) {
         sleep(2);
         int got = rampTakeLicenseUpdate(&out, &err);
-        if (got == 0) {
+        if (got == kWarmthRampOK) {
           if (out != nil) {
             printf("%s\n", out.UTF8String);
           }
@@ -691,7 +691,7 @@ int main(int argc, const char *argv[]) {
           }
           return 0;
         }
-        if (got == 2) {
+        if (got == kWarmthRampError) {
           fprintf(stderr, "%s\n", (err != nil ? err : @"could not save the license").UTF8String);
           return 1;
         }

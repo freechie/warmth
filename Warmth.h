@@ -27,6 +27,13 @@
 #define kCBTrueToneBoolGetterEncoding "B16@0:8"
 #define kCBTrueToneSetEnabledEncoding "B20@0:8B16"
 
+enum {
+  kWarmthRampOK = 0,
+  kWarmthRampNoChange = 1,
+  kWarmthRampOpenCheckout = 1,
+  kWarmthRampError = 2,
+};
+
 NSString *warmthSupportDir(void);
 CBBlueLightClient *makeClient(void);
 BOOL readStrength(CBBlueLightClient *client, long *stored);
