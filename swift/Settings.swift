@@ -437,6 +437,12 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     NSApp.setActivationPolicy(.accessory)
   }
 
+  func windowDidResignKey(_ notification: Notification) {
+    if recordingIndex != nil {
+      stopRecording(resume: true)
+    }
+  }
+
   private func makeWindow() -> NSWindow {
     buildPages()
     let contentController = NSViewController()
@@ -562,6 +568,9 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
   }
 
   private func show(page: SettingsPage) {
+    if page != .settings, recordingIndex != nil {
+      stopRecording(resume: true)
+    }
     self.page = page
     for (candidate, view) in pageViews {
       view.isHidden = candidate != page
@@ -1480,7 +1489,9 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
         }
       }
       let tag = try JSONDecoder().decode(Release.self, from: data).tagName
-      return updateNotice(local: local, remoteTag: tag)
+      let notice = updateNotice(local: local, remoteTag: tag)
+      guard notice != "Couldn't check for updates." else { return nil }
+      return notice
     } catch {
       settingsLog.error("update check failed: \(error.localizedDescription, privacy: .public)")
       return nil

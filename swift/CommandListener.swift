@@ -256,6 +256,10 @@ final class CommandListener: @unchecked Sendable {
   }
 
   private func configureAndAuthClient(_ client: Int32) -> Bool {
+    let flags = fcntl(client, F_GETFL, 0)
+    if flags >= 0, (flags & O_NONBLOCK) != 0 {
+      guard fcntl(client, F_SETFL, flags & ~O_NONBLOCK) == 0 else { return false }
+    }
     var one: Int32 = 1
     guard setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size)) == 0 else {
       return false

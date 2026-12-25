@@ -699,7 +699,66 @@ func rampTests() {
     earlyRamp.handleClockOrWakeChange()
     check(earlyRamp.phase.glide?.toMinute == Minute(2 * 60), "wake inside window preserves fullAt")
     check(earlyRamp.phase.glide?.fromValue == 45, "wake inside window retargets from current warmth")
+
+    // Moving Full at from an early time back into the Custom schedule window clears .early.
+    earlyHW.now = 19 * 60
+    earlyHW.enabled = true
+    earlyHW.current = 10
+    check(earlyRamp.setFullAt(20 * 60) == .early, "start early ramp before moving fullAt inside window")
+    earlyHW.now = 19 * 60 + 30
+    check(earlyRamp.setFullAt(23 * 60) == .saved, "moving fullAt into window returns .saved")
+    check(earlyRamp.phase == .idle, "moving fullAt into window clears .early phase")
+    let writesAfterCancel = earlyHW.writes
+    earlyHW.now = 19 * 60 + 31
+    earlyRamp.tick()
+    check(earlyHW.writes == writesAfterCancel, "tick after cancelling early ramp does not write to hardware")
   }
+
+  // Unset max still arms to 1% before window.start, but window.start adopts pre-arm strength (or unsetMax 50), not 1%.
+  let unsetDir = FileManager.default.temporaryDirectory.appendingPathComponent("warmth-unset-\(UUID().uuidString)")
+  defer { try? FileManager.default.removeItem(at: unsetDir) }
+  let unsetFiles = MenuFiles(
+    maxURL: unsetDir.appendingPathComponent("max"),
+    fullURL: unsetDir.appendingPathComponent("full"),
+    sectionsURL: unsetDir.appendingPathComponent("sections")
+  )
+  let unsetHW = FakeHardware()
+  unsetHW.mode = .custom
+  unsetHW.start = 22 * 60
+  unsetHW.end = 6 * 60
+  unsetHW.enabled = false
+  unsetHW.current = 60
+  unsetHW.now = 21 * 60 + 59
+  let unsetRamp = RampEngine(hardware: unsetHW, files: unsetFiles, notify: { _ in })
+  unsetRamp.tick()
+  check(unsetHW.arms == 1 && unsetHW.current == 1 && unsetFiles.readMax() == nil, "unset max still arms 1% before window.start without saving max")
+  unsetHW.now = 22 * 60
+  unsetHW.enabled = true
+  unsetRamp.tick()
+  check(unsetFiles.readMax() == 60, "window.start adopts pre-arm 60% instead of armed 1%")
+
+  // Pre-arm strength of 0% falls back to unsetMax (50%), not armed 1%.
+  let zeroDir = FileManager.default.temporaryDirectory.appendingPathComponent("warmth-zero-\(UUID().uuidString)")
+  defer { try? FileManager.default.removeItem(at: zeroDir) }
+  let zeroFiles = MenuFiles(
+    maxURL: zeroDir.appendingPathComponent("max"),
+    fullURL: zeroDir.appendingPathComponent("full"),
+    sectionsURL: zeroDir.appendingPathComponent("sections")
+  )
+  let zeroHW = FakeHardware()
+  zeroHW.mode = .custom
+  zeroHW.start = 22 * 60
+  zeroHW.end = 6 * 60
+  zeroHW.enabled = false
+  zeroHW.current = 0
+  zeroHW.now = 21 * 60 + 59
+  let zeroRamp = RampEngine(hardware: zeroHW, files: zeroFiles, notify: { _ in })
+  zeroRamp.tick()
+  check(zeroHW.arms == 1 && zeroHW.current == 1 && zeroFiles.readMax() == nil, "unset max with 0% pre-arm still arms 1%")
+  zeroHW.now = 22 * 60
+  zeroHW.enabled = true
+  zeroRamp.tick()
+  check(zeroFiles.readMax() == 50, "window.start with 0% pre-arm adopts unsetMax 50 instead of armed 1%")
 }
 
 check(updateNotice(local: "0.3.0", remoteTag: "v0.3.0") == "You're up to date.", "the same release is current")

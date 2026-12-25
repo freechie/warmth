@@ -106,6 +106,7 @@ private struct Tonight: Equatable {
   var fullAt: Minute?
   /// arm() already ran for this start.
   var armedStart: Minute?
+  var preArmStrength: Int?
 }
 
 /// What the ramp tells the user.
@@ -352,13 +353,21 @@ final class RampEngine {
       let until = window.minutesUntilStart(from: now)
       if !(1...Self.armMinutes).contains(until) {
         tonight.armedStart = nil
-      } else if !status.enabled, tonight.armedStart != window.start, hardware.arm() {
-        tonight.armedStart = window.start
+        tonight.preArmStrength = nil
+      } else if !status.enabled, tonight.armedStart != window.start {
+        let preArm = hardware.strength()
+        if hardware.arm() {
+          tonight.armedStart = window.start
+          tonight.preArmStrength = preArm
+        }
       }
       return
     }
 
+    let armedTonight = tonight.armedStart == window.start
+    let preArmStrength = armedTonight ? tonight.preArmStrength : nil
     tonight.armedStart = nil
+    tonight.preArmStrength = nil
     if case .early(let glide) = phase { phase = .gliding(glide) }
     guard status.enabled else {
       phase = .suspended
@@ -368,7 +377,13 @@ final class RampEngine {
     }
     guard let current = hardware.strength() else { return }
     if phase == .suspended || (phase == .idle && settings.max == nil) {
-      guard adoptCurrentMax(current) else {
+      let adoptCandidate: Int
+      if phase == .idle, settings.max == nil, armedTonight {
+        adoptCandidate = preArmStrength.flatMap { (2...100).contains($0) ? $0 : nil } ?? Self.unsetMax
+      } else {
+        adoptCandidate = current
+      }
+      guard adoptCurrentMax(adoptCandidate) else {
         lastTickReading = reading(strength: current, enabled: true)
         return
       }
@@ -453,6 +468,10 @@ final class RampEngine {
       return .saveFailed
     }
     guard window.contains(now), status.enabled else {
+      if case .early = phase {
+        phase = .idle
+        applied = nil
+      }
       tonight.fullAt = nil
       return .saved
     }
