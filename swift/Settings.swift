@@ -341,6 +341,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
   private let updateAuto = NSButton(checkboxWithTitle: "Automatically Check For Updates", target: nil, action: nil)
   private let updateLast = NSTextField(labelWithString: "Last check: Never")
   private let updateStatus = NSTextField(labelWithString: "Not checked yet.")
+  private var updateDownload: NSButton?
   private var updateCheckButton: NSButton?
   private var updateChecking = false
   private var updateStanding: UpdateLine = .notCheckedYet
@@ -1313,12 +1314,20 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     updateStatus.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
     updateStatus.textColor = .secondaryLabelColor
     updateStatus.alignment = .right
+    let download = aboutLink("Download…", "https://github.com/freechie/warmth/releases/latest")
+    download.isHidden = true
+    updateDownload = download
+    let statusRow = NSStackView(views: [updateStatus, download])
+    statusRow.orientation = .horizontal
+    statusRow.alignment = .firstBaseline
+    statusRow.spacing = 8
+    statusRow.detachesHiddenViews = true
     let check = push("Check Now", #selector(checkForUpdatesNow(_:)), "Check Now")
     updateCheckButton = check
     let column = NSStackView(views: [
       updatePair(updateAuto, check),
       updatePair(install, updateLast, baseline: install),
-      updatePair(channelRow, updateStatus, baseline: channelLabel),
+      updatePair(channelRow, statusRow, baseline: channelLabel),
     ])
     column.orientation = .vertical
     column.alignment = .leading
@@ -1382,7 +1391,9 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
   }
 
   private func applyUpdateLine(_ line: UpdateLine) {
-    updateStatus.stringValue = updateLineText(line)
+    let text = updateLineText(line)
+    updateStatus.stringValue = text
+    updateDownload?.isHidden = !(text.hasPrefix("Version ") && text.hasSuffix(" is available."))
   }
 
   private func showSavedUpdate() {

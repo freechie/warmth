@@ -51,6 +51,15 @@ static NSString *appBinary(void) {
   if ([files isExecutableFileAtPath:installed]) {
     return installed;
   }
+  NSString *systemApp = @"/Applications/Warmth.app/Contents/MacOS/warmth-swift";
+  if ([files isExecutableFileAtPath:systemApp]) {
+    return systemApp;
+  }
+  NSString *userApp = [NSHomeDirectory()
+      stringByAppendingPathComponent:@"Applications/Warmth.app/Contents/MacOS/warmth-swift"];
+  if ([files isExecutableFileAtPath:userApp]) {
+    return userApp;
+  }
   return nil;
 }
 

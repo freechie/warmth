@@ -657,6 +657,7 @@ bool nsWorkspaceOpenAllowed(const char *url, size_t length, bool allowLoopbackHT
       "x-apple.systempreferences:com.apple.Notifications-Settings.extension",
       "https://github.com/freechie/warmth",
       "https://github.com/freechie/warmth/issues",
+      "https://github.com/freechie/warmth/releases/latest",
       "https://warmth.jrmolina.workers.dev/acknowledgements",
       "https://warmth.jrmolina.workers.dev/privacy",
       "https://warmth.jrmolina.workers.dev/terms",
