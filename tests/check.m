@@ -807,8 +807,9 @@ static void checkTrial(void) {
                         encoding:NSUTF8StringEncoding
                            error:NULL];
     chmod(trialFile.fileSystemRepresentation, 0000);
-    long unreadDays = rampTrialDaysLeft();
-    (void)unreadDays;
+    if (geteuid() != 0) {
+      expectLong(@"trial unreadable while chmod 000 has 0 days left", rampTrialDaysLeft(), 0);
+    }
     chmod(trialFile.fileSystemRepresentation, 0600);
     expectLong(@"trial recovers immediately after chmod 000 -> 0600", rampTrialDaysLeft(), 13);
     [fm removeItemAtPath:trialFile error:NULL];

@@ -339,6 +339,7 @@ const DEFAULT_MAX_BODY_BYTES = 65_536;
 const WEBHOOK_MAX_BODY_BYTES = 1024 * 1024;
 const DEFAULT_RATE_LIMIT_MAX = 30;
 const DEFAULT_LICENSE_RATE_LIMIT_MAX = 120;
+const DEFAULT_WEBHOOK_RATE_LIMIT_MAX = 240;
 const DEFAULT_RATE_LIMIT_WINDOW_MS = 60_000;
 const DEFAULT_RATE_LIMIT_BUCKETS = 10_000;
 
@@ -1706,8 +1707,33 @@ function parseProxyHops(value) {
   return 0;
 }
 
+function isPrivateOrLoopback(address) {
+  if (typeof address !== "string" || !address) {
+    return false;
+  }
+  const normalized = address.startsWith("::ffff:") ? address.slice(7) : address;
+  if (normalized === "::1" || normalized.startsWith("127.")) {
+    return true;
+  }
+  if (normalized.startsWith("10.") || normalized.startsWith("192.168.")) {
+    return true;
+  }
+  const m172 = /^172\.(\d+)\./.exec(normalized);
+  if (m172) {
+    const second = Number(m172[1]);
+    if (second >= 16 && second <= 31) {
+      return true;
+    }
+  }
+  const lower = normalized.toLowerCase();
+  return lower.startsWith("fc") || lower.startsWith("fd") || lower.startsWith("fe80:");
+}
+
 function clientAddress(req, proxyHops) {
-  if (process.env.WARMTH_TRUST_CF_IP === "1") {
+  if (
+    process.env.WARMTH_TRUST_CF_IP === "1" &&
+    (proxyHops > 0 || isPrivateOrLoopback(req.socket?.remoteAddress))
+  ) {
     const cf = req.headers["cf-connecting-ip"];
     if (typeof cf === "string" && cf.trim()) {
       return cf.trim();
@@ -1738,6 +1764,14 @@ export function createApp(
       ? false
       : {
           max: rateLimit?.licenseMax ?? DEFAULT_LICENSE_RATE_LIMIT_MAX,
+          windowMs: rateLimit?.windowMs ?? DEFAULT_RATE_LIMIT_WINDOW_MS,
+        },
+  );
+  const checkWebhookRate = createRateLimiter(
+    rateLimit === false
+      ? false
+      : {
+          max: rateLimit?.webhookMax ?? DEFAULT_WEBHOOK_RATE_LIMIT_MAX,
           windowMs: rateLimit?.windowMs ?? DEFAULT_RATE_LIMIT_WINDOW_MS,
         },
   );
@@ -2014,6 +2048,11 @@ export function createApp(
       }
 
       if (req.method === "POST" && url.pathname === "/webhook") {
+        const limit = checkWebhookRate(`${clientIp}:${url.pathname}`);
+        if (!limit.ok) {
+          send(res, 429, { error: "rate limited" }, undefined, { "Retry-After": String(limit.retryAfter) });
+          return;
+        }
         const secret = process.env.STRIPE_WEBHOOK_SECRET;
         if (!secret) {
           send(res, 503, "webhook is not configured");

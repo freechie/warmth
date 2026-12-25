@@ -292,6 +292,7 @@ final class ReleaseSlider: NSSlider {
   }
 
   override func mouseDown(with event: NSEvent) {
+    guard isEnabled else { return }
     snapped = false
     trackingMouse = true
     super.mouseDown(with: event)

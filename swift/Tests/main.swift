@@ -15,7 +15,7 @@ check(Warmth(-1) == nil && Warmth(101) == nil, "values outside 0...100 are rejec
 
 check(reading(strength: 50, enabled: true) == .on(Warmth(50)!), "enabled at 50 reads as on at 50")
 check(reading(strength: 50, enabled: false) == .off, "disabled reads as off whatever the strength")
-check(reading(strength: 50, enabled: nil) == .off, "an unreadable status reads as off, as the old app does")
+check(reading(strength: 50, enabled: nil) == .unreadable, "an unreadable status reads as unreadable")
 check(reading(strength: nil, enabled: true) == .unreadable, "an unreadable strength reads as unreadable")
 check(reading(strength: 101, enabled: true) == .unreadable, "a strength outside 0...100 reads as unreadable")
 check(reading(strength: nil, enabled: false) == .unreadable, "a failed strength reads as unreadable even when disabled")
@@ -936,8 +936,8 @@ do {
   hw3.now = 1 * 60 + 30
   let engine3 = RampEngine(hardware: hw3, files: dstFiles, notify: { _ in })
   engine3.tick()
-  _ = engine3.setMax(80)
-  _ = engine3.setFullAt(3 * 60)
+  check(engine3.setMax(80) == .retargeted, "DST fall-back setMax(80) retargets active glide")
+  check(engine3.setFullAt(3 * 60) == .retargeted, "DST fall-back setFullAt(03:00) retargets active glide")
   hw3.now = 1 * 60
   engine3.tick()
   check(hw3.current == 40, "DST fall-back does not jump warmth to max")

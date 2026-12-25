@@ -37,8 +37,8 @@ func menuTitle(for reading: WarmthReading) -> String {
 }
 
 func reading(strength: Int?, enabled: Bool?) -> WarmthReading {
-  guard let strength, let warmth = Warmth(strength) else { return .unreadable }
-  guard enabled == true else { return .off }
+  guard let strength, let warmth = Warmth(strength), let enabled else { return .unreadable }
+  guard enabled else { return .off }
   return .on(warmth)
 }
 

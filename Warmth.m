@@ -47,6 +47,10 @@ NSString *warmthSupportDir(void) {
 }
 
 CBBlueLightClient *makeClient(void) {
+  if ([CBBlueLightClient respondsToSelector:@selector(supportsBlueLightReduction)] &&
+      ![CBBlueLightClient supportsBlueLightReduction]) {
+    return nil;
+  }
   CBBlueLightClient *client = [[CBBlueLightClient alloc] init];
   if (client == nil ||
       !methodMatches(client, @selector(setStrength:commit:), kCBSetStrengthEncoding) ||
@@ -429,12 +433,39 @@ static NSString *formatUTCDay(time_t t) {
   if (gmtime_r(&t, &utc) == NULL) {
     return nil;
   }
+  int year = utc.tm_year + 1900;
+  if (year < 0 || year > 9999) {
+    return nil;
+  }
   return [NSString stringWithFormat:@"%04d-%02d-%02d",
-                                    utc.tm_year + 1900, utc.tm_mon + 1, utc.tm_mday];
+                                    year, utc.tm_mon + 1, utc.tm_mday];
 }
 
 static BOOL rampDayValid(NSString *day) {
   return parseUTCDay(day, NULL);
+}
+
+static BOOL rampTodayUTCStart(time_t *out) {
+  time_t now = (time_t)[NSDate date].timeIntervalSince1970;
+  long long server = rampSavedServerTime();
+  if (server > (long long)now) {
+    now = (time_t)server;
+  }
+  struct tm utc;
+  if (gmtime_r(&now, &utc) == NULL) {
+    return NO;
+  }
+  int year = utc.tm_year + 1900;
+  if (year < 0 || year > 9999) {
+    return NO;
+  }
+  utc.tm_hour = 0;
+  utc.tm_min = 0;
+  utc.tm_sec = 0;
+  if (out != NULL) {
+    *out = timegm(&utc);
+  }
+  return YES;
 }
 
 // Today is the later of this Mac's clock and the newest server time the
@@ -450,7 +481,9 @@ static NSString *rampToday(void) {
 }
 
 static BOOL rampDayCurrent(NSString *day) {
-  return rampDayValid(day) && [day compare:rampToday()] != NSOrderedAscending;
+  time_t dayStart = 0;
+  time_t todayStart = 0;
+  return parseUTCDay(day, &dayStart) && rampTodayUTCStart(&todayStart) && dayStart >= todayStart;
 }
 
 // Finding 6 / patch review N2: a token names the install it unlocks and
@@ -477,7 +510,7 @@ static BOOL rampPayloadCurrent(NSData *payload) {
   NSString *text = [[NSString alloc] initWithData:payload
                                          encoding:NSUTF8StringEncoding];
   NSString *day = rampPayloadDay(text, rampInstallID());
-  return day != nil && [day compare:rampToday()] != NSOrderedAscending;
+  return day != nil && rampDayCurrent(day);
 }
 
 static const uint8_t *rampPublicKey(void) {

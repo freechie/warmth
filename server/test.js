@@ -1437,6 +1437,29 @@ await check("webhook rejects missing signature before buffering", async () => {
   assert.equal(response.status, 400);
 });
 
+await check("webhook rate limiter returns 429 with Retry-After", async () => {
+  const limited = app.listen(0, fake, {
+    rateLimit: { webhookMax: 2, windowMs: 60_000 },
+  });
+  await new Promise((resolve) => limited.once("listening", resolve));
+  const limitedBase = `http://127.0.0.1:${limited.address().port}`;
+  try {
+    const sendHook = () =>
+      fetch(`${limitedBase}/webhook`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+      });
+    assert.equal((await sendHook()).status, 400);
+    assert.equal((await sendHook()).status, 400);
+    const blocked = await sendHook();
+    assert.equal(blocked.status, 429);
+    assert.ok(Number(blocked.headers.get("retry-after")) >= 1);
+  } finally {
+    limited.close();
+  }
+});
+
 await check("concurrent duplicate webhook while in-flight returns 503", async () => {
   let releaseRefund;
   let refundStarted;
