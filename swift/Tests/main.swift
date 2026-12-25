@@ -343,6 +343,18 @@ func menuTests() {
   let tone = facade.apply(.setTrueTone(true))
   check(tone.trueTone == true && controls.tones == [true], "True Tone is sent on")
 
+  // Socket command replies via MenuFacade.reply.
+  check(facade.reply(to: "50", loginOn: { false }, setLogin: { _ in "on" }) == "50", "reply warmth 50")
+  check(facade.reply(to: "0", loginOn: { false }, setLogin: { _ in "on" }) == "0", "reply warmth 0")
+  check(facade.reply(to: "schedule sunset", loginOn: { false }, setLogin: { _ in "on" }) == "sunset", "reply schedule sunset")
+  check(facade.reply(to: "schedule", loginOn: { false }, setLogin: { _ in "on" }) == "sunset", "reply schedule reads current mode")
+  check(facade.reply(to: "login on", loginOn: { false }, setLogin: { _ in "approval" }) == "approval", "reply login approval")
+  check(facade.reply(to: "dark on", loginOn: { false }, setLogin: { _ in "on" }) == "on", "reply dark on")
+  controls.tone = nil
+  check(facade.reply(to: "tone on", loginOn: { false }, setLogin: { _ in "on" }) == "unsupported", "reply tone unsupported when nil")
+  controls.tone = false
+  check(facade.reply(to: "tone on", loginOn: { false }, setLogin: { _ in "on" }) == "on", "reply tone on")
+
   let closed = facade.apply(.toggle(.ramp))
   check(closed.collapsed == [.ramp], "ramp collapses")
   let both = facade.apply(.toggle(.appearance))

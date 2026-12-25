@@ -775,6 +775,11 @@ final class SymbolWell: NSView {
         : NSColor.labelColor.withAlphaComponent(0.12)
     ).cgColor
   }
+
+  override func viewDidChangeEffectiveAppearance() {
+    super.viewDidChangeEffectiveAppearance()
+    needsDisplay = true
+  }
 }
 
 // One schedule choice. The whole row is the button. Custom can show its hours
@@ -1255,7 +1260,11 @@ final class MenuPanel: NSView {
     if size.height < 40 {
       size.height = 240
     }
+    let resized = frame.size != size
     frame = NSRect(origin: .zero, size: size)
+    if resized, window != nil {
+      enclosingMenuItem?.menu?.update()
+    }
   }
 
   private func relayoutMenu() {

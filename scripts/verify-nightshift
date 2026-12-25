@@ -8,8 +8,9 @@ ROOT=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
 APP="$ROOT/Warmth.app"
 BIN="$APP/Contents/MacOS/warmth-swift"
 UI="$ROOT/scripts/verify-nightshift-ui.applescript"
-RUN="${WARMTH_VERIFY_RUN:-${NIGHTSHIFT_VERIFY_RUN:-/tmp/warmth-verify-run}}"
-EVIDENCE="${WARMTH_VERIFY_EVIDENCE:-${NIGHTSHIFT_VERIFY_EVIDENCE:-/tmp/warmth-verify-evidence}}"
+VERIFY_TMP="${TMPDIR:-/tmp}/warmth-verify-$(id -u)"
+RUN="${WARMTH_VERIFY_RUN:-${NIGHTSHIFT_VERIFY_RUN:-$VERIFY_TMP/run}}"
+EVIDENCE="${WARMTH_VERIFY_EVIDENCE:-${NIGHTSHIFT_VERIFY_EVIDENCE:-$VERIFY_TMP/evidence}}"
 
 usage() {
   echo "usage: scripts/verify-nightshift launch|doctor|drive|cleanup" >&2

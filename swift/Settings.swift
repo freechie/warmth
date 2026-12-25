@@ -404,6 +404,9 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     installSettingsMenu()
     NSApp.activate(ignoringOtherApps: true)
     window?.makeKeyAndOrderFront(nil)
+    if page == .about {
+      checkForUpdates(manual: false)
+    }
   }
 
   func refresh(_ snapshot: MenuSnapshot, force: Bool = false) {

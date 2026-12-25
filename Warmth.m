@@ -519,10 +519,14 @@ static id identityLock(void) {
 
 typedef struct {
   BOOL valid;
+  dev_t dev;
   ino_t ino;
+  mode_t mode;
   off_t size;
   time_t mtimeSec;
   long mtimeNsec;
+  time_t ctimeSec;
+  long ctimeNsec;
 } CachedFile;
 
 static NSString *gCachedLicenseText;
@@ -562,9 +566,12 @@ static NSString *readCachedSupportFile(NSString *name, NSString * __strong *slot
       *slot = nil;
       return nil;
     }
-    if (meta->valid && meta->ino == st.st_ino && meta->size == st.st_size &&
+    if (meta->valid && meta->dev == st.st_dev && meta->ino == st.st_ino &&
+        meta->mode == st.st_mode && meta->size == st.st_size &&
         meta->mtimeSec == st.st_mtimespec.tv_sec &&
-        meta->mtimeNsec == st.st_mtimespec.tv_nsec) {
+        meta->mtimeNsec == st.st_mtimespec.tv_nsec &&
+        meta->ctimeSec == st.st_ctimespec.tv_sec &&
+        meta->ctimeNsec == st.st_ctimespec.tv_nsec) {
       return *slot;
     }
     NSString *text = [[NSString stringWithContentsOfFile:path
@@ -577,10 +584,14 @@ static NSString *readCachedSupportFile(NSString *name, NSString * __strong *slot
       return nil;
     }
     meta->valid = YES;
+    meta->dev = st.st_dev;
     meta->ino = st.st_ino;
+    meta->mode = st.st_mode;
     meta->size = st.st_size;
     meta->mtimeSec = st.st_mtimespec.tv_sec;
     meta->mtimeNsec = st.st_mtimespec.tv_nsec;
+    meta->ctimeSec = st.st_ctimespec.tv_sec;
+    meta->ctimeNsec = st.st_ctimespec.tv_nsec;
     *slot = text;
     return text;
   }
@@ -590,11 +601,8 @@ static NSString *readCachedSupportFile(NSString *name, NSString * __strong *slot
 static void forgetVerifiedTokens(void) {
   @synchronized(tokenLock()) {
     gVerifiedTokens = nil;
-    gCachedLicenseMeta.valid = NO;
-    gCachedLicenseText = nil;
-    gCachedServerTimeMeta.valid = NO;
-    gCachedServerTimeText = nil;
   }
+  invalidateHotFileCache();
 }
 #endif
 

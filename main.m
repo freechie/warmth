@@ -393,20 +393,29 @@ static void help(void) {
 // One line of input for `warmth license secret`: typed with echo off
 // when stdin is a terminal, else the first line of the pipe. The secret is
 // never an argument, which would leave it in shell history and ps.
-static BOOL readSecretLine(char *buf, size_t size) {
+enum {
+  kSecretEmpty = 0,
+  kSecretOK = 1,
+  kSecretInvalid = 2,
+};
+
+static int readSecretLine(char *buf, size_t size) {
   if (isatty(STDIN_FILENO)) {
-    return readpassphrase("Install secret: ", buf, size, RPP_ECHO_OFF | RPP_REQUIRE_TTY) != NULL;
+    if (readpassphrase("Install secret: ", buf, size, RPP_ECHO_OFF | RPP_REQUIRE_TTY) == NULL) {
+      return kSecretEmpty;
+    }
+    return buf[0] != '\0' ? kSecretOK : kSecretEmpty;
   }
   size_t used = 0;
   int c;
   while ((c = getchar()) != EOF && c != '\n') {
-    if (used + 1 >= size) {
-      return NO;
+    if (c == '\0' || used + 1 >= size) {
+      return kSecretInvalid;
     }
     buf[used++] = (char)c;
   }
   buf[used] = '\0';
-  return used > 0;
+  return used > 0 ? kSecretOK : kSecretEmpty;
 }
 
 static void wipe(char *buf, size_t size) {
@@ -418,9 +427,13 @@ static void wipe(char *buf, size_t size) {
 
 static int licenseSecret(BOOL replace) {
   char line[256];
-  BOOL got = readSecretLine(line, sizeof(line));
-  NSString *value = got ? [NSString stringWithUTF8String:line] : nil;
+  int got = readSecretLine(line, sizeof(line));
+  NSString *value = got == kSecretOK ? [NSString stringWithUTF8String:line] : nil;
   wipe(line, sizeof(line));
+  if (got == kSecretInvalid) {
+    fprintf(stderr, "that isn't an install secret (64 hexadecimal characters)\n");
+    return 1;
+  }
   if (value == nil) {
     fprintf(stderr, "no install secret was entered\n");
     return 1;
