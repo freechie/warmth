@@ -5,6 +5,7 @@ enum WarmthConstants {
   static let noReleasePublishedNotice = "No release published."
   static let sliderMidpoint = 50
   static let minutesPerDay = 1440
+  static let licenseQueue = DispatchQueue(label: "\(bundleID).license", qos: .utility)
 
   static func clockLocale(is24Hour: Bool) -> Locale {
     Locale(identifier: is24Hour ? "en_GB" : "en_US_POSIX")

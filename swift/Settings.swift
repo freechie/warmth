@@ -382,7 +382,13 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
   private var variantPopover: NSPopover?
   private var recordingIndex: Int?
   private var recordNote: String?
-  private var keyMonitor: Any?
+  nonisolated(unsafe) private var keyMonitor: Any?
+
+  deinit {
+    if let keyMonitor {
+      NSEvent.removeMonitor(keyMonitor)
+    }
+  }
   // Checkout in flight. Refresh keeps "Waiting for checkout…" while unlicensed.
   private var licenseHeld: LicenseLine?
   private var seatNotice: LicenseLine?
@@ -753,7 +759,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     licenseHeld = .waitingForCheckout
     seatNotice = nil
     applyLicenseLine(.waitingForCheckout)
-    DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+    WarmthConstants.licenseQueue.async { [weak self] in
       var openURL: NSString?
       var stdoutLine: NSString?
       var stderrLine: NSString?
@@ -783,7 +789,21 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     recordingIndex = index
     recordNote = nil
     WarmthHotKeys.shared.pauseForRecording()
-    keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+    keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .rightMouseDown]) { [weak self] event in
+      if event.type == .leftMouseDown || event.type == .rightMouseDown {
+        let clickWindow = event.window
+        let location = event.locationInWindow
+        MainActor.assumeIsolated {
+          guard let self, self.recordingIndex != nil else { return }
+          let onShortcutButton = clickWindow === self.window && self.shortcutButtons.contains { button in
+            button.bounds.contains(button.convert(location, from: nil))
+          }
+          if !onShortcutButton {
+            self.stopRecording(resume: true)
+          }
+        }
+        return event
+      }
       let isRepeat = event.isARepeat
       let keyCode = event.keyCode
       let flags = event.modifierFlags
@@ -955,7 +975,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
       }
       return
     }
-    DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 2) { [weak self] in
+    WarmthConstants.licenseQueue.asyncAfter(deadline: .now() + 2) { [weak self] in
       var stdoutLine: NSString?
       var stderrLine: NSString?
       let got = Int(rampTakeLicenseUpdate(&stdoutLine, &stderrLine))
@@ -1246,7 +1266,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     sender.isEnabled = false
     addMacGeneration += 1
     let generation = addMacGeneration
-    DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+    WarmthConstants.licenseQueue.async { [weak self] in
       var code: NSString?
       var stderrLine: NSString?
       let result = rampMintSeatCode(&code, &stderrLine)

@@ -802,6 +802,22 @@ export function revokeLicense(installId) {
   });
 }
 
+export function unrevokeLicense(installId) {
+  if (!idPattern.test(installId || "")) {
+    return null;
+  }
+  const id = installId.toLowerCase();
+  return withStore((store) => {
+    const row = store.installs[id];
+    if (!row) {
+      return null;
+    }
+    row.revoked = false;
+    refreshSeats(store, row.seat || row.customer);
+    return row;
+  });
+}
+
 // One Stripe customer covers up to 3 Macs. The subscription index still
 // names the Mac that paid, so renewals, cancellations, and held purchases
 // stay on that path. Each other Mac is a seat row: its own secret, and a
@@ -1576,6 +1592,15 @@ function send(res, status, body, type, headers = {}) {
   if (res.writableEnded || res.destroyed) {
     return;
   }
+  if (status === 204 || status === 304) {
+    res.writeHead(status, {
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
+      ...headers,
+    });
+    res.end();
+    return;
+  }
   const payload = body == null ? "" : typeof body === "string" ? body : JSON.stringify(body);
   res.writeHead(status, {
     "Content-Type": type || (body && typeof body !== "string" ? "application/json" : "text/plain"),
@@ -2095,8 +2120,8 @@ export function createApp(
         }
         try {
           if (
-            event.type === "checkout.session.completed" &&
-            object.payment_status === "paid"
+            (event.type === "checkout.session.completed" && object.payment_status === "paid") ||
+            event.type === "checkout.session.async_payment_succeeded"
           ) {
             await onSessionCompleted(object, stripe, hooks);
           } else if (event.type === "charge.refunded") {

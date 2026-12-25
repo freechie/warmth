@@ -1685,5 +1685,51 @@ await check("stale lock is recovered and removed after write", async () => {
   assert.equal(existsSync(lockPath), false);
 });
 
+await check("204 response omits Content-Length header", async () => {
+  const id = "d0000000-0000-4000-8000-000000000001";
+  const res = await fetch(`${base}/license`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Warmth-Secret": secretFor(id) },
+    body: JSON.stringify({ install_id: id }),
+  });
+  assert.equal(res.status, 204);
+  assert.equal(res.headers.get("content-length"), null);
+});
+
+await check("checkout.session.async_payment_succeeded unlocks the install", async () => {
+  const AP = "d0000000-0000-4000-8000-000000000002";
+  const apSecret = secretFor(AP);
+  const event = {
+    id: "evt_async_paid_1",
+    type: "checkout.session.async_payment_succeeded",
+    data: {
+      object: {
+        id: "cs_async_1",
+        payment_intent: "pi_async_1",
+        customer: "cus_async_1",
+        payment_status: "paid",
+        client_reference_id: AP,
+        metadata: {
+          install_id: AP,
+          secret_hash: app.secretHash(apSecret),
+        },
+      },
+    },
+  };
+  await webhook(event);
+  assert.equal((await license(AP, apSecret)).status, 200);
+});
+
+await check("unrevokeLicense clears revoked flag so refunded install can repurchase", async () => {
+  const UR = "d0000000-0000-4000-8000-000000000003";
+  const urSecret = secretFor(UR);
+  await buyPayment(UR, urSecret, "cs_ur1", "pi_ur1", "cus_ur1");
+  await webhook(refundedEvent("pi_ur1", UR));
+  assert.equal((await checkout(UR, urSecret)).status, 409);
+  const restored = app.unrevokeLicense(UR);
+  assert.equal(restored.revoked, false);
+  assert.equal((await checkout(UR, urSecret)).status, 200);
+});
+
 server.close();
 console.log(`server ok (${passed} checks)`);

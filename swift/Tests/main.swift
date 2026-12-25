@@ -942,6 +942,53 @@ do {
   engine3.tick()
   check(hw3.current == 40, "DST fall-back does not jump warmth to max")
 
+  // Mid-evening schedule edit retargets smoothly instead of jumping onto the linear curve.
+  let editRoot = root.appendingPathComponent("edit-schedule", isDirectory: true)
+  let editFiles = MenuFiles(
+    maxURL: editRoot.appendingPathComponent("max"),
+    fullURL: editRoot.appendingPathComponent("full"),
+    sectionsURL: editRoot.appendingPathComponent("sections")
+  )
+  let hw4 = FakeHardware()
+  hw4.mode = .custom
+  hw4.start = 22 * 60
+  hw4.end = 7 * 60
+  hw4.enabled = true
+  hw4.current = 50
+  hw4.now = 23 * 60 + 30
+  let engine4 = RampEngine(hardware: hw4, files: editFiles, notify: { _ in })
+  check(engine4.setMax(80) == .retargeted, "mid-evening schedule edit setup sets max 80")
+  hw4.current = 50
+  hw4.start = 21 * 60
+  engine4.tick()
+  check(hw4.current == 50, "mid-evening schedule edit retargets from current warmth without jumping")
+
+  // Wake during pre-start arm window preserves preArmStrength when max is unset.
+  let wakeRoot = root.appendingPathComponent("wake-arm", isDirectory: true)
+  let wakeFiles = MenuFiles(
+    maxURL: wakeRoot.appendingPathComponent("max"),
+    fullURL: wakeRoot.appendingPathComponent("full"),
+    sectionsURL: wakeRoot.appendingPathComponent("sections")
+  )
+  let hw5 = FakeHardware()
+  hw5.mode = .custom
+  hw5.start = 22 * 60
+  hw5.end = 7 * 60
+  hw5.enabled = false
+  hw5.current = 60
+  hw5.now = 21 * 60 + 58
+  let engine5 = RampEngine(hardware: hw5, files: wakeFiles, notify: { _ in })
+  engine5.tick()
+  check(hw5.arms == 1, "wake-arm test arms at 21:58")
+  hw5.now = 21 * 60 + 59
+  engine5.handleClockOrWakeChange()
+  engine5.tick()
+  check(hw5.arms == 1, "wake during pre-start arm window does not re-arm")
+  hw5.now = 22 * 60
+  hw5.enabled = true
+  engine5.tick()
+  check(wakeFiles.readMax() == 60, "wake during pre-start arm window preserves preArmStrength")
+
   // Notification banner formatting.
   let outsideMsg = rampNoticeMessage(.outsideSchedule)
   check(outsideMsg.identifier == "warmth.ramp.error" && outsideMsg.body.contains("schedule"), "outsideSchedule notice formats cleanly")

@@ -14,6 +14,7 @@
 //       for a Mac that lost only its install-secret file: a new secret,
 //       printed once (see below)
 //   node admin.js revoke <install-id>
+//   node admin.js unrevoke <install-id>
 //   node admin.js alerts
 //       list the alerts in server/data/alerts.jsonl (see below)
 // The customer's Mac prints its install id with: warmth license id
@@ -38,6 +39,7 @@ import {
   rebindLicense,
   resetSecret,
   revokeLicense,
+  unrevokeLicense,
 } from "./app.js";
 
 loadEnv();
@@ -71,10 +73,13 @@ if (command === "grant" && first && second && args.length === 2) {
   result = resetSecret(first);
 } else if (command === "revoke" && first && args.length === 1) {
   result = revokeLicense(first.toLowerCase());
+} else if (command === "unrevoke" && first && args.length === 1) {
+  result = unrevokeLicense(first.toLowerCase());
 } else {
   console.error(
     "usage: node admin.js grant [--keep-secret] <install-id> <YYYY-MM-DD> |" +
-      " rebind [--force] <old-id> <new-id> | reset-secret <install-id> | revoke <install-id> | alerts",
+      " rebind [--force] <old-id> <new-id> | reset-secret <install-id> |" +
+      " revoke <install-id> | unrevoke <install-id> | alerts",
   );
   process.exit(2);
 }

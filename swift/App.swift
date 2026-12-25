@@ -182,7 +182,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   }
 
   func application(_ application: NSApplication, open urls: [URL]) {
-    var installed = false
+    var tokens: [String] = []
     for url in urls {
       guard let scheme = url.scheme?.lowercased(),
         scheme == "warmth",
@@ -191,18 +191,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let token = items.first(where: { $0.name == "token" })?.value,
         !token.isEmpty
       else { continue }
-      var stderrLine: NSString?
-      if rampInstallReported(token, nil, &stderrLine) == 0 {
-        installed = true
-      } else {
-        let reason = (stderrLine as String?) ?? "unknown error"
-        appLog.error("URL license install failed: \(reason, privacy: .public)")
-      }
+      tokens.append(token)
     }
-    if installed {
-      let snap = menuFacade?.snapshot() ?? .unavailable
-      show(snap)
-      settings.refresh(snap)
+    guard !tokens.isEmpty else { return }
+    let tokensToInstall = tokens
+    WarmthConstants.licenseQueue.async { [weak self] in
+      var installed = false
+      for token in tokensToInstall {
+        var stderrLine: NSString?
+        if rampInstallReported(token, nil, &stderrLine) == 0 {
+          installed = true
+        } else {
+          let reason = (stderrLine as String?) ?? "unknown error"
+          appLog.error("URL license install failed: \(reason, privacy: .public)")
+        }
+      }
+      if installed {
+        DispatchQueue.main.async {
+          MainActor.assumeIsolated {
+            guard let self else { return }
+            let snap = self.menuFacade?.snapshot() ?? .unavailable
+            self.show(snap)
+          }
+        }
+      }
     }
   }
 
@@ -273,7 +285,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   private func refreshLicenseIfNeeded() {
     guard !licenseRefreshing, rampLicenseNeedsRefresh() else { return }
     licenseRefreshing = true
-    DispatchQueue.global(qos: .utility).async { [weak self] in
+    WarmthConstants.licenseQueue.async { [weak self] in
       let updated = rampTakeLicenseUpdate(nil, nil) == 0
       DispatchQueue.main.async {
         MainActor.assumeIsolated {

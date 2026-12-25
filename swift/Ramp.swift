@@ -330,7 +330,8 @@ final class RampEngine {
     }
     loggedSchedule = false
     guard let now = hardware.minuteNow() else { return }
-    if tonight.scheduleStart != window.start || tonight.scheduleEnd != window.end {
+    let scheduleChanged = tonight.scheduleStart != window.start || tonight.scheduleEnd != window.end
+    if scheduleChanged {
       // Unlike clear(), keeps applied: a new start or end is not a manual change.
       tonight = Tonight(scheduleStart: window.start, scheduleEnd: window.end)
       phase = .idle
@@ -376,6 +377,12 @@ final class RampEngine {
       return
     }
     guard let current = hardware.strength() else { return }
+    if scheduleChanged, applied != nil, phase == .idle, settings.max != nil {
+      ensureFullAt(window, now: now)
+      retarget(now, from: current, end: window.end)
+      lastTickReading = reading(strength: applied ?? current, enabled: true)
+      return
+    }
     if phase == .suspended || (phase == .idle && settings.max == nil) {
       let adoptCandidate: Int
       if phase == .idle, settings.max == nil, armedTonight {
@@ -501,12 +508,18 @@ final class RampEngine {
 
   /// Reconciles ramp state after system wake or a wall-clock jump.
   func handleClockOrWakeChange() {
-    tonight.armedStart = nil
     guard let scheduled = customNow() else {
+      tonight.armedStart = nil
+      tonight.preArmStrength = nil
       clear()
       return
     }
     if !scheduled.window.contains(scheduled.now) {
+      let until = scheduled.window.minutesUntilStart(from: scheduled.now)
+      if tonight.armedStart != scheduled.window.start || !(1...Self.armMinutes).contains(until) {
+        tonight.armedStart = nil
+        tonight.preArmStrength = nil
+      }
       if case .early(let glide) = phase,
         let clock = settings.fullAtClock,
         scheduled.status.enabled
@@ -529,6 +542,8 @@ final class RampEngine {
       clear()
       return
     }
+    tonight.armedStart = nil
+    tonight.preArmStrength = nil
     if !scheduled.status.enabled {
       phase = .suspended
       applied = nil
