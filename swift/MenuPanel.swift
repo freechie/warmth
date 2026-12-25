@@ -989,6 +989,21 @@ final class MenuPanel: NSView {
   private var dragStartMax: Int?
   private var dragPeak: Int?
   private var draggingCurrent = false
+  private var lastHourCycle24: Bool?
+
+  private static let appearanceSymbolConfig = NSImage.SymbolConfiguration(pointSize: 13, weight: .regular)
+  private static let darkModeSymbol: NSImage? = {
+    let image = NSImage(systemSymbolName: "circle.lefthalf.filled", accessibilityDescription: nil)?
+      .withSymbolConfiguration(appearanceSymbolConfig)
+    image?.isTemplate = true
+    return image
+  }()
+  private static let trueToneSymbol: NSImage? = {
+    let image = NSImage(systemSymbolName: "lightspectrum.horizontal", accessibilityDescription: nil)?
+      .withSymbolConfiguration(appearanceSymbolConfig)
+    image?.isTemplate = true
+    return image
+  }()
 
   func endDrag() {
     draggingCurrent = false
@@ -1211,13 +1226,13 @@ final class MenuPanel: NSView {
   }
 
   private func showAppearance(_ snapshot: MenuSnapshot) {
-    styleCheck(darkButton, title: "Dark mode", symbol: "circle.lefthalf.filled", on: snapshot.darkModeOn)
+    styleCheck(darkButton, title: "Dark mode", image: Self.darkModeSymbol, on: snapshot.darkModeOn)
     if let tone = snapshot.trueTone {
       if toneButton.superview == nil {
         appearanceBody.addArrangedSubview(toneButton)
       }
       toneButton.isHidden = false
-      styleCheck(toneButton, title: "True Tone", symbol: "lightspectrum.horizontal", on: tone)
+      styleCheck(toneButton, title: "True Tone", image: Self.trueToneSymbol, on: tone)
     } else {
       toneButton.isHidden = true
       toneButton.removeFromSuperview()
@@ -1276,12 +1291,8 @@ final class MenuPanel: NSView {
     button.heightAnchor.constraint(equalToConstant: 30).isActive = true
   }
 
-  private func styleCheck(_ button: NSButton, title: String, symbol: String, on: Bool) {
+  private func styleCheck(_ button: NSButton, title: String, image: NSImage?, on: Bool) {
     let color: NSColor = on ? .controlAccentColor : .labelColor
-    let config = NSImage.SymbolConfiguration(pointSize: 13, weight: .regular)
-    let image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
-      .withSymbolConfiguration(config)
-    image?.isTemplate = true
     if let actionButton = button as? MenuActionButton {
       actionButton.setStyle(title: title, image: image, color: color)
       return
@@ -1406,7 +1417,10 @@ final class MenuPanel: NSView {
   }
 
   private func applyHourCycle() {
-    let locale = Locale(identifier: hourCycleIs24() ? "en_GB" : "en_US_POSIX")
+    let is24 = hourCycleIs24()
+    guard lastHourCycle24 != is24 else { return }
+    lastHourCycle24 = is24
+    let locale = Locale(identifier: is24 ? "en_GB" : "en_US_POSIX")
     fullPicker.locale = locale
     turnOnPicker.locale = locale
     turnOffPicker.locale = locale

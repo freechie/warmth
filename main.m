@@ -333,7 +333,7 @@ static void help(void) {
       "  to set warmth or the max. Type the Full at time, hour then minute.\n"
       "  24-hour hides AM/PM. The menu also has Dark mode, True Tone,\n"
       "  Night Shift Off, Custom, or Sunset, and Quit. Settings opens\n"
-      "  General, Night Shift, Keyboard, and Warmth Pro.\n"
+      "  Settings and About (with Warmth Pro and updates).\n"
       "  Control-Option-Command-Minus and Control-Option-Command-Equals lower\n"
       "  and raise warmth. The same controls are available from the\n"
       "  warmth command.\n"

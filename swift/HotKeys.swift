@@ -312,15 +312,15 @@ final class WarmthHotKeys {
   }
 
   private func pollMenuKeys() {
+    let flags = CGEventSource.flagsState(.hidSystemState)
+    var heldMods: UInt32 = 0
+    if flags.contains(.maskCommand) { heldMods |= UInt32(kNSHotKeyCommand) }
+    if flags.contains(.maskShift) { heldMods |= UInt32(kNSHotKeyShift) }
+    if flags.contains(.maskAlternate) { heldMods |= UInt32(kNSHotKeyOption) }
+    if flags.contains(.maskControl) { heldMods |= UInt32(kNSHotKeyControl) }
     for i in 0..<2 {
       let shortcut = shortcut(at: i)
       let keyDown = CGEventSource.keyState(.hidSystemState, key: CGKeyCode(shortcut.keyCode))
-      let flags = CGEventSource.flagsState(.hidSystemState)
-      var heldMods: UInt32 = 0
-      if flags.contains(.maskCommand) { heldMods |= UInt32(kNSHotKeyCommand) }
-      if flags.contains(.maskShift) { heldMods |= UInt32(kNSHotKeyShift) }
-      if flags.contains(.maskAlternate) { heldMods |= UInt32(kNSHotKeyOption) }
-      if flags.contains(.maskControl) { heldMods |= UInt32(kNSHotKeyControl) }
       let held = nsShortcutHeld(shortcut.modifiers, keyDown, heldMods)
       if held != menuHeld[i] {
         menuHeld[i] = held

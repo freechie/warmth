@@ -414,7 +414,8 @@ async function withStoreAsync(change) {
   const current = new Promise((resolve) => {
     releaseQueue = resolve;
   });
-  storeQueues.set(path, prev.then(() => current, () => current));
+  const tail = prev.then(() => current, () => current);
+  storeQueues.set(path, tail);
   await prev;
   try {
     const lock = `${path}.lock`;
@@ -455,7 +456,7 @@ async function withStoreAsync(change) {
     }
   } finally {
     releaseQueue();
-    if (storeQueues.get(path) === current) {
+    if (storeQueues.get(path) === tail) {
       storeQueues.delete(path);
     }
   }
@@ -1031,6 +1032,7 @@ export async function rememberPaid(installId, untilUnix, details = {}) {
   const until = utcDate(untilUnix);
   const { subscription = null, customer = null, secret = null, session = null } = details;
   return withStoreAsync((store) => {
+    noteSessionCompletedInStore(store, session);
     const index = subscriptionIndex(store);
     let row;
     let firstAttach = false;
@@ -1296,7 +1298,6 @@ export async function onSessionCompleted(session, stripe, hooks = null) {
   }
   const sessionKey = idOf(session.id);
   const run = async () => {
-    await noteSessionCompleted(session.id);
     const purchaseKey = idOf(session.payment_intent) || idOf(session.id);
     const result = await rememberPaid(installId, LIFETIME_UNIX, {
       subscription: purchaseKey,
@@ -1408,20 +1409,18 @@ export async function onChargeRefunded(charge) {
 // within kSuccessSeconds of when this server first saw the session paid.
 // After that the app gets it from /license, with its secret.
 const kSuccessSeconds = 3600;
-async function noteSessionCompleted(sessionId) {
+function noteSessionCompletedInStore(store, sessionId) {
   if (typeof sessionId !== "string" || !sessionId) {
     return;
   }
-  await withStoreAsync((store) => {
-    const sessions = (store.sessions ||= {});
-    const now = Math.floor(Date.now() / 1000);
-    for (const [id, seen] of Object.entries(sessions)) {
-      if (now - (seen?.completed_at || 0) > kEventDays * 86400) {
-        delete sessions[id];
-      }
+  const sessions = (store.sessions ||= {});
+  const now = Math.floor(Date.now() / 1000);
+  for (const [id, seen] of Object.entries(sessions)) {
+    if (now - (seen?.completed_at || 0) > kEventDays * 86400) {
+      delete sessions[id];
     }
-    sessions[sessionId] ||= { completed_at: now };
-  });
+  }
+  sessions[sessionId] ||= { completed_at: now };
 }
 async function takeSuccessDelivery(sessionId) {
   return withStoreAsync((store) => {
@@ -1438,6 +1437,9 @@ async function takeSuccessDelivery(sessionId) {
 
 // Finding 11: errors are logged here and answered with a generic body.
 function failure(error) {
+  if (error?.statusCode === 400) {
+    return [400, "bad request"];
+  }
   if (error?.statusCode === 413) {
     return [413, "body too large"];
   }
@@ -1474,6 +1476,8 @@ function collect(req) {
       req.removeListener("data", onData);
       req.removeListener("end", onEnd);
       req.removeListener("error", fail);
+      req.removeListener("aborted", onAbort);
+      req.removeListener("close", onClose);
     };
     const fail = (error) => {
       if (settled) {
@@ -1482,6 +1486,14 @@ function collect(req) {
       settled = true;
       cleanup();
       reject(error);
+    };
+    const onAbort = () => {
+      fail(Object.assign(new Error("request aborted"), { statusCode: 400 }));
+    };
+    const onClose = () => {
+      if (!req.complete) {
+        onAbort();
+      }
     };
     const onData = (chunk) => {
       size += chunk.length;
@@ -1503,6 +1515,8 @@ function collect(req) {
     req.on("data", onData);
     req.on("end", onEnd);
     req.on("error", fail);
+    req.on("aborted", onAbort);
+    req.on("close", onClose);
   });
 }
 

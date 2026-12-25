@@ -292,8 +292,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   private func show(_ snapshot: MenuSnapshot) {
     let appearance = NSAppearance(named: snapshot.darkModeOn ? .darkAqua : .aqua)
     statusItem.menu?.appearance = appearance
-    panel?.appearance = appearance
-    panel?.render(snapshot)
+    if menuOpen {
+      panel?.appearance = appearance
+      panel?.render(snapshot)
+    }
     settings.refresh(snapshot)
     guard let button = statusItem.button else { return }
     button.toolTip = menuHeaderTitle(rampLicensed: snapshot.rampLicensed)

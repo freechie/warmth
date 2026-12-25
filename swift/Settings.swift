@@ -16,7 +16,10 @@
 import AppKit
 import Carbon
 import CNightshift
+import os
 import ServiceManagement
+
+private let settingsLog = Logger(subsystem: "io.github.freechie.warmth", category: "settings")
 
 // The update check does not follow a redirect, so a release reply cannot
 // come from another host.
@@ -348,15 +351,15 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     if window == nil {
       window = makeWindow()
     }
-    refresh(facade?.snapshot() ?? .unavailable)
+    refresh(facade?.snapshot() ?? .unavailable, force: true)
     NSApp.setActivationPolicy(.regular)
     installSettingsMenu()
     NSApp.activate(ignoringOtherApps: true)
     window?.makeKeyAndOrderFront(nil)
   }
 
-  func refresh(_ snapshot: MenuSnapshot) {
-    guard window != nil else { return }
+  func refresh(_ snapshot: MenuSnapshot, force: Bool = false) {
+    guard let window, force || window.isVisible else { return }
     refreshing = true
     defer { refreshing = false }
     loginSwitch.state = loginOn() ? .on : .off
@@ -609,7 +612,10 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
         try service.unregister()
       }
     } catch {
-      sender.state = loginOn() ? .on : .off
+      settingsLog.error("SMAppService \(want ? "register" : "unregister", privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
+    }
+    if service.status == .requiresApproval {
+      settingsLog.info("SMAppService requires approval in Login Items")
     }
     sender.state = loginOn() ? .on : .off
   }
@@ -820,7 +826,12 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     if code == 0 {
       licenseHeld = nil
       checkoutInitialUntil = nil
-      onRefresh?()
+      if let onRefresh {
+        onRefresh()
+      } else if let snapshot = facade?.snapshot() {
+        refresh(snapshot)
+      }
+      return
     } else if code == 1, let url {
       if openAllowed(url) {
         pollCheckoutLicense(generation: generation, remaining: 90)
@@ -833,7 +844,6 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
       licenseHeld = nil
       checkoutInitialUntil = nil
     }
-    buyButton.isEnabled = true
     if let snapshot = facade?.snapshot() {
       refresh(snapshot)
     }
@@ -855,8 +865,9 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     if checkoutCompleted() {
       licenseHeld = nil
       checkoutInitialUntil = nil
-      onRefresh?()
-      if let snapshot = facade?.snapshot() {
+      if let onRefresh {
+        onRefresh()
+      } else if let snapshot = facade?.snapshot() {
         refresh(snapshot)
       }
       return
@@ -880,8 +891,9 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
           if got == 0 || self.checkoutCompleted() {
             self.licenseHeld = nil
             self.checkoutInitialUntil = nil
-            self.onRefresh?()
-            if let snapshot = self.facade?.snapshot() {
+            if let onRefresh = self.onRefresh {
+              onRefresh()
+            } else if let snapshot = self.facade?.snapshot() {
               self.refresh(snapshot)
             }
             return
@@ -1403,18 +1415,27 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
   private static let updateCheckedKey = "warmth.update.checkedAt"
   private static let updateMessageKey = "warmth.update.message"
 
+  private static let maxUpdateResponseBytes = 262_144
+
   private static func fetchUpdateNotice(local: String) async -> String? {
     guard let url = URL(string: "https://api.github.com/repos/freechie/warmth/releases/latest") else { return nil }
     var request = URLRequest(url: url)
     request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+    request.setValue("Warmth/\(local.isEmpty ? "dev" : local)", forHTTPHeaderField: "User-Agent")
     request.timeoutInterval = 20
     let session = URLSession(configuration: .ephemeral, delegate: UpdateFetch(), delegateQueue: nil)
     defer { session.finishTasksAndInvalidate() }
     do {
-      let (data, response) = try await session.data(for: request)
+      let (bytes, response) = try await session.bytes(for: request)
       guard let http = response as? HTTPURLResponse, http.url?.host == "api.github.com" else { return nil }
       if http.statusCode == 404 { return "No release published." }
       guard http.statusCode == 200 else { return nil }
+      if http.expectedContentLength > Int64(maxUpdateResponseBytes) { return nil }
+      var data = Data()
+      for try await byte in bytes {
+        guard data.count < maxUpdateResponseBytes else { return nil }
+        data.append(byte)
+      }
       struct Release: Decodable {
         let tagName: String
         enum CodingKeys: String, CodingKey {
