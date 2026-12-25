@@ -87,8 +87,8 @@ export default function Home() {
               </a>
             </div>
             <p className="mt-3 text-xs text-black/50 dark:text-white/50">
-              Free forever for manual control. macOS native. Zero account
-              required.
+              Free forever for manual control. macOS 15+ (Apple Silicon). Zero
+              account required.
             </p>
           </div>
 

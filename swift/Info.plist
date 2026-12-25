@@ -4,6 +4,8 @@
 <dict>
 	<key>CFBundleExecutable</key>
 	<string>warmth-swift</string>
+	<key>CFBundleIconFile</key>
+	<string>Warmth</string>
 	<key>CFBundleIdentifier</key>
 	<string>io.github.freechie.warmth</string>
 	<key>CFBundleName</key>
