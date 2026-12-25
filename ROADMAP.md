@@ -1,0 +1,48 @@
+# Warmth Roadmap
+
+Last updated: 2026-12-25 (`main` @ `b34d29f`)
+
+## Current Assessment
+
+- **Footprint:** ~21,000 LOC across four components:
+  - Swift 6 menu bar app (`swift/`)
+  - ObjC/C hardware + CLI core (`Warmth.m`, `main.m`, `WarmthLogic.m`)
+  - Node/Stripe license server (`server/app.js`)
+  - Static Next.js site (`web/`)
+- **Strengths:** Near-zero dependencies (no SwiftPM packages; only `stripe` on the server), macOS + Ubuntu CI (`.github/workflows/ci.yml`), and automated contract checks for live-drag (`scripts/check-live-drag.py`), URL allowlisting, secrets, and end-to-end checkout (`server/prove.js`).
+- **Launch gaps:** `swift/Info.plist` is still `0.4.0-alpha.1` (build `1`), `make package` signs but does not notarize or build a DMG, there is no tag-triggered release workflow or Homebrew tap, and production hosting/backups for `licenses.json` are not automated.
+- **Maintainability hotspots:** Four files hold ~38% of the codebase — `server/app.js` (2,247 LOC), `Warmth.m` (2,047 LOC), `swift/Settings.swift` (1,955 LOC), and `swift/MenuPanel.swift` (1,588 LOC).
+- **Product constraints:** Evening Ramp activates only on macOS Custom schedules (Sunset to Sunrise is untouched), and builds target `arm64` + macOS 15.0+ only (`Makefile`).
+
+---
+
+## Phase 1: Ship v1.0 (1–2 days)
+
+Assuming a `Developer ID Application` certificate and server hosting are ready.
+
+- [ ] **Add notarization & release packaging.** Extend `package` in `Makefile` with `xcrun notarytool submit --wait`, `xcrun stapler staple`, and a signed DMG (or verified zip) so Gatekeeper does not block downloads.
+- [ ] **Deploy and verify the license server.** Host `server/Dockerfile` with persistent `/data`, configure live Stripe webhook + `WARMTH_TRUST_PROXY`, add daily encrypted backup of `/data/licenses.json`, and run `scripts/prove-test-purchase.sh` against staging.
+- [ ] **Wire production site & links.** Set `NEXT_PUBLIC_PRO_PRICE` and custom domain (if replacing `warmth.jrmolina.workers.dev` in `README.md` and `web/lib/links.ts`), then deploy with `npm run deploy`.
+- [ ] **Cut `1.0.0` release.** Bump `CFBundleShortVersionString` and `CFBundleVersion` in `swift/Info.plist`, build with `make package LICENSE_SERVER=... SIGN_IDENTITY="Developer ID Application: ..."`, publish the GitHub Release, and smoke-test install on a clean Mac.
+- [ ] **Publish Homebrew cask/formula.** Add a `brew install --cask warmth` tap pointing to the notarized GitHub Release archive and SHA-256.
+
+---
+
+## Phase 2: Post-Launch Stability & UX Polish — v1.1 (3–5 days)
+
+- [ ] **Automated release CI.** Add a tag-triggered GitHub Actions workflow (`v*`) that builds, signs, notarizes, uploads the release asset, and updates the Homebrew formula.
+- [ ] **In-app diagnostics.** Add a "Copy Diagnostics" button in `swift/Settings.swift` (mirroring `warmth doctor`) so support emails include install ID, schedule mode, and CoreBrightness state without terminal commands.
+- [ ] **In-app updates.** Replace manual GitHub Release browser downloads with Sparkle 2 (EdDSA-signed appcast) or a verified self-updater.
+- [ ] **Split the 4 monoliths.** Break `server/app.js` into `store.js`/`stripe.js`/`tokens.js`/`routes.js`, split `swift/Settings.swift` by tab, and separate hardware vs. licensing in `Warmth.m`.
+- [ ] **Clean legacy artifacts.** Rename `CNightshift`, `NightShiftClient.swift`, and `scripts/verify-nightshift*` to Warmth, and remove unused `docs/` and stale `Warmth.xcodeproj` clutter if unused.
+
+---
+
+## Phase 3: Product Expansion — v1.2+ (1–2 weeks)
+
+Driven by user feedback after v1.0.
+
+- [ ] **Sunset-to-Sunrise ramp support.** Allow Evening Ramp to read macOS sunset times and ramp to `Full at` (or an offset like "+2h after sunset") without forcing users onto a Custom schedule.
+- [ ] **Schedule presets & profiles.** Add weekday/weekend `Full at` times and quick manual pause ("Pause ramp for 1 hour" / "Until tomorrow") from the menu bar.
+- [ ] **Universal binary / macOS 14 decision.** Evaluate requests for Intel Macs (`x86_64` + `arm64` via `lipo`) or macOS 14 Sonoma before widening `SWIFT_TARGET` in `Makefile`.
+- [ ] **Server storage upgrade (when volume warrants).** Migrate `licenses.json` to SQLite (`node:sqlite` or `better-sqlite3`) if concurrent load or admin reporting outgrows the flat file.
