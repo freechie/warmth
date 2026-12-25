@@ -4,6 +4,7 @@
 :root {
   --background: #f5f5f7;
   --foreground: #1d1d1f;
+  --demo-slider-rest: rgba(0, 0, 0, 0.15);
 }
 
 @theme inline {
@@ -16,6 +17,7 @@
 .dark {
   --background: #1c1c1e;
   --foreground: #f5f5f7;
+  --demo-slider-rest: rgba(255, 255, 255, 0.2);
 }
 
 @layer base {

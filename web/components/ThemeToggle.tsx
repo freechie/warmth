@@ -23,21 +23,36 @@ export function setSiteTheme(dark: boolean) {
 }
 
 function subscribeTheme(callback: () => void) {
+  const media = window.matchMedia(DARK_MEDIA_QUERY);
   const onStorage = (event: StorageEvent) => {
-    if (event.key === THEME_KEY) {
+    if (event.key === THEME_KEY || event.key === null) {
       const dark =
         event.newValue === null
-          ? window.matchMedia(DARK_MEDIA_QUERY).matches
+          ? media.matches
           : event.newValue === "dark";
       document.documentElement.classList.toggle("dark", dark);
       callback();
     }
   };
+  const onMediaChange = () => {
+    let saved: string | null = null;
+    try {
+      saved = localStorage.getItem(THEME_KEY);
+    } catch {
+      saved = null;
+    }
+    if (saved === null) {
+      document.documentElement.classList.toggle("dark", media.matches);
+      callback();
+    }
+  };
   window.addEventListener(THEME_EVENT, callback);
   window.addEventListener("storage", onStorage);
+  media.addEventListener("change", onMediaChange);
   return () => {
     window.removeEventListener(THEME_EVENT, callback);
     window.removeEventListener("storage", onStorage);
+    media.removeEventListener("change", onMediaChange);
   };
 }
 

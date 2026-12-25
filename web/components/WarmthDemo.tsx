@@ -14,6 +14,9 @@ import {
 
 type ScheduleMode = "off" | "custom" | "sunset";
 
+const SLIDER_INPUT_CLASS =
+  "h-1.5 w-full cursor-pointer appearance-none rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#007aff] focus-visible:ring-offset-1 [&::-webkit-slider-thumb]:h-4 [&::-webkit-slider-thumb]:w-4 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-white [&::-webkit-slider-thumb]:shadow-[0_1px_3px_rgba(0,0,0,0.35)] [&::-moz-range-thumb]:h-4 [&::-moz-range-thumb]:w-4 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-white [&::-moz-range-thumb]:shadow-[0_1px_3px_rgba(0,0,0,0.35)]";
+
 export function WarmthDemo() {
   const [warmth, setWarmth] = useState(0);
   const [schedule, setSchedule] = useState<ScheduleMode>("custom");
@@ -81,25 +84,15 @@ export function WarmthDemo() {
       />
 
       {/* macOS Menu Bar Strip */}
-      <div
-        className={`flex items-center justify-between rounded-t-xl border border-b-0 px-3.5 py-1.5 text-[11px] font-medium backdrop-blur-xl transition-colors ${
-          previewDark
-            ? "border-white/15 bg-[#232325]/90 text-[#f5f5f7]"
-            : "border-black/10 bg-white/80 text-[#1d1d1f]"
-        }`}
-      >
+      <div className="flex items-center justify-between rounded-t-xl border border-b-0 border-black/10 bg-white/80 px-3.5 py-1.5 text-[11px] font-medium text-[#1d1d1f] backdrop-blur-xl transition-colors dark:border-white/15 dark:bg-[#232325]/90 dark:text-[#f5f5f7]">
         <div className="flex items-center gap-3 opacity-70">
-          <span className="font-semibold"></span>
+          <span className="font-semibold" aria-hidden="true">⌘</span>
           <span>Finder</span>
           <span>File</span>
         </div>
         <div className="flex items-center gap-2.5">
           {/* Active Warmth menu bar item */}
-          <span
-            className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 ${
-              previewDark ? "bg-white/15" : "bg-black/10"
-            }`}
-          >
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-black/10 px-2 py-0.5 dark:bg-white/15">
             <SunHorizonIcon className="h-[18px] w-[18px] text-[#e5484d]" />
             <span className="tabular-nums text-[10px]">
               {warmth === 0 ? "Off" : `${warmth}%`}
@@ -115,13 +108,7 @@ export function WarmthDemo() {
       </div>
 
       {/* macOS Desktop Backdrop + Popover */}
-      <div
-        className={`relative rounded-b-xl border p-4 transition-colors sm:p-5 lg:min-h-[500px] ${
-          previewDark
-            ? "border-white/15 bg-gradient-to-b from-white/[0.03] to-black/50"
-            : "border-black/10 bg-gradient-to-b from-black/[0.03] to-black/[0.07]"
-        }`}
-      >
+      <div className="relative rounded-b-xl border border-black/10 bg-gradient-to-b from-black/[0.03] to-black/[0.07] p-4 transition-colors sm:p-5 lg:min-h-[500px] dark:border-white/15 dark:from-white/[0.03] dark:to-black/50">
         <div
           className={`mx-auto w-full max-w-[300px] rounded-2xl border p-3.5 shadow-xl backdrop-blur-2xl transition-colors ${popoverSurface}`}
         >
@@ -147,30 +134,14 @@ export function WarmthDemo() {
                   value={warmth}
                   onChange={(e) => handleWarmthChange(Number(e.target.value))}
                   style={{
-                    background: `linear-gradient(to right, #007aff 0%, #007aff ${warmth}%, ${
-                      previewDark ? "rgba(255,255,255,0.2)" : "rgba(0,0,0,0.15)"
-                    } ${warmth}%, ${
-                      previewDark ? "rgba(255,255,255,0.2)" : "rgba(0,0,0,0.15)"
-                    } 100%)`,
+                    background: `linear-gradient(to right, #007aff 0%, #007aff ${warmth}%, var(--demo-slider-rest) ${warmth}%, var(--demo-slider-rest) 100%)`,
                   }}
-                  className="h-1.5 w-full cursor-pointer appearance-none rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#007aff] focus-visible:ring-offset-1 [&::-webkit-slider-thumb]:h-4 [&::-webkit-slider-thumb]:w-4 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-white [&::-webkit-slider-thumb]:shadow-[0_1px_3px_rgba(0,0,0,0.35)] [&::-moz-range-thumb]:h-4 [&::-moz-range-thumb]:w-4 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-white [&::-moz-range-thumb]:shadow-[0_1px_3px_rgba(0,0,0,0.35)]"
+                  className={SLIDER_INPUT_CLASS}
                 />
                 <div className="pointer-events-none mt-1 flex justify-between px-1.5">
-                  <span
-                    className={`h-1 w-[1.5px] rounded-full ${
-                      previewDark ? "bg-white/30" : "bg-black/25"
-                    }`}
-                  />
-                  <span
-                    className={`h-1 w-[1.5px] rounded-full ${
-                      previewDark ? "bg-white/30" : "bg-black/25"
-                    }`}
-                  />
-                  <span
-                    className={`h-1 w-[1.5px] rounded-full ${
-                      previewDark ? "bg-white/30" : "bg-black/25"
-                    }`}
-                  />
+                  <span className="h-1 w-[1.5px] rounded-full bg-black/25 dark:bg-white/30" />
+                  <span className="h-1 w-[1.5px] rounded-full bg-black/25 dark:bg-white/30" />
+                  <span className="h-1 w-[1.5px] rounded-full bg-black/25 dark:bg-white/30" />
                 </div>
               </div>
               <SunHorizonIcon
@@ -258,7 +229,7 @@ export function WarmthDemo() {
                       <select
                         value={turnOn}
                         onChange={(e) => setTurnOn(e.target.value)}
-                        className={`rounded border px-1.5 py-0.5 text-[11px] outline-none focus:border-[#007aff] ${selectClass}`}
+                        className={`rounded border px-1.5 py-0.5 text-[11px] focus-visible:border-[#007aff] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#007aff] ${selectClass}`}
                       >
                         <option value="4:00 PM">4:00 PM</option>
                         <option value="5:00 PM">5:00 PM</option>
@@ -271,7 +242,7 @@ export function WarmthDemo() {
                       <select
                         value={turnOff}
                         onChange={(e) => setTurnOff(e.target.value)}
-                        className={`rounded border px-1.5 py-0.5 text-[11px] outline-none focus:border-[#007aff] ${selectClass}`}
+                        className={`rounded border px-1.5 py-0.5 text-[11px] focus-visible:border-[#007aff] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#007aff] ${selectClass}`}
                       >
                         <option value="6:00 AM">6:00 AM</option>
                         <option value="7:00 AM">7:00 AM</option>
@@ -336,13 +307,9 @@ export function WarmthDemo() {
                   value={maxWarmth}
                   onChange={(e) => handleMaxChange(Number(e.target.value))}
                   style={{
-                    background: `linear-gradient(to right, #007aff 0%, #007aff ${maxWarmth}%, ${
-                      previewDark ? "rgba(255,255,255,0.2)" : "rgba(0,0,0,0.15)"
-                    } ${maxWarmth}%, ${
-                      previewDark ? "rgba(255,255,255,0.2)" : "rgba(0,0,0,0.15)"
-                    } 100%)`,
+                    background: `linear-gradient(to right, #007aff 0%, #007aff ${((maxWarmth - 1) / 99) * 100}%, var(--demo-slider-rest) ${((maxWarmth - 1) / 99) * 100}%, var(--demo-slider-rest) 100%)`,
                   }}
-                  className="h-1.5 w-full cursor-pointer appearance-none rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#007aff] focus-visible:ring-offset-1 [&::-webkit-slider-thumb]:h-4 [&::-webkit-slider-thumb]:w-4 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-white [&::-webkit-slider-thumb]:shadow-[0_1px_3px_rgba(0,0,0,0.35)] [&::-moz-range-thumb]:h-4 [&::-moz-range-thumb]:w-4 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-white [&::-moz-range-thumb]:shadow-[0_1px_3px_rgba(0,0,0,0.35)]"
+                  className={SLIDER_INPUT_CLASS}
                 />
                 <div className="flex items-center justify-between text-[12px]">
                   <span className="font-semibold">Full at</span>
@@ -350,7 +317,7 @@ export function WarmthDemo() {
                     aria-label="Full at time"
                     value={fullAt}
                     onChange={(e) => setFullAt(e.target.value)}
-                    className={`rounded-md border px-2 py-0.5 text-[11.5px] outline-none focus:border-[#007aff] ${selectClass}`}
+                    className={`rounded-md border px-2 py-0.5 text-[11.5px] focus-visible:border-[#007aff] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#007aff] ${selectClass}`}
                   >
                     <option value="7:30 PM">7:30 PM</option>
                     <option value="8:30 PM">8:30 PM</option>
@@ -383,9 +350,7 @@ export function WarmthDemo() {
                   type="button"
                   aria-pressed={previewDark}
                   onClick={() => setSiteTheme(!previewDark)}
-                  className={`flex w-full items-center gap-2.5 rounded-lg px-1.5 py-1 text-left text-[12.5px] transition ${hoverRowBg} ${
-                    previewDark ? "text-[#0a84ff]" : ""
-                  }`}
+                  className={`flex w-full items-center gap-2.5 rounded-lg px-1.5 py-1 text-left text-[12.5px] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#007aff] ${hoverRowBg} dark:text-[#0a84ff]`}
                 >
                   <DarkModeIcon className="h-4 w-4 shrink-0" />
                   <span>Dark mode</span>
@@ -394,12 +359,8 @@ export function WarmthDemo() {
                   type="button"
                   aria-pressed={trueTone}
                   onClick={() => setTrueTone((prev) => !prev)}
-                  className={`flex w-full items-center gap-2.5 rounded-lg px-1.5 py-1 text-left text-[12.5px] transition ${hoverRowBg} ${
-                    trueTone
-                      ? previewDark
-                        ? "text-[#0a84ff]"
-                        : "text-[#007aff]"
-                      : ""
+                  className={`flex w-full items-center gap-2.5 rounded-lg px-1.5 py-1 text-left text-[12.5px] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#007aff] ${hoverRowBg} ${
+                    trueTone ? "text-[#007aff] dark:text-[#0a84ff]" : ""
                   }`}
                 >
                   <TrueToneIcon className="h-4 w-4 shrink-0" />

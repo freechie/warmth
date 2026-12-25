@@ -15,7 +15,7 @@ Website: [warmth.jrmolina.workers.dev](https://warmth.jrmolina.workers.dev/) · 
 
 Warmth reads your schedule and current warmth intensity from System Settings.
 
-When enabled, Evening Ramp glides from your starting warmth to your **Max** and reaches it at your **Full at** time. With no time set, it targets 8 hours from now (or the end of your schedule, whichever comes first). Sunset to Sunrise schedules work as-is.
+When enabled on a Custom schedule, Evening Ramp glides from your starting warmth to your **Max** and reaches it at your **Full at** time. With no time set, it targets 8 hours from now (or the end of your schedule, whichever comes first). Sunset to Sunrise schedules are left alone.
 
 ## CLI
 

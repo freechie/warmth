@@ -22,6 +22,11 @@ import {
 } from "./fixtures/stripe.js";
 
 const work = mkdtempSync(join(tmpdir(), "nstest-"));
+process.on("exit", () => {
+  try {
+    rmSync(work, { recursive: true, force: true });
+  } catch {}
+});
 const { publicKey, privateKey } = generateKeyPairSync("ed25519");
 const keyPath = join(work, "throwaway.pem");
 writeFileSync(keyPath, privateKey.export({ type: "pkcs8", format: "pem" }), { mode: 0o600 });
@@ -1665,12 +1670,14 @@ await check("out-of-order charge.refunded before checkout.session.completed bloc
 await check("invalid seat requests do not rewrite the store", async () => {
   const { statSync } = await import("node:fs");
   const storePath = process.env.WARMTH_LICENSE_STORE;
-  const before = statSync(storePath).mtimeMs;
+  const before = statSync(storePath, { bigint: true });
   const badMint = await seats("/seats/code", "98888888-8888-4888-8888-888888888888", secretFor("98888888-8888-4888-8888-888888888888"));
   assert.equal(badMint.status, 204);
   const badRedeem = await seats("/seats", "98888888-8888-4888-8888-888888888888", secretFor("98888888-8888-4888-8888-888888888888"), { code: "0000000000" });
   assert.equal(badRedeem.status, 404);
-  assert.equal(statSync(storePath).mtimeMs, before);
+  const after = statSync(storePath, { bigint: true });
+  assert.equal(after.ino, before.ino);
+  assert.equal(after.mtimeNs, before.mtimeNs);
 });
 
 await check("stale lock is recovered and removed after write", async () => {
