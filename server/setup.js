@@ -1,4 +1,13 @@
-import { chmodSync, readFileSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import {
+  closeSync,
+  fsyncSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeSync,
+} from "node:fs";
 import Stripe from "stripe";
 import { envPath, loadEnv, stripeApiVersion } from "./app.js";
 
@@ -28,8 +37,25 @@ function writeEnv(values) {
   for (const [key, value] of remaining.entries()) {
     merged.push(`${key}=${value}`);
   }
-  writeFileSync(envPath, `${merged.join("\n")}\n`, { mode: 0o600 });
-  chmodSync(envPath, 0o600);
+  const tmp = `${envPath}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
+  const data = `${merged.join("\n")}\n`;
+  let fd = -1;
+  try {
+    fd = openSync(tmp, "wx", 0o600);
+    writeSync(fd, data, null, "utf8");
+    fsyncSync(fd);
+    closeSync(fd);
+    fd = -1;
+    renameSync(tmp, envPath);
+  } catch (error) {
+    if (fd >= 0) {
+      try {
+        closeSync(fd);
+      } catch {}
+    }
+    rmSync(tmp, { force: true });
+    throw error;
+  }
 }
 
 loadEnv();

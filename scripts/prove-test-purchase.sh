@@ -36,11 +36,11 @@ if [[ -z "${STRIPE_SECRET_KEY:-}" ]]; then
   exit 2
 fi
 
-store="$(mktemp -d /tmp/nsstore.XXXX)"
+store="$(mktemp -d "${TMPDIR:-/tmp}/nsstore.XXXXXX")"
 cleanup() {
   rm -rf "$store"
 }
-trap cleanup EXIT
+trap cleanup EXIT INT TERM
 
 export WARMTH_LICENSE_STORE="$store/licenses.json"
 export PUBLIC_BASE_URL="${PUBLIC_BASE_URL:-http://127.0.0.1:8787}"

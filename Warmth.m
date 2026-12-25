@@ -224,6 +224,7 @@ static BOOL macUses24Hour(void) {
   return [format rangeOfString:@"a"].location == NSNotFound;
 }
 
+#if defined(WARMTH_TEST_KEYS) || defined(WARMTH_UNIT_TESTS)
 void useHourCycleForTests(int cycle) {
   if (cycle == 0 || cycle == 12 || cycle == 24) {
     @synchronized(tokenLock()) {
@@ -231,6 +232,7 @@ void useHourCycleForTests(int cycle) {
     }
   }
 }
+#endif
 
 BOOL hourCycleIs24(void) {
   int cycle;
@@ -996,11 +998,13 @@ NSString *rampTrialUntil(void) {
 
 static NSString *gInstallID;
 
+#if defined(WARMTH_TEST_KEYS) || defined(WARMTH_UNIT_TESTS)
 void forgetInstallIdentityForTests(void) {
   @synchronized(identityLock()) {
     gInstallID = nil;
   }
 }
+#endif
 
 NSString *rampInstallIDPath(void) {
   return [supportDir() stringByAppendingPathComponent:@"install-id"];
@@ -1105,24 +1109,8 @@ BOOL rampSaveInstallSecret(NSString *value, BOOL replace, NSString **error) {
       return NO;
     }
     NSString *path = [supportDir() stringByAppendingPathComponent:@"install-secret"];
-    NSString *tmp = [path stringByAppendingFormat:@".%d.%@.new", (int)getpid(),
-                                                  [NSUUID UUID].UUIDString];
-    BOOL saved = NO;
-    if (ensureSupportDir()) {
-      int fd = open(tmp.fileSystemRepresentation, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC,
-                    S_IRUSR | S_IWUSR);
-      if (fd >= 0) {
-        NSData *bytes =
-            [[secret stringByAppendingString:@"\n"] dataUsingEncoding:NSUTF8StringEncoding];
-        BOOL wrote =
-            writeAll(fd, bytes.bytes, bytes.length) && fsync(fd) == 0;
-        close(fd);
-        saved = wrote && rename(tmp.fileSystemRepresentation, path.fileSystemRepresentation) == 0;
-        if (!saved) {
-          unlink(tmp.fileSystemRepresentation);
-        }
-      }
-    }
+    BOOL saved = ensureSupportDir() &&
+                 writeSupportFileAtomic(path, [secret stringByAppendingString:@"\n"]);
     if (!saved && error) {
       *error = @"couldn't save the install secret";
     }

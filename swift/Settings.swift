@@ -140,6 +140,7 @@ private final class TintChooser: NSStackView {
   private let well = NSColorWell()
   private var swatches: [TintSwatch] = []
   private var syncing = false
+  private var customChosen = false
   private var custom = BarTint.custom(red: 0, green: 122, blue: 255)
 
   override init(frame frameRect: NSRect) {
@@ -256,17 +257,27 @@ private final class TintChooser: NSStackView {
     for swatch in swatches {
       swatch.chosen = swatch.tint == tint
     }
-    let customChosen: Bool
     if case .custom = tint {
       customChosen = true
     } else {
       customChosen = false
     }
+    updateWellBorder()
+    syncing = false
+  }
+
+  private func updateWellBorder() {
     well.wantsLayer = true
     well.layer?.cornerRadius = 14
     well.layer?.borderWidth = customChosen ? 2 : 0
-    well.layer?.borderColor = NSColor.labelColor.cgColor
-    syncing = false
+    effectiveAppearance.performAsCurrentDrawingAppearance {
+      well.layer?.borderColor = NSColor.labelColor.cgColor
+    }
+  }
+
+  override func viewDidChangeEffectiveAppearance() {
+    super.viewDidChangeEffectiveAppearance()
+    updateWellBorder()
   }
 
   @objc private func swatchPicked(_ sender: TintSwatch) {
@@ -411,6 +422,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     licenseHeld = nil
     seatNotice = nil
     buyButton.isEnabled = true
+    variantPopover?.close()
     stopRecording(resume: true)
     NSApp.setActivationPolicy(.accessory)
   }
@@ -770,6 +782,10 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     var otherShortcut = other
     if nsShortcutSame(&shortcut, &otherShortcut) {
       noteRefusal(kNSRefusalOtherKey, name: shortcutLabel(shortcut))
+      return true
+    }
+    if WarmthHotKeys.shared.systemShortcutTaken(shortcut) {
+      noteRefusal(kNSRefusalSystem, name: shortcutLabel(shortcut))
       return true
     }
     let saved: Bool

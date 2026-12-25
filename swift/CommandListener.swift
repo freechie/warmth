@@ -196,7 +196,10 @@ final class CommandListener: @unchecked Sendable {
           let err = errno
           log.error("accept failed: errno \(err, privacy: .public)")
           if err == EBADF || err == EINVAL {
-            source.cancel()
+            self.state.lock()
+            let activeSource = self.acceptSource
+            self.state.unlock()
+            activeSource?.cancel()
           }
           return
         }

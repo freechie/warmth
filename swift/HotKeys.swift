@@ -272,7 +272,7 @@ final class WarmthHotKeys {
     }
   }
 
-  private func systemShortcutTaken(_ shortcut: NSShortcut) -> Bool {
+  func systemShortcutTaken(_ shortcut: NSShortcut) -> Bool {
     var keys: Unmanaged<CFArray>?
     guard CopySymbolicHotKeys(&keys) == noErr, let array = keys?.takeRetainedValue() as? [Any] else {
       return false

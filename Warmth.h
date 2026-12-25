@@ -31,7 +31,9 @@ NSString *warmthSentence(long now, long maxv, const char *state, int full);
 void readHourCycle(void);
 BOOL writeHourCycle(int cycle);
 BOOL hourCycleIs24(void);
+#if defined(WARMTH_TEST_KEYS) || defined(WARMTH_UNIT_TESTS)
 void useHourCycleForTests(int cycle);
+#endif
 BOOL rampLicenseAllows(NSString *token);
 BOOL rampLicensed(void);
 BOOL rampPaidLicensed(void);
@@ -57,7 +59,9 @@ NSString *rampInstallSecret(void);
 // Saves a secret from support (64 hex characters); an existing one only
 // when replace is YES. On failure, *error says why.
 BOOL rampSaveInstallSecret(NSString *value, BOOL replace, NSString **error);
+#if defined(WARMTH_TEST_KEYS) || defined(WARMTH_UNIT_TESTS)
 void forgetInstallIdentityForTests(void);
+#endif
 // The end day a license payload grants on installID, or nil. Only
 // "ramp:<install-id>:<day>" for that install; unbound "ramp" and
 // "ramp:<day>" are refused. Does not check expiry.

@@ -26,6 +26,7 @@
 # enters it with "warmth license secret" (read from stdin, never argv).
 
 set -eu
+umask 077
 key=${WARMTH_LICENSE_KEY:-$HOME/.warmth/license.pem}
 if [ $# -ne 2 ]; then
   echo "usage: issue-license.sh <install-id> <YYYY-MM-DD>" >&2
@@ -40,7 +41,12 @@ case $install in
     ;;
 esac
 case $2 in
-  [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) ;;
+  [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9])
+    if [ "$(date -j -u -f '%Y-%m-%d' "$2" '+%Y-%m-%d' 2>/dev/null || true)" != "$2" ]; then
+      echo "use a valid calendar date like 2027-10-01" >&2
+      exit 1
+    fi
+    ;;
   *)
     echo "use a date like 2027-10-01" >&2
     exit 1
@@ -49,7 +55,7 @@ esac
 payload=ramp:$install:$2
 file=$(mktemp)
 sigfile=$(mktemp)
-trap 'rm -f "$file" "$sigfile"' EXIT
+trap 'rm -f "$file" "$sigfile"' EXIT INT TERM
 printf '%s' "$payload" >"$file"
 body=$(openssl base64 -A -in "$file")
 if ! openssl pkeyutl -sign -inkey "$key" -rawin -in "$file" -out "$sigfile"; then
