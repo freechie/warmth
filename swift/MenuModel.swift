@@ -854,7 +854,7 @@ func updateLineAfterFetch(manual: Bool, standing: UpdateLine, notice: String?) -
     return .notice(notice)
   }
   if manual {
-    return .notice("Couldn't check for updates.")
+    return .notice(WarmthConstants.updateCheckFailedNotice)
   }
   switch standing {
   case .checking:
@@ -866,18 +866,22 @@ func updateLineAfterFetch(manual: Bool, standing: UpdateLine, notice: String?) -
 
 func updateNotice(local: String, remoteTag: String) -> String {
   let remote = updateVersion(remoteTag)
-  if remote.isEmpty { return "Couldn't check for updates." }
+  if remote.isEmpty { return WarmthConstants.updateCheckFailedNotice }
   if updateVersionIsNewer(remote, than: updateVersion(local)) {
     return "Version \(remote) is available."
   }
-  return "You're up to date."
+  return WarmthConstants.upToDateNotice
+}
+
+func isUpdateAvailableNotice(_ text: String) -> Bool {
+  text.hasPrefix("Version ") && text.hasSuffix(" is available.")
 }
 
 // A saved update line is shown only when this app would have written it.
 // A release tag is one to three numeric parts, so the GitHub name cannot
 // become the sentence in Settings.
 func trustedUpdateNotice(_ text: String) -> String? {
-  if text == "You're up to date." || text == "Couldn't check for updates."
+  if text == WarmthConstants.upToDateNotice || text == WarmthConstants.updateCheckFailedNotice
     || text == WarmthConstants.noReleasePublishedNotice
   {
     return text

@@ -3,6 +3,8 @@ import Foundation
 enum WarmthConstants {
   static let bundleID = "io.github.freechie.warmth"
   static let noReleasePublishedNotice = "No release published."
+  static let updateCheckFailedNotice = "Couldn't check for updates."
+  static let upToDateNotice = "You're up to date."
   static let sliderMidpoint = 50
   static let minutesPerDay = 1440
   static let menuBarTitleSeconds: TimeInterval = 3

@@ -405,6 +405,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
   var isVisible: Bool { window?.isVisible == true }
   private var checkoutPollGeneration = 0
   private var addMacGeneration = 0
+  private var buttonLinks: [ObjectIdentifier: String] = [:]
   private var checkoutInitialUntil: String?
   private let rampProBadge = ProBadge(frame: .zero)
   // Setting the Full at picker to the ramp's minute must not save it.
@@ -756,7 +757,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
   }
 
   @objc private func openLink(_ sender: NSButton) {
-    guard let link = sender.identifier?.rawValue else { return }
+    guard let link = buttonLinks[ObjectIdentifier(sender)] else { return }
     openAllowed(link)
   }
 
@@ -1328,7 +1329,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     words.alignment = .leading
     words.spacing = 2
     let report = push("Report an Issue…", #selector(openLink(_:)), "Report an Issue")
-    report.identifier = NSUserInterfaceItemIdentifier("https://github.com/freechie/warmth/issues")
+    buttonLinks[ObjectIdentifier(report)] = "https://github.com/freechie/warmth/issues"
     let legal = NSStackView(views: [
       aboutFinePrint("Copyright 2026 John Richard Molina."),
       aboutFinePrint("Licensed under the Apache License 2.0."),
@@ -1491,7 +1492,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
   private func applyUpdateLine(_ line: UpdateLine) {
     let text = updateLineText(line)
     updateStatus.stringValue = text
-    updateDownload?.isHidden = !(text.hasPrefix("Version ") && text.hasSuffix(" is available."))
+    updateDownload?.isHidden = !isUpdateAvailableNotice(text)
   }
 
   private func showSavedUpdate() {
@@ -1569,7 +1570,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
       }
       let tag = try JSONDecoder().decode(Release.self, from: data).tagName
       let notice = updateNotice(local: local, remoteTag: tag)
-      guard notice != "Couldn't check for updates." else { return nil }
+      guard notice != WarmthConstants.updateCheckFailedNotice else { return nil }
       return notice
     } catch {
       settingsLog.error("update check failed: \(error.localizedDescription, privacy: .public)")
@@ -1633,7 +1634,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
 
   private func aboutLink(_ title: String, _ url: String) -> NSButton {
     let button = NSButton(title: title, target: self, action: #selector(openLink(_:)))
-    button.identifier = NSUserInterfaceItemIdentifier(url)
+    buttonLinks[ObjectIdentifier(button)] = url
     button.isBordered = false
     button.attributedTitle = NSAttributedString(
       string: title,

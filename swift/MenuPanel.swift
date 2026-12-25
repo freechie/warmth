@@ -1308,23 +1308,10 @@ final class MenuPanel: NSView {
     button.heightAnchor.constraint(equalToConstant: 30).isActive = true
   }
 
-  private func styleCheck(_ button: NSButton, title: String, image: NSImage?, on: Bool) {
+  private func styleCheck(_ button: MenuActionButton, title: String, image: NSImage?, on: Bool) {
     let color: NSColor = on ? .controlAccentColor : .labelColor
     button.setAccessibilityValue(on ? "On" : "Off")
-    if let actionButton = button as? MenuActionButton {
-      actionButton.setStyle(title: title, image: image, color: color)
-      return
-    }
-    button.image = image
-    button.imagePosition = .imageLeading
-    button.contentTintColor = color
-    button.attributedTitle = NSAttributedString(
-      string: "  \(title)",
-      attributes: [
-        .font: NSFont.systemFont(ofSize: NSFont.systemFontSize),
-        .foregroundColor: color,
-      ]
-    )
+    button.setStyle(title: title, image: image, color: color)
   }
 
   // [Night Shift] ........ [64%]

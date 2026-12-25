@@ -459,6 +459,7 @@ function withStore(change) {
 }
 
 const storeQueues = new Map();
+let localWebhookStripe = null;
 
 async function withStoreAsync(change) {
   const path = storeFile();
@@ -2112,7 +2113,10 @@ export function createApp(
           return;
         }
         const payload = await collect(req, WEBHOOK_MAX_BODY_BYTES);
-        const webhookStripe = stripe || new Stripe("sk_test_local", { apiVersion: stripeApiVersion });
+        if (!localWebhookStripe && !stripe) {
+          localWebhookStripe = new Stripe("sk_test_local", { apiVersion: stripeApiVersion });
+        }
+        const webhookStripe = stripe || localWebhookStripe;
         const event = webhookStripe.webhooks.constructEvent(
           payload,
           signature,

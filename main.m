@@ -572,6 +572,31 @@ static int runDoctor(void) {
   return failed == 0 ? 0 : 1;
 }
 
+static int runOptionCommand(int argc, const char *argv[], const char *cmd,
+                            const char *const *allowed, size_t allowedCount,
+                            const char *usageMsg, const char *failMsg,
+                            const char *unsupportedMsg) {
+  if (argc == 3) {
+    BOOL ok = NO;
+    for (size_t i = 0; i < allowedCount; i++) {
+      if (strcmp(argv[2], allowed[i]) == 0) {
+        ok = YES;
+        break;
+      }
+    }
+    if (!ok) {
+      fprintf(stderr, "%s\n", usageMsg);
+      return 1;
+    }
+  }
+  char line[32];
+  char reply[64];
+  snprintf(line, sizeof(line), "%s%s%s\n", cmd, argc == 2 ? "" : " ",
+           argc == 2 ? "" : argv[2]);
+  return finishReply(ask(line, reply, sizeof(reply)), reply, failMsg,
+                     unsupportedMsg);
+}
+
 int main(int argc, const char *argv[]) {
   @autoreleasepool {
     readHourCycle();
@@ -800,71 +825,30 @@ int main(int argc, const char *argv[]) {
           "x-apple.systempreferences:com.apple.Notifications-Settings.extension");
     }
 
+    static const char *const kScheduleArgs[] = {"off", "custom", "sunset"};
+    static const char *const kClockArgs[] = {"12", "24"};
+    static const char *const kOnOffArgs[] = {"on", "off"};
     if ((argc == 2 || argc == 3) && strcmp(argv[1], "schedule") == 0) {
-      if (argc == 3 && strcmp(argv[2], "off") != 0 &&
-          strcmp(argv[2], "custom") != 0 && strcmp(argv[2], "sunset") != 0) {
-        fprintf(stderr, "use off, custom, or sunset\n");
-        return 1;
-      }
-      char line[32];
-      char reply[64];
-      snprintf(line, sizeof(line), "schedule%s%s\n", argc == 2 ? "" : " ",
-               argc == 2 ? "" : argv[2]);
-      return finishReply(ask(line, reply, sizeof(reply)), reply,
-                         "failed to set the schedule", NULL);
+      return runOptionCommand(argc, argv, "schedule", kScheduleArgs, 3,
+                              "use off, custom, or sunset",
+                              "failed to set the schedule", NULL);
     }
-
     if ((argc == 2 || argc == 3) && strcmp(argv[1], "clock") == 0) {
-      if (argc == 3 && strcmp(argv[2], "12") != 0 && strcmp(argv[2], "24") != 0) {
-        fprintf(stderr, "use 12 or 24\n");
-        return 1;
-      }
-      char line[16];
-      char reply[64];
-      snprintf(line, sizeof(line), "clock%s%s\n", argc == 2 ? "" : " ",
-               argc == 2 ? "" : argv[2]);
-      return finishReply(ask(line, reply, sizeof(reply)), reply,
-                         "failed to set the clock", NULL);
+      return runOptionCommand(argc, argv, "clock", kClockArgs, 2,
+                              "use 12 or 24", "failed to set the clock", NULL);
     }
-
     if ((argc == 2 || argc == 3) && strcmp(argv[1], "login") == 0) {
-      if (argc == 3 && strcmp(argv[2], "on") != 0 && strcmp(argv[2], "off") != 0) {
-        fprintf(stderr, "use on or off\n");
-        return 1;
-      }
-      char line[16];
-      char reply[64];
-      snprintf(line, sizeof(line), "login%s%s\n", argc == 2 ? "" : " ",
-               argc == 2 ? "" : argv[2]);
-      return finishReply(ask(line, reply, sizeof(reply)), reply,
-                         "failed to set login", NULL);
+      return runOptionCommand(argc, argv, "login", kOnOffArgs, 2,
+                              "use on or off", "failed to set login", NULL);
     }
-
     if ((argc == 2 || argc == 3) && strcmp(argv[1], "dark") == 0) {
-      if (argc == 3 && strcmp(argv[2], "on") != 0 && strcmp(argv[2], "off") != 0) {
-        fprintf(stderr, "use on or off\n");
-        return 1;
-      }
-      char line[16];
-      char reply[64];
-      snprintf(line, sizeof(line), "dark%s%s\n", argc == 2 ? "" : " ",
-               argc == 2 ? "" : argv[2]);
-      return finishReply(ask(line, reply, sizeof(reply)), reply,
-                         "failed to set Dark mode", NULL);
+      return runOptionCommand(argc, argv, "dark", kOnOffArgs, 2,
+                              "use on or off", "failed to set Dark mode", NULL);
     }
-
     if ((argc == 2 || argc == 3) && strcmp(argv[1], "tone") == 0) {
-      if (argc == 3 && strcmp(argv[2], "on") != 0 && strcmp(argv[2], "off") != 0) {
-        fprintf(stderr, "use on or off\n");
-        return 1;
-      }
-      char line[16];
-      char reply[64];
-      snprintf(line, sizeof(line), "tone%s%s\n", argc == 2 ? "" : " ",
-               argc == 2 ? "" : argv[2]);
-      return finishReply(ask(line, reply, sizeof(reply)), reply,
-                         "failed to set True Tone",
-                         argc == 3 ? "True Tone is unavailable" : NULL);
+      return runOptionCommand(argc, argv, "tone", kOnOffArgs, 2,
+                              "use on or off", "failed to set True Tone",
+                              argc == 3 ? "True Tone is unavailable" : NULL);
     }
 
     if (argc != 2) {
