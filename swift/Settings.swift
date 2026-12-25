@@ -336,6 +336,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
   private var keyMonitor: Any?
   // Checkout in flight. Refresh keeps "Waiting for checkout…" while unlicensed.
   private var licenseHeld: LicenseLine?
+  private var seatNotice: LicenseLine?
   private var checkoutPollGeneration = 0
   private var checkoutInitialUntil: String?
   // Setting the Full at picker to the ramp's minute must not save it.
@@ -405,6 +406,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
   func windowWillClose(_ notification: Notification) {
     checkoutPollGeneration += 1
     licenseHeld = nil
+    seatNotice = nil
     buyButton.isEnabled = true
     stopRecording(resume: true)
     NSApp.setActivationPolicy(.accessory)
@@ -458,7 +460,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     maxValue.widthAnchor.constraint(equalToConstant: 40).isActive = true
     maxSlider.commitsOnRelease = true
     maxSlider.isContinuous = true
-    let sliderWidth = floor(480 - 20 - less.fittingSize.width - more.fittingSize.width - 40 - 24)
+    let sliderWidth = max(80, floor(480 - 20 - less.fittingSize.width - more.fittingSize.width - 40 - 24))
     maxSlider.widthAnchor.constraint(equalToConstant: sliderWidth).isActive = true
     let maxLine = NSStackView(views: [less, maxSlider, more, maxValue])
     maxLine.orientation = .horizontal
@@ -638,7 +640,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
   }
 
   @objc private func maxChanged(_ sender: ReleaseSlider) {
-    let value = sender.integerValue
+    let value = sender.snapToMid()
     maxValue.stringValue = "\(value)%"
     guard sender.shouldCommit else { return }
     onIntent?(.setMax(value))
@@ -672,6 +674,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     let generation = checkoutPollGeneration
     checkoutInitialUntil = rampPaidLicensed() ? (rampLicenseUntil() as String?) : nil
     licenseHeld = .waitingForCheckout
+    seatNotice = nil
     applyLicenseLine(.waitingForCheckout)
     DispatchQueue.global(qos: .userInitiated).async { [weak self] in
       var openURL: NSString?
@@ -927,9 +930,13 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
       licenseHeld = nil
       checkoutInitialUntil = nil
     }
-    let line = licenseHeld == .waitingForCheckout
-      ? LicenseLine.waitingForCheckout
-      : licenseLineToShow(
+    let line: LicenseLine
+    if licenseHeld == .waitingForCheckout {
+      line = .waitingForCheckout
+    } else if paid, let seatNotice {
+      line = seatNotice
+    } else {
+      line = licenseLineToShow(
         licensed: paid,
         until: until,
         renewingSoon: soon,
@@ -937,6 +944,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
         trialEnded: trialEnded,
         held: licenseHeld
       )
+    }
     applyLicenseLine(line)
     licensePitch?.isHidden = paid
     let showBuy = !paid || soon
@@ -946,6 +954,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     let macs = otherMacsShown(licensed: paid)
     addSection?.isHidden = !macs.addAnother
     if !paid {
+      seatNotice = nil
       seatCode.isHidden = true
       seatCode.stringValue = ""
     }
@@ -1167,11 +1176,15 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     if ok, let code, !code.isEmpty {
       seatCode.stringValue = code
       seatCode.isHidden = false
-      applyLicenseLine(.notice("Use this code on the other Mac.", .secondary))
+      let notice = LicenseLine.notice("Use this code on the other Mac.", .secondary)
+      seatNotice = notice
+      applyLicenseLine(notice)
       return
     }
     if let message, !message.isEmpty {
-      applyLicenseLine(.notice(message, .orange))
+      let notice = LicenseLine.notice(message, .orange)
+      seatNotice = notice
+      applyLicenseLine(notice)
     }
   }
 
@@ -1375,11 +1388,15 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     return Date().timeIntervalSince(stamp) > 60 * 60 * 24
   }
 
-  private func updateDate(_ date: Date) -> String {
+  private static let updateDateFormatter: DateFormatter = {
     let format = DateFormatter()
     format.dateStyle = .short
     format.timeStyle = .short
-    return format.string(from: date)
+    return format
+  }()
+
+  private func updateDate(_ date: Date) -> String {
+    Self.updateDateFormatter.string(from: date)
   }
 
   private static let updateAutoKey = "warmth.update.auto"

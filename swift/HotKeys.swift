@@ -108,14 +108,7 @@ final class WarmthHotKeys {
     }
     guard written > 0, written < buf.count else { return false }
     let url = URL(fileURLWithPath: Self.shortcutsPath)
-    do {
-      try FileManager.default.createDirectory(
-        at: url.deletingLastPathComponent(),
-        withIntermediateDirectories: true
-      )
-      try Data(bytes: buf, count: Int(written)).write(to: url, options: .atomic)
-      try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
-    } catch {
+    guard writeFileAtomic0600(Data(bytes: buf, count: Int(written)), to: url) else {
       return false
     }
     paused = false

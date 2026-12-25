@@ -21,14 +21,16 @@ private let log = Logger(subsystem: "io.github.freechie.warmth", category: "comm
 /// Owns warmthd.lock and warmthd.sock so the existing warmth command
 /// can talk to this app. Accept on a serial queue; handle on the main queue.
 final class CommandListener: @unchecked Sendable {
+  private static let maxClients = 8
   private var lockFD: Int32 = -1
   private var listenFD: Int32 = -1
+  private var acceptSource: DispatchSourceRead?
   private let acceptQueue = DispatchQueue(label: "io.github.freechie.warmth.command")
   private let clientQueue = DispatchQueue(
     label: "io.github.freechie.warmth.command.client",
     attributes: .concurrent
   )
-  private let clientLimit = DispatchSemaphore(value: 8)
+  private var activeClients = 0
   private let state = NSLock()
   private var running = false
   private var sockPath: String?
@@ -75,12 +77,16 @@ final class CommandListener: @unchecked Sendable {
     state.lock()
     running = false
     onLine = nil
+    let source = acceptSource
+    acceptSource = nil
     let fd = listenFD
     listenFD = -1
     let path = sockPath
     sockPath = nil
     state.unlock()
-    if fd >= 0 {
+    if let source {
+      source.cancel()
+    } else if fd >= 0 {
       shutdown(fd, SHUT_RDWR)
       close(fd)
     }
@@ -125,6 +131,10 @@ final class CommandListener: @unchecked Sendable {
     let fd = socket(AF_UNIX, SOCK_STREAM, 0)
     guard fd >= 0 else { return nil }
     _ = fcntl(fd, F_SETFD, FD_CLOEXEC)
+    let flags = fcntl(fd, F_GETFL, 0)
+    if flags >= 0 {
+      _ = fcntl(fd, F_SETFL, flags | O_NONBLOCK)
+    }
     var addr = sockaddr_un()
     addr.sun_family = sa_family_t(AF_UNIX)
     path.withCString { src in
@@ -171,44 +181,60 @@ final class CommandListener: @unchecked Sendable {
   }
 
   private func acceptLoop(fd: Int32) {
-    acceptQueue.async { [weak self] in
+    let source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: acceptQueue)
+    source.setEventHandler { [weak self] in
+      guard let self else { return }
       while true {
-        if let self {
-          self.state.lock()
-          let active = self.running
-          self.state.unlock()
-          if !active { break }
-        } else {
-          break
-        }
-        let client = accept(fd, nil, nil)
-        if client < 0 {
-          if errno == EINTR { continue }
-          break
-        }
-        _ = fcntl(client, F_SETFD, FD_CLOEXEC)
-        guard let self else {
-          close(client)
-          break
-        }
         self.state.lock()
         let active = self.running
         self.state.unlock()
-        guard active else {
+        guard active else { return }
+        let client = accept(fd, nil, nil)
+        if client < 0 {
+          if errno == EINTR || errno == ECONNABORTED { continue }
+          if errno == EAGAIN || errno == EWOULDBLOCK { return }
+          let err = errno
+          log.error("accept failed: errno \(err, privacy: .public)")
+          if err == EBADF || err == EINVAL {
+            source.cancel()
+          }
+          return
+        }
+        _ = fcntl(client, F_SETFD, FD_CLOEXEC)
+        self.state.lock()
+        let stillActive = self.running
+        let canAccept = stillActive && self.activeClients < Self.maxClients
+        if canAccept {
+          self.activeClients += 1
+        }
+        self.state.unlock()
+        guard canAccept else {
           close(client)
-          break
+          if !stillActive { return }
+          continue
         }
         self.clientQueue.async { [weak self] in
           guard let self else {
             close(client)
             return
           }
-          self.clientLimit.wait()
-          defer { self.clientLimit.signal() }
+          defer {
+            self.state.lock()
+            self.activeClients -= 1
+            self.state.unlock()
+          }
           self.serve(client: client)
         }
       }
     }
+    source.setCancelHandler {
+      shutdown(fd, SHUT_RDWR)
+      close(fd)
+    }
+    state.lock()
+    acceptSource = source
+    state.unlock()
+    source.resume()
   }
 
   private func serve(client: Int32) {
@@ -245,7 +271,7 @@ final class CommandListener: @unchecked Sendable {
     }
     guard used > 0 else { return }
     buf[used] = 0
-    guard let nl = nlIndex, nl > 0 else {
+    guard let nl = nlIndex, nl > 0, !buf[0..<nl].contains(0) else {
       _ = "failed\n".withCString { write(client, $0, 7) }
       return
     }

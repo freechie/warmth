@@ -40,7 +40,9 @@ BOOL rampTrialStarted(void);
 BOOL rampTrialActive(void);
 int rampTrialDaysLeft(void);
 NSString *rampTrialUntil(void);
+#if defined(WARMTH_TEST_KEYS) || defined(WARMTH_UNIT_TESTS)
 void useTrialTodayForTests(NSString *day);
+#endif
 BOOL installRampLicense(NSString *token);
 NSString *rampLicenseUntilToken(NSString *token);
 NSString *rampLicenseUntil(void);
@@ -104,4 +106,6 @@ int rampTakeLicenseUpdate(NSString **stdoutLine, NSString **stderrLine);
 // report it.
 NSString *rampHeldPurchaseMessage(NSInteger status, NSData *body);
 NSString *rampOffer(void);
+#if defined(WARMTH_TEST_KEYS) || defined(WARMTH_UNIT_TESTS)
 void useRampPublicKeyForTests(const uint8_t *key);
+#endif

@@ -54,21 +54,21 @@ static NSString *appBinary(void) {
   return nil;
 }
 
-static BOOL startDaemon(void) {
+static pid_t startDaemon(void) {
   NSString *daemon = appBinary();
   if (daemon == nil) {
-    return NO;
+    return -1;
   }
   posix_spawnattr_t attr;
   posix_spawn_file_actions_t actions;
   pid_t pid = 0;
   if (posix_spawnattr_init(&attr) != 0) {
-    return NO;
+    return -1;
   }
   posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETSID);
   if (posix_spawn_file_actions_init(&actions) != 0) {
     posix_spawnattr_destroy(&attr);
-    return NO;
+    return -1;
   }
   posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY,
                                    0);
@@ -81,7 +81,7 @@ static BOOL startDaemon(void) {
                        argv, environ);
   posix_spawn_file_actions_destroy(&actions);
   posix_spawnattr_destroy(&attr);
-  return rc == 0;
+  return rc == 0 ? pid : -1;
 }
 
 static const int kReplyTimeout = 2;
@@ -179,7 +179,8 @@ static int ask(const char *line, char *reply, size_t cap) {
   if (sent != -1) {
     return sent;
   }
-  if (!startDaemon()) {
+  pid_t pid = startDaemon();
+  if (pid <= 0) {
     return -1;
   }
   for (int i = 0; i < 50; i++) {
@@ -187,6 +188,10 @@ static int ask(const char *line, char *reply, size_t cap) {
     sent = talk(line, reply, cap);
     if (sent != -1) {
       return sent;
+    }
+    int status = 0;
+    if (waitpid(pid, &status, WNOHANG) == pid) {
+      return talk(line, reply, cap);
     }
   }
   return -1;
@@ -201,9 +206,10 @@ static void printReply(const char *reply) {
   printf("%s\n", reply);
 }
 
-static int finishReply(int sent, const char *reply, const char *failText, BOOL setting) {
-  if (sent == 0 && setting && strcmp(reply, "unsupported") == 0) {
-    fprintf(stderr, "True Tone is unavailable\n");
+static int finishReply(int sent, const char *reply, const char *failText,
+                       const char *unsupportedText) {
+  if (sent == 0 && unsupportedText && strcmp(reply, "unsupported") == 0) {
+    fprintf(stderr, "%s\n", unsupportedText);
     return 1;
   }
   if (sent == 0 && strcmp(reply, "approval") == 0) {
@@ -283,7 +289,7 @@ static void help(void) {
       "  warmth license secret [--replace]\n"
       "                         Enter the install secret support gave you\n"
 
-      "  warmth buy             Pay for a year of the ramp\n"
+      "  warmth buy             Buy a lifetime license for the ramp\n"
       "  warmth schedule        Show off, custom, or sunset\n"
       "  warmth schedule custom\n"
       "                         Use a Custom schedule\n"
@@ -634,7 +640,7 @@ int main(int argc, const char *argv[]) {
       snprintf(line, sizeof(line), "schedule%s%s\n", argc == 2 ? "" : " ",
                argc == 2 ? "" : argv[2]);
       return finishReply(ask(line, reply, sizeof(reply)), reply,
-                         "failed to set the schedule", argc == 3);
+                         "failed to set the schedule", NULL);
     }
 
     if ((argc == 2 || argc == 3) && strcmp(argv[1], "clock") == 0) {
@@ -647,7 +653,7 @@ int main(int argc, const char *argv[]) {
       snprintf(line, sizeof(line), "clock%s%s\n", argc == 2 ? "" : " ",
                argc == 2 ? "" : argv[2]);
       return finishReply(ask(line, reply, sizeof(reply)), reply,
-                         "failed to set the clock", argc == 3);
+                         "failed to set the clock", NULL);
     }
 
     if ((argc == 2 || argc == 3) && strcmp(argv[1], "login") == 0) {
@@ -660,7 +666,7 @@ int main(int argc, const char *argv[]) {
       snprintf(line, sizeof(line), "login%s%s\n", argc == 2 ? "" : " ",
                argc == 2 ? "" : argv[2]);
       return finishReply(ask(line, reply, sizeof(reply)), reply,
-                         "failed to set login", argc == 3);
+                         "failed to set login", NULL);
     }
 
     if ((argc == 2 || argc == 3) && strcmp(argv[1], "dark") == 0) {
@@ -673,7 +679,7 @@ int main(int argc, const char *argv[]) {
       snprintf(line, sizeof(line), "dark%s%s\n", argc == 2 ? "" : " ",
                argc == 2 ? "" : argv[2]);
       return finishReply(ask(line, reply, sizeof(reply)), reply,
-                         "failed to set Dark mode", argc == 3);
+                         "failed to set Dark mode", NULL);
     }
 
     if ((argc == 2 || argc == 3) && strcmp(argv[1], "tone") == 0) {
@@ -686,7 +692,8 @@ int main(int argc, const char *argv[]) {
       snprintf(line, sizeof(line), "tone%s%s\n", argc == 2 ? "" : " ",
                argc == 2 ? "" : argv[2]);
       return finishReply(ask(line, reply, sizeof(reply)), reply,
-                         "failed to set True Tone", argc == 3);
+                         "failed to set True Tone",
+                         argc == 3 ? "True Tone is unavailable" : NULL);
     }
 
     if (argc != 2) {

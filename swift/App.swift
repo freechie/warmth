@@ -1,6 +1,9 @@
 import AppKit
 import CNightshift
+import os
 import ServiceManagement
+
+private let appLog = Logger(subsystem: "io.github.freechie.warmth", category: "app")
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
@@ -141,13 +144,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let service = SMAppService.mainApp
         do {
           if on { try service.register() } else { try service.unregister() }
-        } catch {}
+        } catch {
+          appLog.error("SMAppService \(on ? "register" : "unregister", privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
+        }
         if service.status == .requiresApproval { return "approval" }
         if (service.status == .enabled) != on { return "failed" }
         return on ? "on" : "off"
       }
     )
-    show(menuFacade.snapshot())
+    let mutates = line != "status" && line != "schedule" && line != "clock" && line != "login" && line != "dark" && line != "tone"
+    if mutates {
+      show(menuFacade.snapshot())
+    }
     return reply
   }
 

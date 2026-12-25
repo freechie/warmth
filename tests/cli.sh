@@ -215,6 +215,7 @@ replies = {
 if os.path.exists(sock_path):
     os.unlink(sock_path)
 s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+s.settimeout(5)
 s.bind(sock_path)
 s.listen(8)
 for _ in range(len(replies)):

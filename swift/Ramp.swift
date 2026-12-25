@@ -101,6 +101,7 @@ struct RampSettings: Equatable {
 /// Reset together when the schedule start changes.
 private struct Tonight: Equatable {
   var scheduleStart: Minute?
+  var scheduleEnd: Minute?
   /// Tonight's resolved Full at.
   var fullAt: Minute?
   /// arm() already ran for this start.
@@ -139,6 +140,7 @@ final class RampEngine {
 
   private(set) var phase: RampPhase = .idle
   private(set) var settings: RampSettings
+  private(set) var lastTickReading: WarmthReading?
   /// The strength this engine last wrote. A different reading is a manual change.
   private var applied: Int?
   private var tonight = Tonight()
@@ -275,6 +277,7 @@ final class RampEngine {
 
   /// The 60s timer.
   func tick() {
+    lastTickReading = nil
     guard let status = hardware.nightShift() else { return }
     guard isLicensed else {
       if phase != .idle { clear() }
@@ -291,9 +294,9 @@ final class RampEngine {
     }
     loggedSchedule = false
     guard let now = hardware.minuteNow() else { return }
-    if tonight.scheduleStart != window.start {
-      // Unlike clear(), keeps applied: a new start is not a manual change.
-      tonight = Tonight(scheduleStart: window.start)
+    if tonight.scheduleStart != window.start || tonight.scheduleEnd != window.end {
+      // Unlike clear(), keeps applied: a new start or end is not a manual change.
+      tonight = Tonight(scheduleStart: window.start, scheduleEnd: window.end)
       phase = .idle
     }
 
@@ -302,10 +305,12 @@ final class RampEngine {
         guard status.enabled else {
           phase = .suspended
           applied = nil
+          lastTickReading = .off
           return
         }
         guard let current = hardware.strength() else { return }
         glideStep(now, glide, current: current, end: window.end, early: true)
+        lastTickReading = reading(strength: applied ?? current, enabled: true)
         return
       }
       clear()
@@ -322,18 +327,27 @@ final class RampEngine {
     guard status.enabled else {
       phase = .suspended
       applied = nil
+      lastTickReading = .off
       return
     }
     guard let current = hardware.strength() else { return }
     if phase == .suspended || (phase == .idle && settings.max == nil) {
-      guard adoptCurrentMax(current) else { return }
+      guard adoptCurrentMax(current) else {
+        lastTickReading = reading(strength: current, enabled: true)
+        return
+      }
       ensureFullAt(window, now: now)
       retarget(now, from: current, end: window.end)
+      lastTickReading = reading(strength: applied ?? current, enabled: true)
       return
     }
     if phase == .idle { beginEvening(window, now: now) }
-    guard let glide = phase.glide else { return }
+    guard let glide = phase.glide else {
+      lastTickReading = reading(strength: current, enabled: true)
+      return
+    }
     glideStep(now, glide, current: current, end: window.end, early: false)
+    lastTickReading = reading(strength: applied ?? current, enabled: true)
   }
 
   /// The Max slider.
@@ -432,7 +446,7 @@ final class RampEngine {
       ? now
       : Minute(nsGlideEnd(now.c, end.c, Int32(tonight.fullAt?.value ?? -1), Int32(Self.glideMinutes))) ?? now
     let glide = Glide(from: now, value: from, to: to)
-    applied = from
+    applied = Swift.min(Swift.max(value, 0), 100)
     phase = early ? .early(glide) : .gliding(glide)
     announce(now)
   }

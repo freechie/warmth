@@ -256,7 +256,8 @@ final class ReleaseSlider: NSSlider {
   // continuous action applies. Release-only sliders (Ramp Max) keep the gate.
   var shouldCommit: Bool {
     if commitsOnRelease {
-      return releasing || NSApp.currentEvent?.type == .keyDown
+      guard let type = NSApp.currentEvent?.type else { return true }
+      return releasing || type == .keyDown || type == .scrollWheel
     }
     return true
   }
@@ -329,6 +330,7 @@ final class MenuHairline: NSView {
 
 final class ProBadge: NSView {
   private let label = NSTextField(labelWithString: "PRO")
+  private var lastHeight: CGFloat = -1
 
   override init(frame frameRect: NSRect) {
     super.init(frame: frameRect)
@@ -367,7 +369,10 @@ final class ProBadge: NSView {
 
   override func layout() {
     super.layout()
-    needsDisplay = true
+    if bounds.height != lastHeight {
+      lastHeight = bounds.height
+      needsDisplay = true
+    }
   }
 }
 
@@ -665,9 +670,11 @@ final class DisclosureBody: NSView {
 
   override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
-    guard window == nil else { return }
+    guard window == nil, pump != nil else { return }
     pump?.invalidate()
     pump = nil
+    heightConstraint.constant = animatingTo
+    relayout = nil
   }
 
   @objc private func stepAnimation() {

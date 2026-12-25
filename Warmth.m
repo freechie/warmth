@@ -263,6 +263,8 @@ void readHourCycle(void) {
 
 static BOOL ensureSupportDir(void);
 
+static BOOL writeSupportFileAtomic(NSString *path, NSString *text);
+
 BOOL writeHourCycle(int cycle) {
   if (cycle != 12 && cycle != 24) {
     return NO;
@@ -271,16 +273,9 @@ BOOL writeHourCycle(int cycle) {
     return NO;
   }
   NSString *text = [NSString stringWithFormat:@"%d\n", cycle];
-  if (![text writeToFile:clockPath()
-               atomically:YES
-                 encoding:NSUTF8StringEncoding
-                    error:NULL]) {
+  if (!writeSupportFileAtomic(clockPath(), text)) {
     return NO;
   }
-  [[NSFileManager defaultManager]
-      setAttributes:@{NSFilePosixPermissions : @0600}
-           ofItemAtPath:clockPath()
-                  error:NULL];
   @synchronized(tokenLock()) {
     gHourCycle = cycle;
   }
@@ -292,6 +287,7 @@ static const uint8_t kRampPublicKey[32] = {
     0xdd, 0x1d, 0x25, 0xab, 0x87, 0x76, 0xfd, 0xad, 0xf9, 0x85, 0xe3,
     0xb0, 0x71, 0x8c, 0x0a, 0x71, 0x5e, 0x33, 0x08, 0x44, 0xe2};
 
+#if defined(WARMTH_TEST_KEYS) || defined(WARMTH_UNIT_TESTS)
 static uint8_t gTestRampKey[32];
 static BOOL gUseTestRampKey = NO;
 
@@ -299,13 +295,16 @@ static void forgetVerifiedTokens(void);
 
 void useRampPublicKeyForTests(const uint8_t *key) {
   forgetVerifiedTokens();
-  if (key == NULL) {
-    gUseTestRampKey = NO;
-    return;
+  @synchronized(tokenLock()) {
+    if (key == NULL) {
+      gUseTestRampKey = NO;
+      return;
+    }
+    memcpy(gTestRampKey, key, sizeof(gTestRampKey));
+    gUseTestRampKey = YES;
   }
-  memcpy(gTestRampKey, key, sizeof(gTestRampKey));
-  gUseTestRampKey = YES;
 }
+#endif
 
 #ifdef WARMTH_TEST_KEYS
 // Test builds only (make warmth-testkey, used by server/prove.js): the
@@ -453,7 +452,14 @@ static const uint8_t *rampPublicKey(void) {
 #ifdef WARMTH_TEST_KEYS
   useTestKeyFromEnvironment();
 #endif
-  return gUseTestRampKey ? gTestRampKey : kRampPublicKey;
+#if defined(WARMTH_TEST_KEYS) || defined(WARMTH_UNIT_TESTS)
+  @synchronized(tokenLock()) {
+    if (gUseTestRampKey) {
+      return gTestRampKey;
+    }
+  }
+#endif
+  return kRampPublicKey;
 }
 
 // Tokens whose signature already checked out, so the ramp tick, the menu
@@ -539,6 +545,7 @@ static NSString *readCachedSupportFile(NSString *name, NSString * __strong *slot
   }
 }
 
+#if defined(WARMTH_TEST_KEYS) || defined(WARMTH_UNIT_TESTS)
 static void forgetVerifiedTokens(void) {
   @synchronized(tokenLock()) {
     gVerifiedTokens = nil;
@@ -548,6 +555,7 @@ static void forgetVerifiedTokens(void) {
     gCachedServerTimeText = nil;
   }
 }
+#endif
 
 static BOOL tokenVerifiedBefore(NSString *token) {
   @synchronized(tokenLock()) {
@@ -652,16 +660,11 @@ BOOL installRampLicense(NSString *token) {
   if (!ensureSupportDir()) {
     return NO;
   }
-  NSString *saved = [trimmed stringByAppendingString:@"\n"];
-  if (![saved writeToFile:licensePath()
-                atomically:YES
-                  encoding:NSUTF8StringEncoding
-                     error:NULL]) {
+  if (!writeSupportFileAtomic(licensePath(), [trimmed stringByAppendingString:@"\n"])) {
     return NO;
   }
-  BOOL ok = chmod(licensePath().fileSystemRepresentation, S_IRUSR | S_IWUSR) == 0;
   invalidateHotFileCache();
-  return ok;
+  return YES;
 }
 
 static NSString *tokenPayload(NSString *token) {
@@ -707,7 +710,8 @@ BOOL rampLicenseNeedsRefresh(void) {
     return YES;
   }
   NSString *payload = tokenPayload(cachedLicenseText());
-  if (payload == nil) {
+  NSString *day = payload != nil ? rampPayloadDay(payload, rampInstallID()) : nil;
+  if (day == nil) {
     if (rampTrialDaysLeft() > 0) {
       long long server = rampSavedServerTime();
       NSString *serverDay = server > 0 ? formatUTCDay((time_t)server) : nil;
@@ -718,8 +722,7 @@ BOOL rampLicenseNeedsRefresh(void) {
     }
     return NO;
   }
-  NSString *day = rampPayloadDay(payload, rampInstallID());
-  return day != nil && !rampDayCurrent(day);
+  return !rampDayCurrent(day);
 }
 
 BOOL rampSaveNewerLicense(NSString *token) {
@@ -793,15 +796,11 @@ BOOL rampSaveServerTime(NSString *token) {
     return NO;
   }
   NSString *path = [supportDir() stringByAppendingPathComponent:@"server-time"];
-  if (![[trimmed stringByAppendingString:@"\n"] writeToFile:path
-                                                  atomically:YES
-                                                    encoding:NSUTF8StringEncoding
-                                                       error:NULL]) {
+  if (!writeSupportFileAtomic(path, [trimmed stringByAppendingString:@"\n"])) {
     return NO;
   }
-  BOOL ok = chmod(path.fileSystemRepresentation, S_IRUSR | S_IWUSR) == 0;
   invalidateHotFileCache();
-  return ok;
+  return YES;
 }
 
 // N3: the install ID and secret are created once and never replaced. A
@@ -824,6 +823,34 @@ static BOOL writeAll(int fd, const void *buf, size_t len) {
       return NO;
     }
     done += (size_t)n;
+  }
+  return YES;
+}
+
+static BOOL writeSupportFileAtomic(NSString *path, NSString *text) {
+  if (path == nil || text == nil) {
+    return NO;
+  }
+  NSData *bytes = [text dataUsingEncoding:NSUTF8StringEncoding];
+  if (bytes == nil) {
+    return NO;
+  }
+  NSString *tmp = [path stringByAppendingFormat:@".%d.%@.new", (int)getpid(),
+                                                [NSUUID UUID].UUIDString];
+  int fd = open(tmp.fileSystemRepresentation, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC,
+                S_IRUSR | S_IWUSR);
+  if (fd < 0) {
+    return NO;
+  }
+  BOOL wrote = writeAll(fd, bytes.bytes, bytes.length) && fsync(fd) == 0;
+  close(fd);
+  if (!wrote) {
+    unlink(tmp.fileSystemRepresentation);
+    return NO;
+  }
+  if (rename(tmp.fileSystemRepresentation, path.fileSystemRepresentation) != 0) {
+    unlink(tmp.fileSystemRepresentation);
+    return NO;
   }
   return YES;
 }
@@ -884,6 +911,7 @@ static NSString *readOrCreateOnce(NSString *name, BOOL (^valid)(NSString *),
 }
 
 static const NSInteger kRampTrialDays = 14;
+#if defined(WARMTH_TEST_KEYS) || defined(WARMTH_UNIT_TESTS)
 static NSString *gTestTrialToday;
 
 void useTrialTodayForTests(NSString *day) {
@@ -891,13 +919,16 @@ void useTrialTodayForTests(NSString *day) {
     gTestTrialToday = [day copy];
   }
 }
+#endif
 
 static NSString *trialToday(void) {
+#if defined(WARMTH_TEST_KEYS) || defined(WARMTH_UNIT_TESTS)
   @synchronized(tokenLock()) {
     if (gTestTrialToday != nil) {
       return gTestTrialToday;
     }
   }
+#endif
   return rampToday();
 }
 
@@ -1074,10 +1105,10 @@ BOOL rampSaveInstallSecret(NSString *value, BOOL replace, NSString **error) {
       return NO;
     }
     NSString *path = [supportDir() stringByAppendingPathComponent:@"install-secret"];
-    NSString *tmp = [path stringByAppendingFormat:@".%d.new", (int)getpid()];
+    NSString *tmp = [path stringByAppendingFormat:@".%d.%@.new", (int)getpid(),
+                                                  [NSUUID UUID].UUIDString];
     BOOL saved = NO;
     if (ensureSupportDir()) {
-      unlink(tmp.fileSystemRepresentation);
       int fd = open(tmp.fileSystemRepresentation, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC,
                     S_IRUSR | S_IWUSR);
       if (fd >= 0) {
@@ -1148,8 +1179,13 @@ static NSString *checkedOrigin(NSString *origin) {
 }
 
 NSString *rampServerOrigin(void) {
+#if defined(WARMTH_TEST_KEYS) || defined(WARMTH_UNIT_TESTS)
   NSString *saved = checkedOrigin(readSupportFile(@"server"));
-  return saved != nil ? saved : checkedOrigin(@WARMTH_LICENSE_SERVER);
+  if (saved != nil) {
+    return saved;
+  }
+#endif
+  return checkedOrigin(@WARMTH_LICENSE_SERVER);
 }
 
 NSURL *rampPurchasePage(NSString *url) {
@@ -1187,10 +1223,56 @@ BOOL rampPurchaseURLAllowed(NSString *url) {
 // Review v2: license-server requests never follow a redirect, so the
 // X-Warmth-Secret header only ever goes to the checked origin. The 3xx
 // itself comes back as the answer, which every caller treats as a failure.
-@interface RampNoRedirects : NSObject <NSURLSessionTaskDelegate>
+static const NSUInteger kMaxLicenseResponseBytes = 65536;
+
+@interface RampTaskState : NSObject
+@property(nonatomic, strong) NSMutableData *data;
+@property(nonatomic, strong) NSHTTPURLResponse *response;
+@property(nonatomic, strong) NSError *error;
+@property(nonatomic, assign) BOOL tooLarge;
+@property(nonatomic, strong) dispatch_semaphore_t gate;
 @end
 
-@implementation RampNoRedirects
+@implementation RampTaskState
+@end
+
+@interface RampNoRedirects : NSObject <NSURLSessionDataDelegate>
+- (void)registerState:(RampTaskState *)state forTask:(NSURLSessionTask *)task;
+@end
+
+@implementation RampNoRedirects {
+  NSMutableDictionary<NSNumber *, RampTaskState *> *_states;
+}
+
+- (instancetype)init {
+  self = [super init];
+  if (self) {
+    _states = [NSMutableDictionary dictionary];
+  }
+  return self;
+}
+
+- (void)registerState:(RampTaskState *)state forTask:(NSURLSessionTask *)task {
+  @synchronized(_states) {
+    _states[@(task.taskIdentifier)] = state;
+  }
+}
+
+- (RampTaskState *)stateForTask:(NSURLSessionTask *)task {
+  @synchronized(_states) {
+    return _states[@(task.taskIdentifier)];
+  }
+}
+
+- (RampTaskState *)takeStateForTask:(NSURLSessionTask *)task {
+  @synchronized(_states) {
+    NSNumber *key = @(task.taskIdentifier);
+    RampTaskState *state = _states[key];
+    [_states removeObjectForKey:key];
+    return state;
+  }
+}
+
 - (void)URLSession:(NSURLSession *)session
                           task:(NSURLSessionTask *)task
     willPerformHTTPRedirection:(NSHTTPURLResponse *)response
@@ -1202,7 +1284,62 @@ BOOL rampPurchaseURLAllowed(NSString *url) {
   (void)request;
   completionHandler(nil);
 }
+
+- (void)URLSession:(NSURLSession *)session
+              dataTask:(NSURLSessionDataTask *)dataTask
+    didReceiveResponse:(NSURLResponse *)response
+     completionHandler:(void (^)(NSURLSessionResponseDisposition))completionHandler {
+  (void)session;
+  RampTaskState *state = [self stateForTask:dataTask];
+  if ([response isKindOfClass:[NSHTTPURLResponse class]]) {
+    state.response = (NSHTTPURLResponse *)response;
+  }
+  if (response.expectedContentLength > (long long)kMaxLicenseResponseBytes) {
+    state.tooLarge = YES;
+    completionHandler(NSURLSessionResponseCancel);
+    return;
+  }
+  completionHandler(NSURLSessionResponseAllow);
+}
+
+- (void)URLSession:(NSURLSession *)session
+          dataTask:(NSURLSessionDataTask *)dataTask
+    didReceiveData:(NSData *)data {
+  (void)session;
+  RampTaskState *state = [self stateForTask:dataTask];
+  if (state == nil || state.tooLarge) {
+    return;
+  }
+  if (data.length > kMaxLicenseResponseBytes - state.data.length) {
+    state.tooLarge = YES;
+    state.data = nil;
+    [dataTask cancel];
+    return;
+  }
+  [state.data appendData:data];
+}
+
+- (void)URLSession:(NSURLSession *)session
+                    task:(NSURLSessionTask *)task
+    didCompleteWithError:(NSError *)error {
+  (void)session;
+  RampTaskState *state = [self takeStateForTask:task];
+  if (state == nil) {
+    return;
+  }
+  state.error = error;
+  dispatch_semaphore_signal(state.gate);
+}
 @end
+
+static RampNoRedirects *licenseDelegate(void) {
+  static RampNoRedirects *delegate = nil;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    delegate = [[RampNoRedirects alloc] init];
+  });
+  return delegate;
+}
 
 static NSURLSession *licenseSession(void) {
   static NSURLSession *session = nil;
@@ -1210,7 +1347,7 @@ static NSURLSession *licenseSession(void) {
   dispatch_once(&once, ^{
     session = [NSURLSession
         sessionWithConfiguration:[NSURLSessionConfiguration ephemeralSessionConfiguration]
-                        delegate:[[RampNoRedirects alloc] init]
+                        delegate:licenseDelegate()
                    delegateQueue:nil];
   });
   return session;
@@ -1235,43 +1372,30 @@ static NSData *httpJSON(NSString *method, NSString *urlString, NSData *body,
   if (secret != nil) {
     [request setValue:secret forHTTPHeaderField:@"X-Warmth-Secret"];
   }
-  dispatch_semaphore_t gate = dispatch_semaphore_create(0);
-  __block NSData *data = nil;
-  __block NSInteger code = 0;
-  __block NSString *time = nil;
-  __block NSError *failed = nil;
-  NSURLSessionDataTask *task = [licenseSession()
-      dataTaskWithRequest:request
-        completionHandler:^(NSData *received, NSURLResponse *response, NSError *error) {
-          failed = error;
-          if (error == nil) {
-            data = received;
-            if ([response isKindOfClass:[NSHTTPURLResponse class]]) {
-              code = ((NSHTTPURLResponse *)response).statusCode;
-              time = [(NSHTTPURLResponse *)response valueForHTTPHeaderField:@"X-Warmth-Time"];
-            }
-          }
-          dispatch_semaphore_signal(gate);
-        }];
+  RampTaskState *state = [[RampTaskState alloc] init];
+  state.data = [NSMutableData data];
+  state.gate = dispatch_semaphore_create(0);
+  NSURLSessionDataTask *task = [licenseSession() dataTaskWithRequest:request];
+  [licenseDelegate() registerState:state forTask:task];
   [task resume];
   BOOL timedOut =
-      dispatch_semaphore_wait(gate, dispatch_time(DISPATCH_TIME_NOW, 20 * NSEC_PER_SEC)) != 0;
+      dispatch_semaphore_wait(state.gate, dispatch_time(DISPATCH_TIME_NOW, 20 * NSEC_PER_SEC)) != 0;
   if (timedOut) {
     [task cancel];
   }
-  if (timedOut || failed != nil) {
+  if (timedOut || state.tooLarge || state.error != nil) {
     if (status != NULL) {
       *status = -1;
     }
     return nil;
   }
   if (status != NULL) {
-    *status = code;
+    *status = state.response != nil ? state.response.statusCode : 0;
   }
   if (serverTime != NULL) {
-    *serverTime = time;
+    *serverTime = [state.response valueForHTTPHeaderField:@"X-Warmth-Time"];
   }
-  return data;
+  return state.data;
 }
 
 static NSString *unlockedLine(void) {

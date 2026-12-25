@@ -46,8 +46,7 @@ all: warmth $(SWIFT_APP)/Contents/MacOS/warmth-swift
 debug:
 	$(MAKE) DEBUG=1 all
 
-test: socket-main-check secret-scan workspace-open-check warmth warmth-tests logic-tests server-test license-server-check warmth-swift swift-tests
-	./socket-main-check
+test: secret-scan workspace-open-check warmth warmth-tests logic-tests server-test license-server-check warmth-swift swift-tests
 	./warmth-tests
 	./logic-tests
 	./swift-tests
@@ -66,13 +65,6 @@ secret-scan:
 workspace-open-check:
 	sh scripts/check-workspace-open.sh
 
-# glibc with -std=c11 declares mkdtemp only when _POSIX_C_SOURCE is at least
-# 200809L. Apple's headers hide mkdtemp when that macro is set, so Darwin
-# leaves it off. The check itself is unchanged. Self-test only: accept() now
-# lives in CommandListener.swift, which this C checker does not parse.
-socket-main-check: tests/socket-main-check.c
-	cc -std=c11 -Wall -Wextra -Werror $(if $(filter Darwin,$(shell uname -s)),,-D_POSIX_C_SOURCE=200809L) -o $@ tests/socket-main-check.c
-
 # The license server's tests: test.js needs only Node; prove.js also runs
 # the license command of warmth-testkey. Both sign with a throwaway key.
 server-test: warmth-testkey
@@ -84,7 +76,7 @@ warmth: main.m $(SHARED) $(LOGIC) $(LICENSE_STAMP)
 	clang $(CFLAGS) $(SERVER_FLAGS) $(LDLIBS) -o $@ main.m Warmth.m WarmthLogic.m
 
 warmth-tests: tests/check.m $(SHARED) $(LOGIC)
-	clang $(CFLAGS) -I. $(LDLIBS) -o $@ tests/check.m Warmth.m WarmthLogic.m
+	clang $(CFLAGS) -DWARMTH_UNIT_TESTS -I. $(LDLIBS) -o $@ tests/check.m Warmth.m WarmthLogic.m
 
 logic-tests: tests/logic.m $(LOGIC)
 	clang $(CFLAGS) -I. -o $@ tests/logic.m WarmthLogic.m
@@ -150,7 +142,7 @@ package: license-server-check
 
 clean:
 	rm -rf warmth nightshift warmth-tests nightshift-tests logic-tests warmth-testkey nightshift-testkey \
-	    socket-main-check license-server-check $(LICENSE_STAMP) $(DIST) \
+	    license-server-check $(LICENSE_STAMP) $(DIST) \
 	    warmth-swift nightshift-swift swift-tests $(SWIFT_APP) Nightshift.app build
 
 # Turns on scripts/hooks (the pre-commit secret scan) for this clone.

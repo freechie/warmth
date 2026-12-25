@@ -126,7 +126,11 @@ private final class MenuBarPrefsCache: @unchecked Sendable {
     {
       return cachedText
     }
-    let text = (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
+    guard let text = try? String(contentsOfFile: path, encoding: .utf8) else {
+      valid = false
+      cachedText = ""
+      return ""
+    }
     valid = true
     ino = st.st_ino
     size = st.st_size
@@ -164,23 +168,56 @@ func menuBarSetTint(_ tint: BarTint) -> Bool {
   menuBarSet("tint", barTintText(tint))
 }
 
-private func menuBarSet(_ key: String, _ value: String) -> Bool {
-  let path = menuBarPrefsFile()
-  let url = URL(fileURLWithPath: path)
-  let existing = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
-  let text = menuBarText(setting: key, value: value, in: existing)
+func writeFileAtomic0600(_ data: Data, to url: URL) -> Bool {
+  let fm = FileManager.default
   do {
-    try FileManager.default.createDirectory(
-      at: url.deletingLastPathComponent(),
-      withIntermediateDirectories: true
-    )
-    try Data(text.utf8).write(to: url, options: .atomic)
-    try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
-    MenuBarPrefsCache.shared.invalidate()
-    return true
+    try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
   } catch {
     return false
   }
+  let tmp = url.path + ".\(getpid()).\(UUID().uuidString).new"
+  let fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, S_IRUSR | S_IWUSR)
+  guard fd >= 0 else { return false }
+  let wrote = data.withUnsafeBytes { raw -> Bool in
+    guard let base = raw.baseAddress else { return raw.isEmpty }
+    var done = 0
+    while done < raw.count {
+      let n = write(fd, base.advanced(by: done), raw.count - done)
+      if n < 0 {
+        if errno == EINTR { continue }
+        return false
+      }
+      if n == 0 { return false }
+      done += n
+    }
+    return true
+  } && fsync(fd) == 0
+  close(fd)
+  guard wrote, rename(tmp, url.path) == 0 else {
+    unlink(tmp)
+    return false
+  }
+  return true
+}
+
+private func menuBarSet(_ key: String, _ value: String) -> Bool {
+  let path = menuBarPrefsFile()
+  let url = URL(fileURLWithPath: path)
+  let existing: String
+  if FileManager.default.fileExists(atPath: path) {
+    guard let read = try? String(contentsOf: url, encoding: .utf8) else {
+      return false
+    }
+    existing = read
+  } else {
+    existing = ""
+  }
+  let text = menuBarText(setting: key, value: value, in: existing)
+  guard writeFileAtomic0600(Data(text.utf8), to: url) else {
+    return false
+  }
+  MenuBarPrefsCache.shared.invalidate()
+  return true
 }
 
 func menuBarWarmthShown(in text: String) -> Bool {
@@ -542,17 +579,7 @@ struct MenuFiles {
   }
 
   private func write(text: String, to url: URL) -> Bool {
-    do {
-      try FileManager.default.createDirectory(
-        at: url.deletingLastPathComponent(),
-        withIntermediateDirectories: true
-      )
-      try Data(text.utf8).write(to: url, options: .atomic)
-      try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
-      return true
-    } catch {
-      return false
-    }
+    writeFileAtomic0600(Data(text.utf8), to: url)
   }
 }
 
@@ -645,7 +672,7 @@ final class MenuFacade {
   // the step. menuWillOpen reads the rest.
   func warmthAfterTick() -> WarmthReading {
     ramp.tick()
-    return warmth.read()
+    return ramp.lastTickReading ?? warmth.read()
   }
 
   // Live drag: no snapshot, so each tick costs only the strength write.
