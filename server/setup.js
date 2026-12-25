@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import Stripe from "stripe";
 import { envPath, loadEnv, stripeApiVersion } from "./app.js";
 
@@ -29,6 +29,7 @@ function writeEnv(values) {
     merged.push(`${key}=${value}`);
   }
   writeFileSync(envPath, `${merged.join("\n")}\n`, { mode: 0o600 });
+  chmodSync(envPath, 0o600);
 }
 
 loadEnv();
@@ -46,6 +47,10 @@ if (process.env.STRIPE_API_HOST) {
 }
 const stripe = new Stripe(key, stripeOptions);
 const cents = Number(process.env.STRIPE_PRICE_CENTS || process.env.STRIPE_ANNUAL_CENTS || 2000);
+if (!Number.isSafeInteger(cents) || cents <= 0) {
+  console.error("STRIPE_PRICE_CENTS must be a positive integer.");
+  process.exit(1);
+}
 const base = (process.env.PUBLIC_BASE_URL || "http://127.0.0.1:8787").replace(
   /\/$/,
   "",

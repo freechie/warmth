@@ -1362,11 +1362,11 @@ await check("rate limiter returns 429 with Retry-After and trustProxy isolates I
         body: JSON.stringify({ install_id: "10000000-0000-4000-8000-0000000000b1" }),
       });
     assert.notEqual((await reqFor("203.0.113.1")).status, 429);
-    assert.notEqual((await reqFor("203.0.113.1")).status, 429);
-    const blocked = await reqFor("203.0.113.1");
+    assert.notEqual((await reqFor("198.51.100.1, 203.0.113.1")).status, 429);
+    const blocked = await reqFor("198.51.100.2, 203.0.113.1");
     assert.equal(blocked.status, 429);
     assert.ok(Number(blocked.headers.get("retry-after")) >= 1);
-    assert.notEqual((await reqFor("203.0.113.2")).status, 429);
+    assert.notEqual((await reqFor("198.51.100.3, 203.0.113.2")).status, 429);
   } finally {
     limited.close();
   }

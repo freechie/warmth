@@ -186,6 +186,10 @@ const mockStripe = {
           customer: "cus_return",
           metadata: { install_id: returnId, secret_hash: macHash },
         }),
+      create: async () => ({
+        id: "cs_expired_recheckout",
+        url: "https://checkout.stripe.com/c/pay/cs_expired_recheckout",
+      }),
     },
   },
 };
@@ -255,13 +259,31 @@ const expiredLicense = await fetchLicense(checkoutPort);
 if (expiredLicense.status !== 204) {
   throw new Error(`expired license ${expiredLicense.status}`);
 }
-const expiredCheckout = await fetch(`http://127.0.0.1:${checkoutPort}/checkout`, {
-  method: "POST",
-  headers: { "Content-Type": "application/json", "X-Warmth-Secret": macSecret },
-  body: JSON.stringify({ install_id: installId }),
-});
-if (expiredCheckout.status === 409 || expiredCheckout.status === 400) {
-  throw new Error(`expired checkout ${await expiredCheckout.text()}`);
+const keptPriceId = process.env.STRIPE_PRICE_ID;
+process.env.STRIPE_PRICE_ID = "price_test_prove";
+let expiredCheckout;
+try {
+  expiredCheckout = await fetch(`http://127.0.0.1:${checkoutPort}/checkout`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Warmth-Secret": macSecret },
+    body: JSON.stringify({ install_id: installId }),
+  });
+} finally {
+  if (keptPriceId === undefined) {
+    delete process.env.STRIPE_PRICE_ID;
+  } else {
+    process.env.STRIPE_PRICE_ID = keptPriceId;
+  }
+}
+const expiredCheckoutBody = await expiredCheckout.json();
+if (
+  expiredCheckout.status !== 200 ||
+  typeof expiredCheckoutBody?.url !== "string" ||
+  !expiredCheckoutBody.url.startsWith("https://checkout.stripe.com/")
+) {
+  throw new Error(
+    `expired checkout ${expiredCheckout.status} ${JSON.stringify(expiredCheckoutBody)}`,
+  );
 }
 process.env.WARMTH_LICENSE_STORE = keptStore;
 

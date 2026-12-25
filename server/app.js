@@ -10,6 +10,7 @@ import {
   renameSync,
   rmSync,
   statSync,
+  writeFileSync,
   writeSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
@@ -223,7 +224,7 @@ const storeCache = new Map();
 const MAX_ARCHIVED = 500;
 const MAX_HELD = 500;
 
-function readStore() {
+function readStore({ clone = true } = {}) {
   const path = storeFile();
   let st;
   try {
@@ -242,7 +243,7 @@ function readStore() {
     cached.mtimeMs === st.mtimeMs &&
     cached.size === st.size
   ) {
-    return structuredClone(cached.store);
+    return clone ? structuredClone(cached.store) : cached.store;
   }
   let text;
   try {
@@ -278,16 +279,20 @@ function readStore() {
     ino: st.ino,
     mtimeMs: st.mtimeMs,
     size: st.size,
-    store: structuredClone(store),
+    store,
   });
-  return store;
+  return clone ? structuredClone(store) : store;
+}
+
+function readStoreReadonly() {
+  return readStore({ clone: false });
 }
 
 function writeStore(store) {
   const path = storeFile();
   mkdirSync(dirname(path), { recursive: true });
   const tmp = `${path}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
-  const data = `${JSON.stringify(store, null, 2)}\n`;
+  const data = `${JSON.stringify(store)}\n`;
   let fd = -1;
   try {
     fd = openSync(tmp, "wx", 0o600);
@@ -350,6 +355,17 @@ function tryBreakStaleLock(lock) {
   return false;
 }
 
+function releaseLock(lock, owner) {
+  try {
+    if (readFileSync(join(lock, "owner"), "utf8") !== owner) {
+      return;
+    }
+  } catch {
+    return;
+  }
+  rmSync(lock, { recursive: true, force: true });
+}
+
 function withStore(change) {
   const lock = `${storeFile()}.lock`;
   mkdirSync(dirname(lock), { recursive: true });
@@ -371,44 +387,77 @@ function withStore(change) {
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
     }
   }
+  const owner = `${process.pid}-${Date.now()}-${randomBytes(8).toString("hex")}`;
+  let wroteOwner = false;
   try {
+    writeFileSync(join(lock, "owner"), owner);
+    wroteOwner = true;
     const store = readStore();
     const saved = change(store);
     writeStore(store);
     return saved;
   } finally {
-    rmSync(lock, { recursive: true, force: true });
+    if (wroteOwner) {
+      releaseLock(lock, owner);
+    } else {
+      rmSync(lock, { recursive: true, force: true });
+    }
   }
 }
 
+const storeQueues = new Map();
+
 async function withStoreAsync(change) {
-  const lock = `${storeFile()}.lock`;
-  mkdirSync(dirname(lock), { recursive: true });
-  const started = Date.now();
-  for (;;) {
-    try {
-      mkdirSync(lock);
-      break;
-    } catch (error) {
-      if (error.code !== "EEXIST") {
-        throw error;
-      }
-      if (tryBreakStaleLock(lock)) {
-        continue;
-      }
-      if (Date.now() - started > 5000) {
-        throw new StoreError("license store is locked");
-      }
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    }
-  }
+  const path = storeFile();
+  const prev = storeQueues.get(path) || Promise.resolve();
+  let releaseQueue;
+  const current = new Promise((resolve) => {
+    releaseQueue = resolve;
+  });
+  storeQueues.set(path, prev.then(() => current, () => current));
+  await prev;
   try {
-    const store = readStore();
-    const saved = change(store);
-    writeStore(store);
-    return saved;
+    const lock = `${path}.lock`;
+    mkdirSync(dirname(lock), { recursive: true });
+    const started = Date.now();
+    for (;;) {
+      try {
+        mkdirSync(lock);
+        break;
+      } catch (error) {
+        if (error.code !== "EEXIST") {
+          throw error;
+        }
+        if (tryBreakStaleLock(lock)) {
+          continue;
+        }
+        if (Date.now() - started > 5000) {
+          throw new StoreError("license store is locked");
+        }
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+    }
+    const owner = `${process.pid}-${Date.now()}-${randomBytes(8).toString("hex")}`;
+    let wroteOwner = false;
+    try {
+      writeFileSync(join(lock, "owner"), owner);
+      wroteOwner = true;
+      const store = readStore();
+      const saved = change(store);
+      writeStore(store);
+      return saved;
+    } finally {
+      if (wroteOwner) {
+        releaseLock(lock, owner);
+      } else {
+        rmSync(lock, { recursive: true, force: true });
+      }
+    }
   } finally {
-    rmSync(lock, { recursive: true, force: true });
+    releaseQueue();
+    if (storeQueues.get(path) === current) {
+      storeQueues.delete(path);
+    }
   }
 }
 
@@ -435,8 +484,8 @@ export function licenseFor(installId) {
     return null;
   }
   const id = installId.toLowerCase();
-  const row = readStore().installs[id];
-  return liveLicense(row, id) ? row : null;
+  const row = readStoreReadonly().installs[id];
+  return liveLicense(row, id) ? structuredClone(row) : null;
 }
 
 // Whether a row holds a license that is in force today: active, not
@@ -456,7 +505,9 @@ function liveLicense(row, installId) {
 function liveSubscriptions(row) {
   const canceled = Array.isArray(row.canceled) ? row.canceled : [];
   return [...new Set([...Object.keys(row.periods || {}), row.subscription])].filter(
-    (subscription) => subscription && !canceled.includes(subscription),
+    (subscription) =>
+      (subscription || (subscription === "" && Object.hasOwn(row.periods || {}, ""))) &&
+      !canceled.includes(subscription),
   );
 }
 function rowInUse(row, installId) {
@@ -486,7 +537,12 @@ function heldList(store) {
   return store.held;
 }
 function heldEntry(subscription) {
-  return heldList(readStore()).find((entry) => entry.subscription === subscription) || null;
+  const held = readStoreReadonly().held;
+  if (!Array.isArray(held)) {
+    return null;
+  }
+  const entry = held.find((item) => item.subscription === subscription);
+  return entry ? { ...entry } : null;
 }
 
 // v5, L2: alerts support must act on, appended to alerts.jsonl next to the
@@ -898,7 +954,7 @@ async function redeemSeatAsync(installId, presentedHash, code) {
 const kEventDays = 30;
 
 export function eventSeen(eventId) {
-  return Boolean(readStore().events?.[eventId]);
+  return Boolean(readStoreReadonly().events?.[eventId]);
 }
 
 function noteEventInStore(store, eventId) {
@@ -973,7 +1029,7 @@ export async function rememberPaid(installId, untilUnix, details = {}) {
   }
   installId = installId.toLowerCase();
   const until = utcDate(untilUnix);
-  const { subscription = null, customer = null, secret = null } = details;
+  const { subscription = null, customer = null, secret = null, session = null } = details;
   return withStoreAsync((store) => {
     const index = subscriptionIndex(store);
     let row;
@@ -1016,6 +1072,7 @@ export async function rememberPaid(installId, untilUnix, details = {}) {
             held.push({
               subscription,
               install: installId,
+              session: session || null,
               // So the buyer's Mac can be told its purchase was refunded
               // (v5 L3). Kept in the store only, never in an alert.
               secret_hash: secret,
@@ -1245,6 +1302,7 @@ export async function onSessionCompleted(session, stripe, hooks = null) {
       subscription: purchaseKey,
       customer: idOf(session.customer),
       secret: session.metadata?.secret_hash || null,
+      session: sessionKey,
     });
     if (result?.held) {
       return settleHeldPayment(stripe, result.held, { session, hooks });
@@ -1464,20 +1522,33 @@ function createRateLimiter(config) {
   }
   const max = config?.max ?? 30;
   const windowMs = config?.windowMs ?? 60_000;
+  const maxBuckets = config?.maxBuckets ?? 10_000;
   const buckets = new Map();
   let ops = 0;
+  const prune = (now) => {
+    for (const [k, entry] of buckets) {
+      if (entry.resetAt <= now) {
+        buckets.delete(k);
+      }
+    }
+  };
   return (key) => {
     const now = Date.now();
     ops += 1;
     if (ops % 256 === 0) {
-      for (const [k, entry] of buckets) {
-        if (entry.resetAt <= now) {
-          buckets.delete(k);
-        }
-      }
+      prune(now);
     }
     let entry = buckets.get(key);
     if (!entry || entry.resetAt <= now) {
+      if (!entry && buckets.size >= maxBuckets) {
+        prune(now);
+        if (buckets.size >= maxBuckets) {
+          const oldest = buckets.keys().next().value;
+          if (oldest !== undefined) {
+            buckets.delete(oldest);
+          }
+        }
+      }
       entry = { count: 0, resetAt: now + windowMs };
       buckets.set(key, entry);
     }
@@ -1491,13 +1562,21 @@ function createRateLimiter(config) {
 
 function clientAddress(req, trustProxy) {
   if (trustProxy) {
+    if (process.env.WARMTH_TRUST_CF_IP === "1") {
+      const cf = req.headers["cf-connecting-ip"];
+      if (typeof cf === "string" && cf.trim()) {
+        return cf.trim();
+      }
+    }
     const xff = req.headers["x-forwarded-for"];
     if (typeof xff === "string" && xff.trim()) {
-      return xff.split(",")[0].trim();
-    }
-    const cf = req.headers["cf-connecting-ip"];
-    if (typeof cf === "string" && cf.trim()) {
-      return cf.trim();
+      const parts = xff
+        .split(",")
+        .map((part) => part.trim())
+        .filter(Boolean);
+      if (parts.length > 0) {
+        return parts[parts.length - 1];
+      }
     }
   }
   return req.socket?.remoteAddress || "unknown";
@@ -1566,7 +1645,7 @@ export function createApp(
           send(res, 400, { error: "install secret" });
           return;
         }
-        const stored = readStore().installs[installId];
+        const stored = readStoreReadonly().installs[installId];
         const owned = Boolean(stored && sameHash(presented, stored.secret_hash));
         // v5 H1, v6 M1: an install whose row holds a secret (or is in use)
         // belongs to that secret. Anyone else is refused before any Stripe
@@ -1626,13 +1705,14 @@ export function createApp(
         const time = serverTimeToken(installId);
         const timed = time ? { "X-Warmth-Time": time } : {};
         const presented = secretHash(req.headers["x-warmth-secret"]);
-        const store = readStore();
+        const store = readStoreReadonly();
         const stored = store.installs[installId];
         if (!presented || !stored || !sameHash(presented, stored.secret_hash)) {
           // Only the Mac whose purchase was held (it holds that secret) is
           // told; anyone else still gets a plain 204.
+          const heldItems = Array.isArray(store.held) ? store.held : [];
           const held = presented
-            ? heldList(store).find(
+            ? heldItems.find(
                 (entry) => entry.install === installId && sameHash(presented, entry.secret_hash),
               ) || null
             : null;
@@ -1676,8 +1756,7 @@ export function createApp(
           send(res, 402, "payment is not complete");
           return;
         }
-        const paidFor =
-          idOf(session.subscription) || idOf(session.payment_intent) || idOf(session.id);
+        const paidFor = idOf(session.payment_intent) || idOf(session.id);
         try {
           await onSessionCompleted(session, stripe, hooks);
         } catch (error) {
@@ -1692,9 +1771,8 @@ export function createApp(
           send(res, 409, heldReply(heldNow).message);
           return;
         }
-        let row = idPattern.test(session.client_reference_id || "")
-          ? licenseFor(session.client_reference_id)
-          : null;
+        const installId = session.client_reference_id || session.metadata?.install_id || "";
+        let row = idPattern.test(installId) ? licenseFor(installId) : null;
         // R1: only the license this checkout paid for.
         if (row && !(paidFor && Object.hasOwn(row.periods || {}, paidFor))) {
           row = null;
