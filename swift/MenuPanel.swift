@@ -1,5 +1,6 @@
 import AppKit
 import CNightshift
+import QuartzCore
 
 enum MenuLayout {
   static let width: CGFloat = 300
@@ -654,7 +655,7 @@ final class DisclosureBody: NSView {
     }
     animatingFrom = heightConstraint.constant
     animatingTo = target
-    animatingStart = Date().timeIntervalSinceReferenceDate
+    animatingStart = CACurrentMediaTime()
     let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] timer in
       guard let self else {
         timer.invalidate()
@@ -678,8 +679,8 @@ final class DisclosureBody: NSView {
   }
 
   @objc private func stepAnimation() {
-    let elapsed = Date().timeIntervalSinceReferenceDate - animatingStart
-    let t = min(1, elapsed / 0.28)
+    let elapsed = CACurrentMediaTime() - animatingStart
+    let t = min(1, max(0, elapsed / 0.28))
     let eased = t * t * (3 - 2 * t)
     heightConstraint.constant = animatingFrom + (animatingTo - animatingFrom) * eased
     relayout?()

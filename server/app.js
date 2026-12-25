@@ -13,6 +13,7 @@ import {
   writeFileSync,
   writeSync,
 } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import Stripe from "stripe";
@@ -52,7 +53,7 @@ export function loadEnv() {
 export function licenseKeyPath() {
   return (
     process.env.WARMTH_LICENSE_KEY ||
-    join(process.env.HOME, ".warmth", "license.pem")
+    join(process.env.HOME || homedir(), ".warmth", "license.pem")
   );
 }
 
@@ -1456,6 +1457,9 @@ function failure(error) {
 }
 
 function send(res, status, body, type, headers = {}) {
+  if (res.writableEnded || res.destroyed) {
+    return;
+  }
   const payload = body == null ? "" : typeof body === "string" ? body : JSON.stringify(body);
   res.writeHead(status, {
     "Content-Type": type || (body && typeof body !== "string" ? "application/json" : "text/plain"),

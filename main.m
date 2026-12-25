@@ -493,12 +493,14 @@ int main(int argc, const char *argv[]) {
         }
         return 0;
       }
-      if (rampTrialActive()) {
+      NSString *until = rampTrialUntil();
+      if (until != nil) {
         int days = rampTrialDaysLeft();
-        NSString *until = rampTrialUntil();
-        printf("Free trial: %d %s left (through %s)\n",
-               days, days == 1 ? "day" : "days", until.UTF8String);
-        return 0;
+        if (days > 0) {
+          printf("Free trial: %d %s left (through %s)\n",
+                 days, days == 1 ? "day" : "days", until.UTF8String);
+          return 0;
+        }
       }
       fprintf(stderr, "%s\n", rampOffer().UTF8String);
       return 1;
