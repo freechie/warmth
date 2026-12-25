@@ -258,7 +258,7 @@ static BOOL macUses24Hour(void) {
   NSString *format =
       [NSDateFormatter dateFormatFromTemplate:@"j"
                                       options:0
-                                       locale:[NSLocale currentLocale]];
+                                       locale:[NSLocale autoupdatingCurrentLocale]];
   return [format rangeOfString:@"a"].location == NSNotFound;
 }
 
@@ -934,6 +934,18 @@ static BOOL fsyncRetry(int fd) {
   return YES;
 }
 
+static void fsyncParentDir(NSString *path) {
+  NSString *dir = path.stringByDeletingLastPathComponent;
+  if (dir.length == 0) {
+    return;
+  }
+  int dfd = open(dir.fileSystemRepresentation, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+  if (dfd >= 0) {
+    (void)fsyncRetry(dfd);
+    close(dfd);
+  }
+}
+
 static BOOL writeSupportFileAtomic(NSString *path, NSString *text) {
   if (path == nil || text == nil) {
     return NO;
@@ -959,6 +971,7 @@ static BOOL writeSupportFileAtomic(NSString *path, NSString *text) {
     unlink(tmp.fileSystemRepresentation);
     return NO;
   }
+  fsyncParentDir(path);
   return YES;
 }
 
@@ -988,6 +1001,9 @@ static BOOL createSupportFileOnce(NSString *name, NSString *text, BOOL *exists) 
   unlink(tmp.fileSystemRepresentation);
   if (linked != 0 && wrote && linkError == EEXIST) {
     *exists = YES;
+  }
+  if (linked == 0) {
+    fsyncParentDir(path);
   }
   return linked == 0;
 }

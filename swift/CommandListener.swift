@@ -84,17 +84,33 @@ final class CommandListener: @unchecked Sendable {
     listenFD = -1
     let path = sockPath
     sockPath = nil
+    let heldLockFD = lockFD
+    lockFD = -1
     state.unlock()
     if let source {
+      source.setCancelHandler {
+        shutdown(fd, SHUT_RDWR)
+        close(fd)
+        if let path {
+          unlink(path)
+        }
+        if heldLockFD >= 0 {
+          close(heldLockFD)
+        }
+      }
       source.cancel()
-    } else if fd >= 0 {
+      return
+    }
+    if fd >= 0 {
       shutdown(fd, SHUT_RDWR)
       close(fd)
     }
     if let path {
       unlink(path)
     }
-    releaseLock()
+    if heldLockFD >= 0 {
+      close(heldLockFD)
+    }
   }
 
   private static func supportDir() -> String {
@@ -103,7 +119,7 @@ final class CommandListener: @unchecked Sendable {
 
   private func holdLock(in dir: String) -> Bool {
     let path = (dir as NSString).appendingPathComponent(kWarmthLockName)
-    let fd = open(path, O_RDWR | O_CREAT | O_CLOEXEC, S_IRUSR | S_IWUSR)
+    let fd = open(path, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, S_IRUSR | S_IWUSR)
     guard fd >= 0 else { return false }
     if flock(fd, LOCK_EX | LOCK_NB) != 0 {
       close(fd)

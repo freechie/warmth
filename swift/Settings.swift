@@ -1542,9 +1542,9 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
   private static let updateCheckedKey = "warmth.update.checkedAt"
   private static let updateMessageKey = "warmth.update.message"
 
-  private static let maxUpdateResponseBytes = 262_144
+  nonisolated private static let maxUpdateResponseBytes = 262_144
 
-  private static func fetchUpdateNotice(local: String) async -> String? {
+  nonisolated private static func fetchUpdateNotice(local: String) async -> String? {
     guard let url = URL(string: "https://api.github.com/repos/freechie/warmth/releases/latest") else { return nil }
     var request = URLRequest(url: url)
     request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
@@ -1557,10 +1557,17 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
       guard let http = response as? HTTPURLResponse, http.url?.host == "api.github.com" else { return nil }
       if http.statusCode == 404 { return WarmthConstants.noReleasePublishedNotice }
       guard http.statusCode == 200 else { return nil }
-      if http.expectedContentLength > Int64(maxUpdateResponseBytes) { return nil }
+      if http.expectedContentLength > Int64(maxUpdateResponseBytes) {
+        session.invalidateAndCancel()
+        return nil
+      }
       var data = Data()
+      data.reserveCapacity(8192)
       for try await byte in bytes {
-        guard data.count < maxUpdateResponseBytes else { return nil }
+        guard data.count < maxUpdateResponseBytes else {
+          session.invalidateAndCancel()
+          return nil
+        }
         data.append(byte)
       }
       struct Release: Decodable {
@@ -1596,6 +1603,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     let popover = variantPopover ?? NSPopover()
     if variantPopover == nil {
       popover.behavior = .transient
+    popover.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
       popover.animates = true
       popover.contentSize = NSSize(width: 280, height: 120)
       let controller = NSViewController()

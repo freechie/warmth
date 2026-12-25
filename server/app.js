@@ -168,7 +168,7 @@ export function signTime(installId, seconds = Math.floor(Date.now() / 1000)) {
 // good; a time before this code existed means the clock is unset. Outside
 // the bound no time is sent, and the app falls back to its own clock. Move
 // both dates forward together, in a release, before the ceiling.
-export const timeFloor = Date.UTC(2026, 9, 1) / 1000; // 2026-10-01
+export const timeFloor = Date.UTC(2026, 0, 1) / 1000; // 2026-01-01
 export const timeCeiling = Date.UTC(2036, 9, 1) / 1000; // floor + 10 years
 const systemClock = () => Math.floor(Date.now() / 1000);
 let clock = systemClock;

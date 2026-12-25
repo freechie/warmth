@@ -130,6 +130,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
       name: NSWorkspace.didWakeNotification,
       object: nil
     )
+    NSWorkspace.shared.notificationCenter.addObserver(
+      self,
+      selector: #selector(clockOrWakeChanged(_:)),
+      name: NSWorkspace.screensDidWakeNotification,
+      object: nil
+    )
+    NSWorkspace.shared.notificationCenter.addObserver(
+      self,
+      selector: #selector(systemColorsChanged(_:)),
+      name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
+      object: nil
+    )
+    NotificationCenter.default.addObserver(
+      self,
+      selector: #selector(systemColorsChanged(_:)),
+      name: NSApplication.didChangeScreenParametersNotification,
+      object: nil
+    )
 
     let panel = MenuPanel()
     panel.onIntent = { [weak self] intent in
@@ -393,7 +411,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   }
 
   private func show(_ snapshot: MenuSnapshot) {
-    let appearance = NSAppearance(named: snapshot.darkModeOn ? .darkAqua : .aqua)
+    let appearance: NSAppearance?
+    if menuFacade == nil {
+      appearance = nil
+    } else {
+      let highContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+      let name: NSAppearance.Name = snapshot.darkModeOn
+        ? (highContrast ? .accessibilityHighContrastDarkAqua : .darkAqua)
+        : (highContrast ? .accessibilityHighContrastAqua : .aqua)
+      appearance = NSAppearance(named: name)
+    }
     statusItem.menu?.appearance = appearance
     if menuOpen {
       panel?.appearance = appearance

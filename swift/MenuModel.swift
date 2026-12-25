@@ -170,8 +170,13 @@ func menuBarSetTint(_ tint: BarTint) -> Bool {
 
 func writeFileAtomic0600(_ data: Data, to url: URL) -> Bool {
   let fm = FileManager.default
+  let dir = url.deletingLastPathComponent()
   do {
-    try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try fm.createDirectory(
+      at: dir,
+      withIntermediateDirectories: true,
+      attributes: [.posixPermissions: 0o700]
+    )
   } catch {
     return false
   }
@@ -191,11 +196,21 @@ func writeFileAtomic0600(_ data: Data, to url: URL) -> Bool {
       done += n
     }
     return true
-  } && fsync(fd) == 0
+  } && {
+    while fsync(fd) != 0 {
+      if errno != EINTR { return false }
+    }
+    return true
+  }()
   close(fd)
   guard wrote, rename(tmp, url.path) == 0 else {
     unlink(tmp)
     return false
+  }
+  let dfd = open(dir.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+  if dfd >= 0 {
+    while fsync(dfd) != 0 && errno == EINTR {}
+    close(dfd)
   }
   return true
 }

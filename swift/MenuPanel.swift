@@ -361,9 +361,11 @@ final class ProBadge: NSView {
   override var wantsUpdateLayer: Bool { true }
 
   override func updateLayer() {
-    layer?.backgroundColor = NSColor.controlAccentColor.cgColor
-    layer?.cornerRadius = bounds.height / 2
-    label.textColor = textOnAccent()
+    effectiveAppearance.performAsCurrentDrawingAppearance {
+      layer?.backgroundColor = NSColor.controlAccentColor.cgColor
+      layer?.cornerRadius = bounds.height / 2
+      label.textColor = textOnAccent()
+    }
   }
 
   override func viewDidChangeEffectiveAppearance() {
@@ -521,6 +523,13 @@ class MenuHitControl: NSControl {
     menuClick()
   }
 
+  override func viewDidMoveToWindow() {
+    super.viewDidMoveToWindow()
+    if window == nil {
+      deliveredDown = false
+    }
+  }
+
   func menuClick() {}
 }
 
@@ -652,7 +661,7 @@ final class DisclosureBody: NSView {
     self.relayout = relayout
     let target: CGFloat = collapsed ? 0 : measuredHeight()
     let delta = abs(heightConstraint.constant - target)
-    guard animated, window != nil, delta > 0.5 else {
+    guard animated, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, window != nil, delta > 0.5 else {
       heightConstraint.constant = target
       self.relayout = nil
       return
