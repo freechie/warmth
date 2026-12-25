@@ -63,13 +63,18 @@ def commit_flag(text: str, signature: str) -> str:
 
 
 def live_arm_kind(stage_body: str, preview_flag: str) -> str:
-    write_at = stage_body.find("write(warmth)")
-    if write_at < 0:
+    body = strip_comments(stage_body)
+    guard_at = body.find("if warmth.percent >= 1, !liveOn, readStatus(client, &status)")
+    enabled_at = body.find("if status.enabled.boolValue")
+    write_at = body.find("write(warmth)")
+    if guard_at < 0 or enabled_at < guard_at:
+        raise Drift("stage() no longer guards write(warmth) behind !liveOn and status.enabled.boolValue")
+    if write_at < enabled_at:
         raise Drift("stage() no longer has an Off arm that calls write(warmth)")
-    returned = stage_body.find("return", write_at)
+    returned = body.find("return", write_at)
     if returned < 0:
         raise Drift("stage() Off arm no longer returns before the live arm")
-    live = stage_body[returned:]
+    live = body[returned:]
     found = [
         name
         for name in ("previewStrength(", "applyStrength(", "stageStrength(", "write(")
@@ -85,6 +90,7 @@ def live_arm_kind(stage_body: str, preview_flag: str) -> str:
 
 
 def intent_pair(panel: str) -> tuple[str, str]:
+    panel = strip_comments(panel)
     match = re.search(
         r"onIntent\(slider\.isSettling \? \.(\w+)\(warmth\) : \.(\w+)\(warmth\)\)",
         panel,
@@ -123,7 +129,7 @@ def require_order(text: str, signature: str, earlier: str, later: str) -> None:
 
 
 def require_call(text: str, signature: str, call: str) -> None:
-    body = extract_func(text, signature)
+    body = strip_comments(extract_func(text, signature))
     if call not in body:
         raise Drift(f"{signature} no longer calls {call}")
 

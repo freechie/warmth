@@ -16,7 +16,7 @@
 
 set -u
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
-BIN="$ROOT/warmth"
+BIN="${WARMTH_CLI_BIN:-$ROOT/warmth}"
 SUPPORT="$HOME/Library/Application Support/warmth"
 fail=0
 
@@ -247,10 +247,26 @@ for cmd in "" "50" "0" "schedule" "clock 24" "max 80" "dark"; do
     CFFIXED_USER_HOME="$sock_home" "$BIN" $cmd >"$out" 2>"$err"
   fi
   code=$?
-  if [ "$code" -ne 0 ]; then
+  if [ "$code" -ne 0 ] || [ -s "$err" ]; then
     echo "fail live socket cmd '$cmd': exit $code"
     cat "$err" >&2
     fail=$((fail + 1))
+  else
+    want=""
+    case "$cmd" in
+      "") want="50%" ;;
+      "50") want="50" ;;
+      "0") want="0" ;;
+      "schedule") want="custom" ;;
+      "clock 24") want="24" ;;
+      "max 80") want="max 80" ;;
+      "dark") want="on" ;;
+    esac
+    if [ -n "$want" ] && ! grep -F -q "$want" "$out"; then
+      echo "fail live socket cmd '$cmd': stdout missing '$want'"
+      cat "$out" >&2
+      fail=$((fail + 1))
+    fi
   fi
   rm -f "$out" "$err"
 done

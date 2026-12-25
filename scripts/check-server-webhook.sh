@@ -36,10 +36,37 @@ fi
 
 # create sits in the https branch. listen sits in the other branch.
 awk '
-  /if \(base\.startsWith\("https:\/\/"\)\)/ { https = 1; next }
-  /if \(!base\.startsWith\("https:\/\/"\)\)/ { https = 0; local = 1; next }
-  /webhookEndpoints\.create/ { if (https != 1) bad = "create is outside the https branch" }
-  /stripe listen/ { if (local != 1) bad = "stripe listen is outside the local http branch" }
+  function count(s, ch,   n, i) {
+    n = 0
+    for (i = 1; i <= length(s); i++) if (substr(s, i, 1) == ch) n++
+    return n
+  }
+  {
+    opens = count($0, "{")
+    closes = count($0, "}")
+    if ($0 ~ /if \(base\.startsWith\("https:\/\/"\)\)/) {
+      https = 1
+      hdepth = opens - closes
+      next
+    }
+    if ($0 ~ /if \(!base\.startsWith\("https:\/\/"\)\)/) {
+      https = 0
+      hdepth = 0
+      local = 1
+      ldepth = opens - closes
+      next
+    }
+    if (/webhookEndpoints\.create/ && https != 1) bad = "create is outside the https branch"
+    if (/stripe listen/ && local != 1) bad = "stripe listen is outside the local http branch"
+    if (https == 1) {
+      hdepth += opens - closes
+      if (hdepth <= 0) https = 0
+    }
+    if (local == 1) {
+      ldepth += opens - closes
+      if (ldepth <= 0) local = 0
+    }
+  }
   END {
     if (bad != "") {
       print "server webhook: " bad > "/dev/stderr"

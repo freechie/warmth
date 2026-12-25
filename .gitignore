@@ -6,9 +6,11 @@ nightshiftd
 warmth-tests
 logic-tests
 warmth-testkey
+warmth-cli-test
 socket-main-check
 license-server-check
 .license-server
+.build-debug
 Warmth.app/
 Nightshift.app/
 dist/

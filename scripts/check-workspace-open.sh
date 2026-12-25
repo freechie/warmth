@@ -86,7 +86,7 @@ BEGIN {
   origin = index(allowed, "nsLicenseOriginVerdict(")
   first = index(allowed, "return")
   if (purchase == 0 || origin == 0) fail("nsWorkspaceOpenAllowed does not call both verdicts")
-  if (first == 0 || (purchase > first && origin > first)) {
+  if (first == 0 || purchase > first || origin > first) {
     fail("a verdict is not called before the first return")
   }
   if (index(allowed, "origin == kNSLinkOK) {\n    return false;") == 0) {

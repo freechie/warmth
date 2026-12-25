@@ -60,9 +60,12 @@ case "$cmd" in
     fi
     others=$(ps -axo pid=,command= | awk -v bin="$BIN" '
       {
-        exe=$2
+        pid=$1
+        $1=""
+        sub(/^ +/, "", $0)
+        exe=$0
         if ((exe == "warmth-swift" || exe ~ /\/warmth-swift$/ || exe == "nightshift-swift" || exe ~ /\/nightshift-swift$/) && exe != bin)
-          print $1, exe
+          print pid, exe
       }
     ')
     if [ -n "$others" ]; then

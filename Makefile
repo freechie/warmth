@@ -29,6 +29,8 @@ SERVER_FLAGS = $(if $(LICENSE_SERVER),-DWARMTH_LICENSE_SERVER="\"$$LICENSE_SERVE
 LICENSE_STAMP := .license-server
 LICENSE_QUOTED := '$(subst ','\'',$(LICENSE_SERVER))'
 $(shell printf '%s\n' $(LICENSE_QUOTED) | cmp -s - $(LICENSE_STAMP) || { rm -f warmth warmth-swift build/swift/Warmth-app.o; printf '%s\n' $(LICENSE_QUOTED) > $(LICENSE_STAMP); })
+DEBUG_STAMP := .build-debug
+$(shell printf '%s\n' '$(DEBUG)' | cmp -s - $(DEBUG_STAMP) || { rm -f warmth warmth-swift build/swift/*.o $(SWIFT_APP)/Contents/MacOS/warmth-swift; printf '%s\n' '$(DEBUG)' > $(DEBUG_STAMP); })
 DIST := dist
 STAGE := $(DIST)/root
 ZIP := $(DIST)/Warmth.zip
@@ -46,11 +48,11 @@ all: warmth $(SWIFT_APP)/Contents/MacOS/warmth-swift
 debug:
 	$(MAKE) DEBUG=1 all
 
-test: secret-scan workspace-open-check warmth warmth-tests logic-tests server-test license-server-check warmth-swift swift-tests
+test: secret-scan workspace-open-check warmth warmth-cli-test warmth-tests logic-tests server-test license-server-check warmth-swift swift-tests
 	./warmth-tests
 	./logic-tests
 	./swift-tests
-	sh tests/cli.sh
+	WARMTH_CLI_BIN=./warmth-cli-test sh tests/cli.sh
 	sh tests/license-server.sh
 	python3 scripts/check-live-drag.py
 
@@ -86,6 +88,10 @@ logic-tests: tests/logic.m $(LOGIC)
 warmth-testkey: main.m $(SHARED) $(LOGIC)
 	clang $(CFLAGS) -DWARMTH_TEST_KEYS $(LDLIBS) -o $@ main.m Warmth.m WarmthLogic.m
 
+# The CLI without LICENSE_SERVER, so tests/cli.sh never hits a live server.
+warmth-cli-test: main.m $(SHARED) $(LOGIC)
+	clang $(CFLAGS) $(LDLIBS) -o $@ main.m Warmth.m WarmthLogic.m
+
 # Checks LICENSE_SERVER with the app's own rule, for make package.
 license-server-check: scripts/license-server-check.m $(LOGIC)
 	clang $(CFLAGS) -I. -o $@ scripts/license-server-check.m WarmthLogic.m
@@ -111,10 +117,11 @@ warmth-swift: $(SWIFT_SRC) swift/CNightshift/module.modulemap swift/CNightshift/
 swift-tests: swift/Tests/main.swift swift/Warmth.swift swift/WarmthHold.swift swift/Ramp.swift swift/MenuModel.swift swift/CommandWire.swift swift/CNightshift/module.modulemap $(SWIFT_BUILD)/Warmth.o $(SWIFT_BUILD)/WarmthLogic.o
 	swiftc $(SWIFTFLAGS) -F$(SDK)/System/Library/PrivateFrameworks -I swift/CNightshift $(LDLIBS) -o $@ swift/Tests/main.swift swift/Warmth.swift swift/WarmthHold.swift swift/Ramp.swift swift/MenuModel.swift swift/CommandWire.swift $(SWIFT_BUILD)/Warmth.o $(SWIFT_BUILD)/WarmthLogic.o
 
-$(SWIFT_APP)/Contents/MacOS/warmth-swift: warmth-swift swift/Info.plist
-	mkdir -p $(dir $@)
+$(SWIFT_APP)/Contents/MacOS/warmth-swift: warmth-swift swift/Info.plist swift/Warmth.icns
+	mkdir -p $(dir $@) $(SWIFT_APP)/Contents/Resources
 	rm -rf Nightshift.app NightshiftSwift.app
 	cp swift/Info.plist $(SWIFT_APP)/Contents/
+	cp swift/Warmth.icns $(SWIFT_APP)/Contents/Resources/Warmth.icns
 	cp warmth-swift $@
 	sh scripts/dev-sign.sh $(SWIFT_APP)
 
@@ -141,8 +148,8 @@ package: license-server-check
 	@echo $(ZIP) $(VERSION)
 
 clean:
-	rm -rf warmth nightshift warmth-tests nightshift-tests logic-tests warmth-testkey nightshift-testkey \
-	    license-server-check $(LICENSE_STAMP) $(DIST) \
+	rm -rf warmth nightshift warmth-tests nightshift-tests logic-tests warmth-testkey warmth-cli-test nightshift-testkey \
+	    license-server-check $(LICENSE_STAMP) $(DEBUG_STAMP) $(DIST) \
 	    warmth-swift nightshift-swift swift-tests $(SWIFT_APP) Nightshift.app build
 
 # Turns on scripts/hooks (the pre-commit secret scan) for this clone.
