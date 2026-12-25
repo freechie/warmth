@@ -26,7 +26,13 @@ final class RampNotifier: NSObject, UNUserNotificationCenterDelegate {
       let center = UNUserNotificationCenter.current()
       let status = await center.notificationSettings().authorizationStatus
       if status == .notDetermined {
-        let granted = (try? await center.requestAuthorization(options: [.alert])) ?? false
+        let granted: Bool
+        do {
+          granted = try await center.requestAuthorization(options: [.alert])
+        } catch {
+          appLog.error("notification authorization failed: \(error.localizedDescription, privacy: .public)")
+          return
+        }
         guard granted else { return }
       } else if status != .authorized && status != .provisional {
         return
@@ -39,7 +45,11 @@ final class RampNotifier: NSObject, UNUserNotificationCenterDelegate {
         content: content,
         trigger: nil
       )
-      try? await center.add(request)
+      do {
+        try await center.add(request)
+      } catch {
+        appLog.error("notification delivery failed: \(error.localizedDescription, privacy: .public)")
+      }
     }
   }
 
@@ -175,8 +185,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let token = items.first(where: { $0.name == "token" })?.value,
         !token.isEmpty
       else { continue }
-      if rampInstallReported(token, nil, nil) == 0 {
+      var stderrLine: NSString?
+      if rampInstallReported(token, nil, &stderrLine) == 0 {
         installed = true
+      } else {
+        let reason = (stderrLine as String?) ?? "unknown error"
+        appLog.error("URL license install failed: \(reason, privacy: .public)")
       }
     }
     if installed {
@@ -190,9 +204,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   // evening. A held lock leaves the menu running; the CLI keeps the other process.
   private func startCommandListener() {
     _ = commands.start { [weak self] line in
-      MainActor.assumeIsolated {
-        self?.handleCommand(line) ?? "failed"
-      }
+      self?.handleCommand(line) ?? "failed"
     }
   }
 

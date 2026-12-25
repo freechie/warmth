@@ -200,13 +200,18 @@ case "$cmd" in
     osascript "$UI" dump >"$EVIDENCE/settings/general.txt"
     osascript "$UI" bounds >"$EVIDENCE/settings/bounds.txt"
     printf '%s\n' "$name" >"$EVIDENCE/settings/window-title.txt"
-    # shellcheck disable=SC2046
-    set -- $(awk '{ print $2, $3, $4, $5 }' "$EVIDENCE/settings/bounds.txt")
-    if [ "$#" -ne 4 ]; then
+    read -r _ bx by bw bh <"$EVIDENCE/settings/bounds.txt" || true
+    case "$bx:$by:$bw:$bh" in
+      ''|*[!0-9:-]*|*::*)
+        echo "drive: malformed bounds.txt" >&2
+        exit 1
+        ;;
+    esac
+    if [ -z "$bx" ] || [ -z "$by" ] || [ -z "$bw" ] || [ -z "$bh" ]; then
       echo "drive: malformed bounds.txt" >&2
       exit 1
     fi
-    screencapture -x -R"$1,$2,$3,$4" "$EVIDENCE/settings/general.png"
+    screencapture -x -R"$bx,$by,$bw,$bh" "$EVIDENCE/settings/general.png"
     if ! grep -F -q "Open at login" "$EVIDENCE/settings/general.txt"; then
       echo "drive: Settings page is missing Open at login" >&2
       exit 1

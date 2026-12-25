@@ -431,6 +431,9 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     buyButton.isEnabled = true
     variantPopover?.close()
     stopRecording(resume: true)
+    if NSColorPanel.sharedColorPanelExists {
+      NSColorPanel.shared.close()
+    }
     NSApp.setActivationPolicy(.accessory)
   }
 
@@ -1253,11 +1256,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
   }
 
   private func aboutPage() -> NSView {
-    let body = NSStackView(views: licenseSections())
-    body.orientation = .vertical
-    body.alignment = .centerX
-    body.spacing = 20
-    body.edgeInsets = NSEdgeInsets(top: 14, left: 20, bottom: 20, right: 20)
+    let body = scroll(sections: licenseSections())
     let footer = updateFooter()
     let page = NSView()
     body.translatesAutoresizingMaskIntoConstraints = false
@@ -1268,7 +1267,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
       body.topAnchor.constraint(equalTo: page.topAnchor),
       body.leadingAnchor.constraint(equalTo: page.leadingAnchor),
       body.trailingAnchor.constraint(equalTo: page.trailingAnchor),
-      body.bottomAnchor.constraint(lessThanOrEqualTo: footer.topAnchor),
+      body.bottomAnchor.constraint(equalTo: footer.topAnchor),
       footer.leadingAnchor.constraint(equalTo: page.leadingAnchor),
       footer.trailingAnchor.constraint(equalTo: page.trailingAnchor),
       footer.bottomAnchor.constraint(equalTo: page.bottomAnchor),
@@ -1466,7 +1465,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     do {
       let (bytes, response) = try await session.bytes(for: request)
       guard let http = response as? HTTPURLResponse, http.url?.host == "api.github.com" else { return nil }
-      if http.statusCode == 404 { return "No release published." }
+      if http.statusCode == 404 { return WarmthConstants.noReleasePublishedNotice }
       guard http.statusCode == 200 else { return nil }
       if http.expectedContentLength > Int64(maxUpdateResponseBytes) { return nil }
       var data = Data()
@@ -1483,6 +1482,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
       let tag = try JSONDecoder().decode(Release.self, from: data).tagName
       return updateNotice(local: local, remoteTag: tag)
     } catch {
+      settingsLog.error("update check failed: \(error.localizedDescription, privacy: .public)")
       return nil
     }
   }

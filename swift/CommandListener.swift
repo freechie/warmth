@@ -35,7 +35,7 @@ final class CommandListener: @unchecked Sendable {
   private let state = NSLock()
   private var running = false
   private var sockPath: String?
-  private var onLine: ((String) -> String)?
+  private var onLine: (@MainActor (String) -> String)?
 
   deinit {
     stop()
@@ -43,7 +43,7 @@ final class CommandListener: @unchecked Sendable {
 
   /// Takes the lock, then binds the sock. False when another Warmth already holds them.
   @discardableResult
-  func start(handler: @escaping (String) -> String) -> Bool {
+  func start(handler: @escaping @MainActor (String) -> String) -> Bool {
     stop()
     let dir = Self.supportDir()
     do {
@@ -288,10 +288,12 @@ final class CommandListener: @unchecked Sendable {
     state.unlock()
     guard active else { return }
     let replyBody: String = DispatchQueue.main.sync {
-      self.state.lock()
-      let handler = self.onLine
-      self.state.unlock()
-      return handler?(raw) ?? "failed"
+      MainActor.assumeIsolated {
+        self.state.lock()
+        let handler = self.onLine
+        self.state.unlock()
+        return handler?(raw) ?? "failed"
+      }
     }
     let bytes = Array((replyBody + "\n").utf8)
     let writeDeadline = DispatchTime.now().uptimeNanoseconds + 2_000_000_000

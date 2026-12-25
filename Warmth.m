@@ -532,8 +532,17 @@ static CachedFile gCachedServerTimeMeta;
 static NSString *gCachedTrialStartText;
 static CachedFile gCachedTrialStartMeta;
 
+static id fileCacheLock(void) {
+  static NSObject *lock = nil;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    lock = [[NSObject alloc] init];
+  });
+  return lock;
+}
+
 static void invalidateHotFileCache(void) {
-  @synchronized(tokenLock()) {
+  @synchronized(fileCacheLock()) {
     gCachedLicenseMeta.valid = NO;
     gCachedLicenseText = nil;
     gCachedServerTimeMeta.valid = NO;
@@ -546,7 +555,7 @@ static void invalidateHotFileCache(void) {
 static NSString *readCachedSupportFile(NSString *name, NSString * __strong *slot,
                                        CachedFile *meta) {
   NSString *path = [supportDir() stringByAppendingPathComponent:name];
-  @synchronized(tokenLock()) {
+  @synchronized(fileCacheLock()) {
     struct stat st;
     if (stat(path.fileSystemRepresentation, &st) != 0) {
       meta->valid = NO;

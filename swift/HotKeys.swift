@@ -15,6 +15,9 @@
 import AppKit
 import Carbon
 import CNightshift
+import os
+
+private let hotKeyLog = Logger(subsystem: WarmthConstants.bundleID, category: "hotkeys")
 
 // Global Carbon warmth hotkeys (signature NScm). No event tap, so no
 // Accessibility prompt. Hold repeats on the main queue; release commits.
@@ -220,14 +223,22 @@ final class WarmthHotKeys {
       &handlerRef
     )
     if status != noErr {
-      NSLog("WarmthHotKeys handler install failed: %d", Int(status))
+      hotKeyLog.error("WarmthHotKeys handler install failed: \(Int(status), privacy: .public)")
     }
   }
 
   private func loadShortcuts() {
     var pair = [NSShortcut(), NSShortcut()]
     let path = Self.shortcutsPath
-    let text = (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
+    let text: String
+    do {
+      text = try String(contentsOfFile: path, encoding: .utf8)
+    } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+      text = ""
+    } catch {
+      hotKeyLog.error("failed to read shortcuts: \(error.localizedDescription, privacy: .public)")
+      text = ""
+    }
     text.withCString { cstr in
       _ = nsShortcutsParse(cstr, &pair)
     }
@@ -242,7 +253,7 @@ final class WarmthHotKeys {
       let shortcut = shortcut(at: i)
       if systemShortcutTaken(shortcut) {
         if notify {
-          NSLog("warmth hotkey %d taken by macOS", i + 1)
+          hotKeyLog.warning("warmth hotkey \(i + 1, privacy: .public) taken by macOS")
         }
         continue
       }
@@ -259,7 +270,7 @@ final class WarmthHotKeys {
       if err == noErr {
         hotKeyRefs[i] = ref
       } else if notify {
-        NSLog("warmth hotkey %d register failed: %d", i + 1, Int(err))
+        hotKeyLog.error("warmth hotkey \(i + 1, privacy: .public) register failed: \(Int(err), privacy: .public)")
       }
     }
   }

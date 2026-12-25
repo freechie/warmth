@@ -9,7 +9,7 @@ app="${1:?app bundle}"
 identity="${WARMTH_SIGN_IDENTITY:-}"
 
 if [[ -z "$identity" ]]; then
-  identity="$(security find-identity -v -p codesigning | awk -F'"' '/"Apple Development:/ && !found { print $2; found = 1 }')"
+  identity="$(security find-identity -v -p codesigning | awk -F'"' '/"Apple Development:/ && !found { print $2; found = 1 }' || true)"
 fi
 if [[ -z "$identity" ]]; then
   identity="-"
