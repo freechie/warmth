@@ -8,7 +8,7 @@
     "wrangler": "^4.176.2"
   },
   "scripts": {
-    "deploy": "cf deploy docs",
+    "deploy": "npm --prefix web run build && npx --prefix web wrangler deploy",
     "dev": "cf dev",
     "build": "cf build"
   }

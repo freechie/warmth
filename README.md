@@ -34,7 +34,7 @@ Warmth values are whole numbers from `0` to `100`. Max values are from `1` to `1
 
 Manual Night Shift control from the menu bar and CLI is free forever.
 
-Evening Ramp includes a 14-day free trial and is unlocked with a **Warmth Pro** subscription covering up to **3 Macs** with no account required:
+Evening Ramp includes a 14-day free trial and is unlocked with a one-time **Warmth Pro** purchase covering up to **3 Macs** with no account required:
 
 - `warmth buy` — open checkout
 - `warmth license` — show license status and expiration date

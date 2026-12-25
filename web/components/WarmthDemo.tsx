@@ -145,7 +145,7 @@ function TrueToneIcon({ className = "h-3.5 w-3.5" }: { className?: string }) {
 }
 
 export function WarmthDemo() {
-  const [warmth, setWarmth] = useState(25);
+  const [warmth, setWarmth] = useState(0);
   const [schedule, setSchedule] = useState<ScheduleMode>("custom");
   const [scheduleOpen, setScheduleOpen] = useState(true);
   const [customHoursOpen, setCustomHoursOpen] = useState(false);
@@ -207,7 +207,7 @@ export function WarmthDemo() {
       {/* Live warmth preview overlay */}
       <div
         aria-hidden="true"
-        className="pointer-events-none fixed inset-0 z-40 transition-opacity duration-150"
+        className="pointer-events-none fixed inset-0 z-20 transition-opacity duration-150"
         style={{
           backgroundColor: "rgb(255, 147, 41)",
           opacity: overlayOpacity,
@@ -339,6 +339,7 @@ export function WarmthDemo() {
                 {/* Off */}
                 <button
                   type="button"
+                  aria-pressed={schedule === "off"}
                   onClick={() => handleScheduleClick("off")}
                   className={`flex w-full items-center gap-2 rounded-lg px-1.5 py-1.5 text-left text-[12.5px] transition ${
                     schedule === "off" ? selectedRowBg : hoverRowBg
@@ -358,6 +359,8 @@ export function WarmthDemo() {
                 {/* Custom */}
                 <button
                   type="button"
+                  aria-pressed={schedule === "custom"}
+                  aria-expanded={schedule === "custom" && customHoursOpen}
                   onClick={() => handleScheduleClick("custom")}
                   className={`flex w-full items-center gap-2 rounded-lg px-1.5 py-1.5 text-left text-[12.5px] transition ${
                     schedule === "custom" ? selectedRowBg : hoverRowBg
@@ -417,6 +420,7 @@ export function WarmthDemo() {
                 {/* Sunset to Sunrise */}
                 <button
                   type="button"
+                  aria-pressed={schedule === "sunset"}
                   onClick={() => handleScheduleClick("sunset")}
                   className={`flex w-full items-center gap-2 rounded-lg px-1.5 py-1.5 text-left text-[12.5px] transition ${
                     schedule === "sunset" ? selectedRowBg : hoverRowBg
@@ -507,6 +511,7 @@ export function WarmthDemo() {
               <div className="mt-1 space-y-0.5">
                 <button
                   type="button"
+                  aria-pressed={previewDark}
                   onClick={() => setSiteTheme(!previewDark)}
                   className={`flex w-full items-center gap-2.5 rounded-lg px-1.5 py-1 text-left text-[12.5px] transition ${hoverRowBg} ${
                     previewDark ? "text-[#0a84ff]" : ""
@@ -517,6 +522,7 @@ export function WarmthDemo() {
                 </button>
                 <button
                   type="button"
+                  aria-pressed={trueTone}
                   onClick={() => setTrueTone((prev) => !prev)}
                   className={`flex w-full items-center gap-2.5 rounded-lg px-1.5 py-1 text-left text-[12.5px] transition ${hoverRowBg} ${
                     trueTone

@@ -26,21 +26,25 @@ fi
 scan_repo() {
   cached=$1
   raw=$(mktemp)
+  trap 'rm -f "$raw"' EXIT INT TERM
   status=0
   # shellcheck disable=SC2086
   grep -v -e '^#' -e '^$' "$patterns" |
     git -C "$repo" -c color.ui=false grep $cached -I -n -E -f - -- . >"$raw" || status=$?
   if [ "$status" -eq 1 ]; then
     rm -f "$raw"
+    trap - EXIT INT TERM
     return 0
   fi
   if [ "$status" -ne 0 ]; then
     rm -f "$raw"
+    trap - EXIT INT TERM
     printf 'secret scan: git grep failed (%s)\n' "$status" >&2
     return "$status"
   fi
   awk -f "$awk_file" "$raw"
   rm -f "$raw"
+  trap - EXIT INT TERM
   return 1
 }
 
@@ -130,6 +134,17 @@ self_test() {
   assert_names "$index_out"
 
   rm -f "$tmp/leak.env" "$tmp/exported.env" "$tmp/note.txt"
+  printf '%s%s%s\n' '-----BEGIN ' 'PRIVATE KEY' '-----' >"$tmp/fake.pem"
+  git -C "$tmp" add -A
+  set +e
+  pem_out=$(sh "$script_dir/scan-secrets.sh" tree "$tmp" 2>&1)
+  pem_code=$?
+  set -e
+  if [ "$pem_code" -ne 1 ]; then
+    printf 'secret scan self-test: private key header should fail, exit %s\n' "$pem_code" >&2
+    exit 1
+  fi
+  rm -f "$tmp/fake.pem"
   printf 'STRIPE_WEBHOOK_SECRET=\nwhsec_nightshift_test\n' >"$tmp/short.env"
   git -C "$tmp" add -A
   set +e

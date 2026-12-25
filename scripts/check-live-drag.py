@@ -47,8 +47,14 @@ def extract_func(text: str, signature: str) -> str:
     raise Drift(f"unclosed {signature}")
 
 
+def strip_comments(text: str) -> str:
+    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+    text = re.sub(r"//.*", "", text)
+    return text
+
+
 def commit_flag(text: str, signature: str) -> str:
-    body = extract_func(text, signature)
+    body = strip_comments(extract_func(text, signature))
     yes = "commit:YES" in body
     no = "commit:NO" in body
     if yes == no:

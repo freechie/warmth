@@ -24,7 +24,11 @@ export function setSiteTheme(dark: boolean) {
 function subscribeTheme(callback: () => void) {
   const onStorage = (event: StorageEvent) => {
     if (event.key === THEME_KEY) {
-      document.documentElement.classList.toggle("dark", event.newValue === "dark");
+      const dark =
+        event.newValue === null
+          ? window.matchMedia("(prefers-color-scheme: dark)").matches
+          : event.newValue === "dark";
+      document.documentElement.classList.toggle("dark", dark);
       callback();
     }
   };

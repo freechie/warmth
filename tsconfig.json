@@ -11,5 +11,10 @@
   },
   "include": [
     "**/*"
+  ],
+  "exclude": [
+    "web",
+    "server",
+    "node_modules"
   ]
 }
