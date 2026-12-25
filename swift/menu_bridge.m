@@ -59,7 +59,7 @@ BOOL nsSwiftSetMode(CBBlueLightClient *client, int mode) {
   if (client == nil || (mode != 0 && mode != 1 && mode != 2)) {
     return NO;
   }
-  if (!encodingMatches(client, @selector(setMode:), "B20@0:8i16")) {
+  if (!encodingMatches(client, @selector(setMode:), kCBSetModeEncoding)) {
     return NO;
   }
   return [client setMode:mode];
@@ -71,7 +71,7 @@ BOOL nsSwiftSetSchedule(CBBlueLightClient *client, int fromMinute, int toMinute)
   if (client == nil || fromMinute < 0 || fromMinute >= 1440 || toMinute < 0 || toMinute >= 1440) {
     return NO;
   }
-  if (!encodingMatches(client, @selector(setSchedule:), "B24@0:8r^{?={?=ii}{?=ii}}16")) {
+  if (!encodingMatches(client, @selector(setSchedule:), kCBSetScheduleEncoding)) {
     return NO;
   }
   BLSchedule schedule = {
@@ -91,10 +91,10 @@ static CBTrueToneClient *toneClient(void) {
     }
     CBTrueToneClient *candidate = [[cls alloc] init];
     if (candidate != nil &&
-        encodingMatches(candidate, @selector(supported), "B16@0:8") &&
-        encodingMatches(candidate, @selector(available), "B16@0:8") &&
-        encodingMatches(candidate, @selector(enabled), "B16@0:8") &&
-        encodingMatches(candidate, @selector(setEnabled:), "B20@0:8B16")) {
+        encodingMatches(candidate, @selector(supported), kCBTrueToneBoolGetterEncoding) &&
+        encodingMatches(candidate, @selector(available), kCBTrueToneBoolGetterEncoding) &&
+        encodingMatches(candidate, @selector(enabled), kCBTrueToneBoolGetterEncoding) &&
+        encodingMatches(candidate, @selector(setEnabled:), kCBTrueToneSetEnabledEncoding)) {
       client = candidate;
     }
   });

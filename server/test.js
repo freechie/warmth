@@ -1384,6 +1384,50 @@ await check("rate limiter returns 429 with Retry-After and trustProxy isolates I
   }
 });
 
+await check("trustProxy hop count picks client IP behind multiple proxies", async () => {
+  const limited = app.listen(0, fake, {
+    rateLimit: { max: 1, windowMs: 60_000 },
+    trustProxy: 2,
+  });
+  await new Promise((resolve) => limited.once("listening", resolve));
+  const limitedBase = `http://127.0.0.1:${limited.address().port}`;
+  try {
+    const reqFor = (xff) =>
+      fetch(`${limitedBase}/checkout`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Forwarded-For": xff,
+          "X-Warmth-Secret": "1".repeat(64),
+        },
+        body: JSON.stringify({ install_id: "10000000-0000-4000-8000-0000000000b2" }),
+      });
+    assert.notEqual((await reqFor("198.51.100.10, 10.0.0.1")).status, 429);
+    assert.equal((await reqFor("198.51.100.10, 10.0.0.2")).status, 429);
+    assert.notEqual((await reqFor("198.51.100.11, 10.0.0.1")).status, 429);
+  } finally {
+    limited.close();
+  }
+});
+
+await check("webhook accepts signed payloads larger than 64 KB", async () => {
+  const large = JSON.stringify({
+    id: "evt_large_payload_check",
+    type: "charge.updated",
+    data: { object: { padding: "x".repeat(80 * 1024) } },
+  });
+  const sig = hooks.generateTestHeaderString({
+    payload: large,
+    secret: process.env.STRIPE_WEBHOOK_SECRET,
+  });
+  const response = await fetch(`${base}/webhook`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "Stripe-Signature": sig },
+    body: large,
+  });
+  assert.equal(response.status, 200);
+});
+
 await check("concurrent duplicate webhook while in-flight returns 503", async () => {
   let releaseRefund;
   let refundStarted;

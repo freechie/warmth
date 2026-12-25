@@ -267,8 +267,8 @@ final class ReleaseSlider: NSSlider {
   // Anything else is a live drag tick.
   var isSettling: Bool {
     if releasing { return true }
-    let type = NSApp.currentEvent?.type
-    return type == .leftMouseUp || type == .keyDown
+    guard let type = NSApp.currentEvent?.type else { return true }
+    return type != .leftMouseDown && type != .leftMouseDragged
   }
 
   // Magnet with hysteresis while dragging: catch the thumb near mid, hold it
@@ -1421,7 +1421,7 @@ final class MenuPanel: NSView {
     let is24 = hourCycleIs24()
     guard lastHourCycle24 != is24 else { return }
     lastHourCycle24 = is24
-    let locale = Locale(identifier: is24 ? "en_GB" : "en_US_POSIX")
+    let locale = WarmthConstants.clockLocale(is24Hour: is24)
     fullPicker.locale = locale
     turnOnPicker.locale = locale
     turnOffPicker.locale = locale

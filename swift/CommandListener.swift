@@ -12,11 +12,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import CNightshift
 import Darwin
 import Foundation
 import os
 
-private let log = Logger(subsystem: "io.github.freechie.warmth", category: "command")
+private let log = Logger(subsystem: WarmthConstants.bundleID, category: "command")
 
 /// Owns warmthd.lock and warmthd.sock so the existing warmth command
 /// can talk to this app. Accept on a serial queue; handle on the main queue.
@@ -56,7 +57,7 @@ final class CommandListener: @unchecked Sendable {
       log.info("command lock held; CLI keeps talking to the other process")
       return false
     }
-    let path = (dir as NSString).appendingPathComponent("warmthd.sock")
+    let path = (dir as NSString).appendingPathComponent(kWarmthSocketName)
     guard let fd = listenSocket(path: path) else {
       releaseLock()
       log.error("command socket bind failed")
@@ -97,11 +98,11 @@ final class CommandListener: @unchecked Sendable {
   }
 
   private static func supportDir() -> String {
-    NSHomeDirectory() + "/Library/Application Support/warmth"
+    warmthSupportDir()
   }
 
   private func holdLock(in dir: String) -> Bool {
-    let path = (dir as NSString).appendingPathComponent("warmthd.lock")
+    let path = (dir as NSString).appendingPathComponent(kWarmthLockName)
     let fd = open(path, O_RDWR | O_CREAT | O_CLOEXEC, S_IRUSR | S_IWUSR)
     guard fd >= 0 else { return false }
     if flock(fd, LOCK_EX | LOCK_NB) != 0 {
@@ -124,8 +125,23 @@ final class CommandListener: @unchecked Sendable {
     }
   }
 
+  private static func makeUnixAddress(path: String) -> sockaddr_un? {
+    var addr = sockaddr_un()
+    let cap = MemoryLayout.size(ofValue: addr.sun_path)
+    guard path.utf8.count < cap else { return nil }
+    addr.sun_family = sa_family_t(AF_UNIX)
+    path.withCString { src in
+      withUnsafeMutablePointer(to: &addr.sun_path) { dst in
+        dst.withMemoryRebound(to: CChar.self, capacity: cap) { buf in
+          _ = strncpy(buf, src, cap - 1)
+        }
+      }
+    }
+    return addr
+  }
+
   private func listenSocket(path: String) -> Int32? {
-    if path.utf8.count >= 104 { return nil }
+    guard var addr = Self.makeUnixAddress(path: path) else { return nil }
     if Self.daemonAlreadyRunning(path: path) { return nil }
     unlink(path)
     let fd = socket(AF_UNIX, SOCK_STREAM, 0)
@@ -134,15 +150,6 @@ final class CommandListener: @unchecked Sendable {
     let flags = fcntl(fd, F_GETFL, 0)
     if flags >= 0 {
       _ = fcntl(fd, F_SETFL, flags | O_NONBLOCK)
-    }
-    var addr = sockaddr_un()
-    addr.sun_family = sa_family_t(AF_UNIX)
-    path.withCString { src in
-      withUnsafeMutablePointer(to: &addr.sun_path) { dst in
-        dst.withMemoryRebound(to: CChar.self, capacity: 104) { buf in
-          _ = strncpy(buf, src, 103)
-        }
-      }
     }
     let len = socklen_t(MemoryLayout<sockaddr_un>.size)
     let bound = withUnsafePointer(to: &addr) {
@@ -159,19 +166,11 @@ final class CommandListener: @unchecked Sendable {
   }
 
   private static func daemonAlreadyRunning(path: String) -> Bool {
+    guard var addr = makeUnixAddress(path: path) else { return false }
     let fd = socket(AF_UNIX, SOCK_STREAM, 0)
     guard fd >= 0 else { return false }
     _ = fcntl(fd, F_SETFD, FD_CLOEXEC)
     defer { close(fd) }
-    var addr = sockaddr_un()
-    addr.sun_family = sa_family_t(AF_UNIX)
-    path.withCString { src in
-      withUnsafeMutablePointer(to: &addr.sun_path) { dst in
-        dst.withMemoryRebound(to: CChar.self, capacity: 104) { buf in
-          _ = strncpy(buf, src, 103)
-        }
-      }
-    }
     let len = socklen_t(MemoryLayout<sockaddr_un>.size)
     return withUnsafePointer(to: &addr) {
       $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
@@ -196,10 +195,7 @@ final class CommandListener: @unchecked Sendable {
           let err = errno
           log.error("accept failed: errno \(err, privacy: .public)")
           if err == EBADF || err == EINVAL {
-            self.state.lock()
-            let activeSource = self.acceptSource
-            self.state.unlock()
-            activeSource?.cancel()
+            self.stop()
           }
           return
         }
@@ -243,7 +239,9 @@ final class CommandListener: @unchecked Sendable {
   private func serve(client: Int32) {
     defer { close(client) }
     var one: Int32 = 1
-    _ = setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size))
+    guard setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size)) == 0 else {
+      return
+    }
     var tv = timeval(tv_sec: 2, tv_usec: 0)
     _ = setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
     _ = setsockopt(client, SOL_SOCKET, SO_SNDTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
@@ -295,12 +293,18 @@ final class CommandListener: @unchecked Sendable {
       self.state.unlock()
       return handler?(raw) ?? "failed"
     }
-    let reply = replyBody + "\n"
-    reply.withCString { ptr in
-      let len = strlen(ptr)
-      var written = 0
-      while written < len {
-        let n = write(client, ptr + written, len - written)
+    let bytes = Array((replyBody + "\n").utf8)
+    let writeDeadline = DispatchTime.now().uptimeNanoseconds + 2_000_000_000
+    var written = 0
+    bytes.withUnsafeBufferPointer { ptr in
+      guard let base = ptr.baseAddress else { return }
+      while written < ptr.count {
+        let now = DispatchTime.now().uptimeNanoseconds
+        guard now < writeDeadline else { break }
+        let remUs = max(1, Int((writeDeadline - now) / 1_000))
+        var rem = timeval(tv_sec: remUs / 1_000_000, tv_usec: Int32(remUs % 1_000_000))
+        _ = setsockopt(client, SOL_SOCKET, SO_SNDTIMEO, &rem, socklen_t(MemoryLayout<timeval>.size))
+        let n = write(client, base + written, ptr.count - written)
         if n <= 0 {
           if n < 0 && errno == EINTR { continue }
           break

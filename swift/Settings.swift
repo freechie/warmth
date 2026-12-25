@@ -19,7 +19,7 @@ import CNightshift
 import os
 import ServiceManagement
 
-private let settingsLog = Logger(subsystem: "io.github.freechie.warmth", category: "settings")
+private let settingsLog = Logger(subsystem: WarmthConstants.bundleID, category: "settings")
 
 // The update check does not follow a redirect, so a release reply cannot
 // come from another host.
@@ -337,7 +337,8 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
   private let seatCode = NSTextField(labelWithString: "")
   private var addSection: NSView?
   // Same width as the Settings cards, centered on both pages.
-  private let cardWidth: CGFloat = 480
+  private static let cardWidth: CGFloat = 480
+  private var cardWidth: CGFloat { Self.cardWidth }
   private let updateAuto = NSButton(checkboxWithTitle: "Automatically Check For Updates", target: nil, action: nil)
   private let updateLast = NSTextField(labelWithString: "Last check: Never")
   private let updateStatus = NSTextField(labelWithString: "Not checked yet.")
@@ -353,6 +354,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
   private var licenseHeld: LicenseLine?
   private var seatNotice: LicenseLine?
   private var checkoutPollGeneration = 0
+  private var addMacGeneration = 0
   private var checkoutInitialUntil: String?
   // Setting the Full at picker to the ramp's minute must not save it.
   private var refreshing = false
@@ -410,7 +412,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
       fullCaption.stringValue = "When warmth reaches Max."
     }
     let shownMinute = snapshot.fullAtMinute ?? minute(of: Date())
-    fullPicker.locale = Locale(identifier: hourCycleIs24() ? "en_GB" : "en_US_POSIX")
+    fullPicker.locale = WarmthConstants.clockLocale(is24Hour: hourCycleIs24())
     if minute(of: fullPicker.dateValue) != shownMinute, let date = date(minute: shownMinute) {
       fullPicker.dateValue = date
     }
@@ -420,8 +422,12 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
 
   func windowWillClose(_ notification: Notification) {
     checkoutPollGeneration += 1
+    addMacGeneration += 1
+    addMacButton.isEnabled = true
     licenseHeld = nil
     seatNotice = nil
+    seatCode.isHidden = true
+    seatCode.stringValue = ""
     buyButton.isEnabled = true
     variantPopover?.close()
     stopRecording(resume: true)
@@ -690,6 +696,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
   @objc private func buy(_ sender: NSButton) {
     sender.isEnabled = false
     checkoutPollGeneration += 1
+    addMacGeneration += 1
     let generation = checkoutPollGeneration
     checkoutInitialUntil = rampPaidLicensed() ? (rampLicenseUntil() as String?) : nil
     licenseHeld = .waitingForCheckout
@@ -1186,6 +1193,8 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
 
   @objc private func addMac(_ sender: NSButton) {
     sender.isEnabled = false
+    addMacGeneration += 1
+    let generation = addMacGeneration
     DispatchQueue.global(qos: .userInitiated).async { [weak self] in
       var code: NSString?
       var stderrLine: NSString?
@@ -1194,13 +1203,14 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
       let message = stderrLine as String?
       DispatchQueue.main.async { [weak self] in
         MainActor.assumeIsolated {
-          self?.finishAddMac(ok: result == 0, code: text, message: message)
+          self?.finishAddMac(generation: generation, ok: result == 0, code: text, message: message)
         }
       }
     }
   }
 
-  private func finishAddMac(ok: Bool, code: String?, message: String?) {
+  private func finishAddMac(generation: Int, ok: Bool, code: String?, message: String?) {
+    guard generation == addMacGeneration else { return }
     addMacButton.isEnabled = true
     if ok, let code, !code.isEmpty {
       seatCode.stringValue = code
@@ -1588,7 +1598,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     return scroll
   }
 
-  private func section(_ title: String?, accessory: NSView? = nil, rows: [NSView], footer: String? = nil, width: CGFloat = 480) -> NSView {
+  private func section(_ title: String?, accessory: NSView? = nil, rows: [NSView], footer: String? = nil, width: CGFloat = SettingsController.cardWidth) -> NSView {
     var parts: [NSView] = []
     var header: NSView?
     if let title {
@@ -1625,7 +1635,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     return stack
   }
 
-  private func group(_ rows: [NSView], width: CGFloat = 480) -> NSView {
+  private func group(_ rows: [NSView], width: CGFloat = SettingsController.cardWidth) -> NSView {
     var parts: [NSView] = []
     let scale = NSScreen.main?.backingScaleFactor ?? 2
     for row in rows {

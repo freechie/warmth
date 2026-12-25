@@ -8,8 +8,10 @@ import {
   openSync,
   readFileSync,
   renameSync,
+  rmdirSync,
   rmSync,
   statSync,
+  unlinkSync,
   writeFileSync,
   writeSync,
 } from "node:fs";
@@ -324,6 +326,16 @@ function writeStore(store) {
   }
 }
 
+const LOCK_STALE_MS = 30_000;
+const LOCK_TIMEOUT_MS = 5_000;
+const LOCK_POLL_MS = 20;
+const DEFAULT_MAX_BODY_BYTES = 65_536;
+const WEBHOOK_MAX_BODY_BYTES = 1024 * 1024;
+const DEFAULT_RATE_LIMIT_MAX = 30;
+const DEFAULT_LICENSE_RATE_LIMIT_MAX = 120;
+const DEFAULT_RATE_LIMIT_WINDOW_MS = 60_000;
+const DEFAULT_RATE_LIMIT_BUCKETS = 10_000;
+
 function tryBreakStaleLock(lock) {
   let st;
   try {
@@ -331,7 +343,7 @@ function tryBreakStaleLock(lock) {
   } catch {
     return false;
   }
-  if (Date.now() - st.mtimeMs <= 30000) {
+  if (Date.now() - st.mtimeMs <= LOCK_STALE_MS) {
     return false;
   }
   let again;
@@ -356,15 +368,31 @@ function tryBreakStaleLock(lock) {
   return false;
 }
 
-function releaseLock(lock, owner) {
+function releaseLock(lock, owner, lockIno) {
   try {
+    if (lockIno !== undefined && statSync(lock).ino !== lockIno) {
+      return;
+    }
     if (readFileSync(join(lock, "owner"), "utf8") !== owner) {
       return;
     }
   } catch {
     return;
   }
-  rmSync(lock, { recursive: true, force: true });
+  try {
+    unlinkSync(join(lock, "owner"));
+  } catch (error) {
+    if (error.code !== "ENOENT") {
+      return;
+    }
+  }
+  try {
+    rmdirSync(lock);
+  } catch (error) {
+    if (error.code !== "ENOENT" && error.code !== "ENOTEMPTY") {
+      throw error;
+    }
+  }
 }
 
 function withStore(change) {
@@ -382,15 +410,17 @@ function withStore(change) {
       if (tryBreakStaleLock(lock)) {
         continue;
       }
-      if (Date.now() - started > 5000) {
+      if (Date.now() - started > LOCK_TIMEOUT_MS) {
         throw new StoreError("license store is locked");
       }
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, LOCK_POLL_MS);
     }
   }
   const owner = `${process.pid}-${Date.now()}-${randomBytes(8).toString("hex")}`;
+  let lockIno;
   let wroteOwner = false;
   try {
+    lockIno = statSync(lock).ino;
     writeFileSync(join(lock, "owner"), owner);
     wroteOwner = true;
     const store = readStore();
@@ -399,9 +429,11 @@ function withStore(change) {
     return saved;
   } finally {
     if (wroteOwner) {
-      releaseLock(lock, owner);
+      releaseLock(lock, owner, lockIno);
     } else {
-      rmSync(lock, { recursive: true, force: true });
+      try {
+        rmdirSync(lock);
+      } catch {}
     }
   }
 }
@@ -433,15 +465,17 @@ async function withStoreAsync(change) {
         if (tryBreakStaleLock(lock)) {
           continue;
         }
-        if (Date.now() - started > 5000) {
+        if (Date.now() - started > LOCK_TIMEOUT_MS) {
           throw new StoreError("license store is locked");
         }
-        await new Promise((resolve) => setTimeout(resolve, 20));
+        await new Promise((resolve) => setTimeout(resolve, LOCK_POLL_MS));
       }
     }
     const owner = `${process.pid}-${Date.now()}-${randomBytes(8).toString("hex")}`;
+    let lockIno;
     let wroteOwner = false;
     try {
+      lockIno = statSync(lock).ino;
       writeFileSync(join(lock, "owner"), owner);
       wroteOwner = true;
       const store = readStore();
@@ -450,9 +484,11 @@ async function withStoreAsync(change) {
       return saved;
     } finally {
       if (wroteOwner) {
-        releaseLock(lock, owner);
+        releaseLock(lock, owner, lockIno);
       } else {
-        rmSync(lock, { recursive: true, force: true });
+        try {
+          rmdirSync(lock);
+        } catch {}
       }
     }
   } finally {
@@ -1544,7 +1580,7 @@ function send(res, status, body, type, headers = {}) {
   res.end(payload);
 }
 
-function collect(req) {
+function collect(req, maxBytes = DEFAULT_MAX_BODY_BYTES) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let size = 0;
@@ -1574,7 +1610,7 @@ function collect(req) {
     };
     const onData = (chunk) => {
       size += chunk.length;
-      if (size > 65536) {
+      if (size > maxBytes) {
         req.pause();
         fail(Object.assign(new Error("body too large"), { statusCode: 413 }));
         return;
@@ -1611,9 +1647,9 @@ function createRateLimiter(config) {
   if (config === false || process.env.WARMTH_DISABLE_RATE_LIMIT === "1") {
     return () => ({ ok: true, retryAfter: 0 });
   }
-  const max = config?.max ?? 30;
-  const windowMs = config?.windowMs ?? 60_000;
-  const maxBuckets = config?.maxBuckets ?? 10_000;
+  const max = config?.max ?? DEFAULT_RATE_LIMIT_MAX;
+  const windowMs = config?.windowMs ?? DEFAULT_RATE_LIMIT_WINDOW_MS;
+  const maxBuckets = config?.maxBuckets ?? DEFAULT_RATE_LIMIT_BUCKETS;
   const buckets = new Map();
   let ops = 0;
   const prune = (now) => {
@@ -1651,14 +1687,27 @@ function createRateLimiter(config) {
   };
 }
 
-function clientAddress(req, trustProxy) {
+function parseProxyHops(value) {
+  if (value === true) {
+    return 1;
+  }
+  if (typeof value === "number" && Number.isInteger(value) && value > 0) {
+    return value;
+  }
+  if (typeof value === "string" && /^[1-9]\d*$/.test(value)) {
+    return Number(value);
+  }
+  return 0;
+}
+
+function clientAddress(req, proxyHops) {
   if (process.env.WARMTH_TRUST_CF_IP === "1") {
     const cf = req.headers["cf-connecting-ip"];
     if (typeof cf === "string" && cf.trim()) {
       return cf.trim();
     }
   }
-  if (trustProxy) {
+  if (proxyHops > 0) {
     const xff = req.headers["x-forwarded-for"];
     if (typeof xff === "string" && xff.trim()) {
       const parts = xff
@@ -1666,7 +1715,7 @@ function clientAddress(req, trustProxy) {
         .map((part) => part.trim())
         .filter(Boolean);
       if (parts.length > 0) {
-        return parts[parts.length - 1];
+        return parts[Math.max(0, parts.length - proxyHops)];
       }
     }
   }
@@ -1681,10 +1730,14 @@ export function createApp(
   const checkLicenseRate = createRateLimiter(
     rateLimit === false
       ? false
-      : { max: rateLimit?.licenseMax ?? 120, windowMs: rateLimit?.windowMs ?? 60_000 },
+      : {
+          max: rateLimit?.licenseMax ?? DEFAULT_LICENSE_RATE_LIMIT_MAX,
+          windowMs: rateLimit?.windowMs ?? DEFAULT_RATE_LIMIT_WINDOW_MS,
+        },
   );
-  const shouldTrustProxy =
-    trustProxy === undefined ? process.env.WARMTH_TRUST_PROXY === "1" : Boolean(trustProxy);
+  const proxyHops = parseProxyHops(
+    trustProxy === undefined ? process.env.WARMTH_TRUST_PROXY : trustProxy,
+  );
   const server = createServer(async (req, res) => {
     try {
       let url;
@@ -1705,7 +1758,7 @@ export function createApp(
         }
         return;
       }
-      const clientIp = clientAddress(req, shouldTrustProxy);
+      const clientIp = clientAddress(req, proxyHops);
       if (req.method === "POST" && url.pathname === "/license") {
         const limit = checkLicenseRate(`${clientIp}:${url.pathname}`);
         if (!limit.ok) {
@@ -1955,7 +2008,7 @@ export function createApp(
       }
 
       if (req.method === "POST" && url.pathname === "/webhook") {
-        const payload = await collect(req);
+        const payload = await collect(req, WEBHOOK_MAX_BODY_BYTES);
         const secret = process.env.STRIPE_WEBHOOK_SECRET;
         if (!secret) {
           send(res, 503, "webhook is not configured");

@@ -676,6 +676,29 @@ func rampTests() {
     let writesBeforeExternalOff = earlyHW.writes
     earlyRamp.tick()
     check(earlyRamp.phase == .suspended && !earlyHW.enabled && earlyHW.writes == writesBeforeExternalOff, "external disable during early ramp suspends without rewriting")
+
+    // Early ramp started while Night Shift is off turns Night Shift on and survives the next tick.
+    earlyHW.now = 19 * 60
+    earlyHW.enabled = false
+    earlyHW.current = 0
+    check(earlyRamp.setFullAt(20 * 60) == .early, "early ramp when Night Shift is off returns .early")
+    check(earlyHW.enabled, "early ramp when Night Shift is off turns Night Shift on")
+    earlyHW.now = 19 * 60 + 1
+    earlyRamp.tick()
+    if case .early = earlyRamp.phase {} else { check(false, "early ramp survives the next 60s tick") }
+
+    // Clock/wake change during active early ramp keeps .early alive.
+    earlyRamp.handleClockOrWakeChange()
+    if case .early = earlyRamp.phase {} else { check(false, "wake during active early ramp preserves .early") }
+
+    // Clock/wake change inside window preserves tonight.fullAt and retargets from current warmth.
+    earlyHW.now = 23 * 60
+    earlyHW.enabled = true
+    earlyHW.current = 45
+    check(earlyRamp.setFullAt(2 * 60) == .retargeted, "setFullAt inside window for wake test")
+    earlyRamp.handleClockOrWakeChange()
+    check(earlyRamp.phase.glide?.toMinute == Minute(2 * 60), "wake inside window preserves fullAt")
+    check(earlyRamp.phase.glide?.fromValue == 45, "wake inside window retargets from current warmth")
   }
 }
 
@@ -688,6 +711,7 @@ check(updateNotice(local: "0.3.0", remoteTag: "v0.4.0;id") == "Couldn't check fo
 check(updateNotice(local: "0.3.0", remoteTag: "0.4.0\nid") == "Couldn't check for updates.", "a tag with a newline is not a release")
 check(updateNotice(local: "0.4.0-alpha.1", remoteTag: "v0.4.0-alpha.1") == "You're up to date.", "the alpha build matches its own tag")
 check(updateNotice(local: "0.4.0-alpha.1", remoteTag: "v0.4.0-alpha.2") == "Version 0.4.0-alpha.2 is available.", "a later alpha is newer")
+check(updateNotice(local: "0.4.0-alpha.1", remoteTag: "v0.4.0-Alpha.2") == "Version 0.4.0-Alpha.2 is available.", "case-mismatch pre-release still compares later identifiers")
 check(updateNotice(local: "0.4.0-alpha.1", remoteTag: "v0.4.0") == "Version 0.4.0 is available.", "the release is newer than its alpha")
 check(updateNotice(local: "0.4.0", remoteTag: "v0.4.0-alpha.2") == "You're up to date.", "an alpha is not newer than its release")
 check(trustedUpdateNotice("You're up to date.") == "You're up to date.", "the current-release sentence can be shown again")

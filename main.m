@@ -98,13 +98,11 @@ static pid_t startDaemon(void) {
 static const int kReplyTimeout = 2;
 
 static int talk(const char *line, char *reply, size_t cap) {
-  NSString *sock = [[NSHomeDirectory()
-      stringByAppendingPathComponent:@"Library/Application Support/warmth"]
-      stringByAppendingPathComponent:@"warmthd.sock"];
+  NSString *sock = [warmthSupportDir() stringByAppendingPathComponent:@kWarmthSocketName];
   const char *path = sock.fileSystemRepresentation;
 
   struct stat st;
-  if (stat(path, &st) < 0 || !S_ISSOCK(st.st_mode) || st.st_uid != getuid()) {
+  if (lstat(path, &st) < 0 || !S_ISSOCK(st.st_mode) || st.st_uid != getuid()) {
     return -1;
   }
   if (strlen(path) >= sizeof(((struct sockaddr_un *)0)->sun_path)) {
@@ -131,6 +129,12 @@ static int talk(const char *line, char *reply, size_t cap) {
     close(fd);
     return -1;
   }
+  uid_t peer = 0;
+  gid_t gid = 0;
+  if (getpeereid(fd, &peer, &gid) != 0 || peer != getuid()) {
+    close(fd);
+    return 1;
+  }
 
   size_t len = strlen(line);
   size_t written = 0;
@@ -152,7 +156,20 @@ static int talk(const char *line, char *reply, size_t cap) {
 
   size_t used = 0;
   char *nl = NULL;
+  struct timespec nowTs, startTs;
+  clock_gettime(CLOCK_MONOTONIC, &startTs);
   while (used < cap - 1) {
+    clock_gettime(CLOCK_MONOTONIC, &nowTs);
+    long long elapsedUs = (long long)(nowTs.tv_sec - startTs.tv_sec) * 1000000LL +
+                          (nowTs.tv_nsec - startTs.tv_nsec) / 1000LL;
+    long long remUs = (long long)kReplyTimeout * 1000000LL - elapsedUs;
+    if (remUs <= 0) {
+      close(fd);
+      return 1;
+    }
+    struct timeval remTv = {.tv_sec = (time_t)(remUs / 1000000LL),
+                            .tv_usec = (suseconds_t)(remUs % 1000000LL)};
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &remTv, sizeof(remTv));
     ssize_t n = read(fd, reply + used, cap - 1 - used);
     if (n < 0) {
       if (errno == EINTR) {
@@ -176,6 +193,9 @@ static int talk(const char *line, char *reply, size_t cap) {
   }
   reply[used] = '\0';
   if (nl == NULL) {
+    return 1;
+  }
+  if (memchr(reply, '\0', (size_t)(nl - reply)) != NULL) {
     return 1;
   }
   *nl = '\0';
@@ -444,12 +464,12 @@ static int runDoctor(void) {
     failed++;
   } else {
     int bad = 0;
-    bad += doctorCheckMethod(cb, @selector(setStrength:commit:), "B24@0:8f16B20", "setStrength:commit:");
-    bad += doctorCheckMethod(cb, @selector(setEnabled:), "B20@0:8B16", "setEnabled:");
-    bad += doctorCheckMethod(cb, @selector(getStrength:), "B24@0:8^f16", "getStrength:");
-    bad += doctorCheckMethod(cb, @selector(getBlueLightStatus:), "B24@0:8^{?=BBBi{?={?=ii}{?=ii}}QB}16", "getBlueLightStatus:");
-    bad += doctorCheckMethod(cb, @selector(setMode:), "B20@0:8i16", "setMode:");
-    bad += doctorCheckMethod(cb, @selector(setSchedule:), "B24@0:8r^{?={?=ii}{?=ii}}16", "setSchedule:");
+    bad += doctorCheckMethod(cb, @selector(setStrength:commit:), kCBSetStrengthEncoding, "setStrength:commit:");
+    bad += doctorCheckMethod(cb, @selector(setEnabled:), kCBSetEnabledEncoding, "setEnabled:");
+    bad += doctorCheckMethod(cb, @selector(getStrength:), kCBGetStrengthEncoding, "getStrength:");
+    bad += doctorCheckMethod(cb, @selector(getBlueLightStatus:), kCBGetStatusEncoding, "getBlueLightStatus:");
+    bad += doctorCheckMethod(cb, @selector(setMode:), kCBSetModeEncoding, "setMode:");
+    bad += doctorCheckMethod(cb, @selector(setSchedule:), kCBSetScheduleEncoding, "setSchedule:");
     if (bad == 0) {
       printf("CBBlueLightClient: ok\n");
     } else {
@@ -463,10 +483,10 @@ static int runDoctor(void) {
     printf("CBTrueToneClient: unavailable\n");
   } else {
     int bad = 0;
-    bad += doctorCheckMethod(tt, @selector(supported), "B16@0:8", "supported");
-    bad += doctorCheckMethod(tt, @selector(available), "B16@0:8", "available");
-    bad += doctorCheckMethod(tt, @selector(enabled), "B16@0:8", "enabled");
-    bad += doctorCheckMethod(tt, @selector(setEnabled:), "B20@0:8B16", "setEnabled:");
+    bad += doctorCheckMethod(tt, @selector(supported), kCBTrueToneBoolGetterEncoding, "supported");
+    bad += doctorCheckMethod(tt, @selector(available), kCBTrueToneBoolGetterEncoding, "available");
+    bad += doctorCheckMethod(tt, @selector(enabled), kCBTrueToneBoolGetterEncoding, "enabled");
+    bad += doctorCheckMethod(tt, @selector(setEnabled:), kCBTrueToneSetEnabledEncoding, "setEnabled:");
     if (bad == 0) {
       printf("CBTrueToneClient: ok\n");
     } else {
@@ -758,7 +778,7 @@ int main(int argc, const char *argv[]) {
         return 1;
       }
       char line[32];
-      char reply[32];
+      char reply[64];
       snprintf(line, sizeof(line), "schedule%s%s\n", argc == 2 ? "" : " ",
                argc == 2 ? "" : argv[2]);
       return finishReply(ask(line, reply, sizeof(reply)), reply,

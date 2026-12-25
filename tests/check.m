@@ -711,6 +711,13 @@ static void checkTrial(void) {
   useTrialTodayForTests(@"2025-12-20");
   expectLong(@"clock before start clamps to 14 days", rampTrialDaysLeft(), 14);
 
+  [@"9999-12-31\n" writeToFile:trialFile
+                    atomically:YES
+                      encoding:NSUTF8StringEncoding
+                         error:NULL];
+  useTrialTodayForTests(@"9999-12-31");
+  expectBool(@"trial-start 9999-12-31 does not overflow rampTrialUntil", rampTrialUntil() == nil, YES);
+
   [@"not-a-date\n" writeToFile:trialFile
                     atomically:YES
                       encoding:NSUTF8StringEncoding

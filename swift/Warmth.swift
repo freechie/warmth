@@ -1,3 +1,16 @@
+import Foundation
+
+enum WarmthConstants {
+  static let bundleID = "io.github.freechie.warmth"
+  static let noReleasePublishedNotice = "No release published."
+  static let sliderMidpoint = 50
+  static let minutesPerDay = 1440
+
+  static func clockLocale(is24Hour: Bool) -> Locale {
+    Locale(identifier: is24Hour ? "en_GB" : "en_US_POSIX")
+  }
+}
+
 struct Warmth: Equatable {
   let percent: Int
 

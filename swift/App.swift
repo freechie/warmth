@@ -4,7 +4,7 @@ import os
 import ServiceManagement
 import UserNotifications
 
-private let appLog = Logger(subsystem: "io.github.freechie.warmth", category: "app")
+private let appLog = Logger(subsystem: WarmthConstants.bundleID, category: "app")
 
 @MainActor
 final class RampNotifier: NSObject, UNUserNotificationCenterDelegate {

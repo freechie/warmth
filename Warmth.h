@@ -15,6 +15,19 @@
 
 #import "CBBlueLightClient.h"
 
+#define kWarmthSocketName "warmthd.sock"
+#define kWarmthLockName "warmthd.lock"
+
+#define kCBSetStrengthEncoding "B24@0:8f16B20"
+#define kCBSetEnabledEncoding "B20@0:8B16"
+#define kCBGetStrengthEncoding "B24@0:8^f16"
+#define kCBGetStatusEncoding "B24@0:8^{?=BBBi{?={?=ii}{?=ii}}QB}16"
+#define kCBSetModeEncoding "B20@0:8i16"
+#define kCBSetScheduleEncoding "B24@0:8r^{?={?=ii}{?=ii}}16"
+#define kCBTrueToneBoolGetterEncoding "B16@0:8"
+#define kCBTrueToneSetEnabledEncoding "B20@0:8B16"
+
+NSString *warmthSupportDir(void);
 CBBlueLightClient *makeClient(void);
 BOOL readStrength(CBBlueLightClient *client, long *stored);
 BOOL applyStrength(CBBlueLightClient *client, long value, long *stored);

@@ -1,7 +1,7 @@
 import CNightshift
 import os
 
-private let log = Logger(subsystem: "io.github.freechie.warmth", category: "ramp")
+private let log = Logger(subsystem: WarmthConstants.bundleID, category: "ramp")
 
 /// A minute of the local day, 0..<1440.
 struct Minute: Equatable, Comparable {
@@ -427,8 +427,21 @@ final class RampEngine {
         tonight.fullAt = nil
         return .saved
       }
+      let fromValue: Int
+      if !status.enabled {
+        let seed = Swift.max(current, 1)
+        guard let warmth = Warmth(seed), let stored = hardware.write(warmth) else {
+          if case .early = phase { phase = .idle }
+          tonight.fullAt = nil
+          return .saved
+        }
+        applied = stored
+        fromValue = stored
+      } else {
+        fromValue = Swift.max(current, 1)
+      }
       tonight.fullAt = clock
-      retarget(now, from: Swift.max(current, 1), end: window.end, early: true)
+      retarget(now, from: fromValue, end: window.end, early: true)
       return .early
     }
     guard window.admits(fullAt: clock) else {
@@ -463,8 +476,36 @@ final class RampEngine {
 
   /// Reconciles ramp state after system wake or a wall-clock jump.
   func handleClockOrWakeChange() {
-    clear()
     tonight.armedStart = nil
+    guard let scheduled = customNow() else {
+      clear()
+      return
+    }
+    if !scheduled.window.contains(scheduled.now) {
+      if case .early = phase,
+        let clock = settings.fullAtClock,
+        scheduled.window.isAhead(of: scheduled.now, clock: clock),
+        scheduled.status.enabled
+      {
+        let current = hardware.strength() ?? applied ?? 1
+        retarget(scheduled.now, from: Swift.max(current, 1), end: scheduled.window.end, early: true)
+        return
+      }
+      clear()
+      return
+    }
+    if !scheduled.status.enabled {
+      phase = .suspended
+      applied = nil
+      return
+    }
+    if phase == .suspended {
+      return
+    }
+    if settings.max != nil, let current = hardware.strength() ?? applied {
+      ensureFullAt(scheduled.window, now: scheduled.now)
+      retarget(scheduled.now, from: Swift.max(current, 1), end: scheduled.window.end)
+    }
   }
 
   /// Keeps tonight's schedule start and arm, so a cleared ramp does not re-arm.

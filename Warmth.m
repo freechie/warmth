@@ -39,12 +39,19 @@ static BOOL methodMatches(id client, SEL sel, const char *expected) {
   return encoding != NULL && strcmp(encoding, expected) == 0;
 }
 
+static NSString *const kSupportEmail = @"jrm90@me.com";
+
+NSString *warmthSupportDir(void) {
+  return [NSHomeDirectory()
+      stringByAppendingPathComponent:@"Library/Application Support/warmth"];
+}
+
 CBBlueLightClient *makeClient(void) {
   CBBlueLightClient *client = [[CBBlueLightClient alloc] init];
   if (client == nil ||
-      !methodMatches(client, @selector(setStrength:commit:), "B24@0:8f16B20") ||
-      !methodMatches(client, @selector(setEnabled:), "B20@0:8B16") ||
-      !methodMatches(client, @selector(getStrength:), "B24@0:8^f16")) {
+      !methodMatches(client, @selector(setStrength:commit:), kCBSetStrengthEncoding) ||
+      !methodMatches(client, @selector(setEnabled:), kCBSetEnabledEncoding) ||
+      !methodMatches(client, @selector(getStrength:), kCBGetStrengthEncoding)) {
     return nil;
   }
   return client;
@@ -102,7 +109,7 @@ BOOL readStatus(CBBlueLightClient *client, BLStatus *status) {
     return NO;
   }
   if (!methodMatches(client, @selector(getBlueLightStatus:),
-                     "B24@0:8^{?=BBBi{?={?=ii}{?=ii}}QB}16")) {
+                     kCBGetStatusEncoding)) {
     return NO;
   }
   memset(status, 0, sizeof(*status));
@@ -238,9 +245,7 @@ static id tokenLock(void);
 static int gHourCycle = 0;
 
 static NSString *clockPath(void) {
-  return [[NSHomeDirectory()
-      stringByAppendingPathComponent:@"Library/Application Support/warmth"]
-      stringByAppendingPathComponent:@"clock"];
+  return [warmthSupportDir() stringByAppendingPathComponent:@"clock"];
 }
 
 static BOOL macUses24Hour(void) {
@@ -364,8 +369,7 @@ NSString *rampOffer(void) {
 }
 
 static NSString *supportDir(void) {
-  return [NSHomeDirectory()
-      stringByAppendingPathComponent:@"Library/Application Support/warmth"];
+  return warmthSupportDir();
 }
 
 static NSString *licensePath(void) {
@@ -814,6 +818,9 @@ long long rampServerTimeFromToken(NSString *token, NSString *installID) {
     }
     seconds = seconds * 10 + (c - '0');
   }
+  if (seconds > 253402300799LL) {
+    return -1;
+  }
   return signatureValid(token, payload, signature) ? seconds : -1;
 }
 
@@ -895,7 +902,7 @@ static BOOL writeSupportFileAtomic(NSString *path, NSString *text) {
 
 static BOOL createSupportFileOnce(NSString *name, NSString *text, BOOL *exists) {
   *exists = NO;
-  if (!ensureSupportDir()) {
+  if (text == nil || !ensureSupportDir()) {
     return NO;
   }
   NSString *path = [supportDir() stringByAppendingPathComponent:name];
@@ -907,6 +914,11 @@ static BOOL createSupportFileOnce(NSString *name, NSString *text, BOOL *exists) 
     return NO;
   }
   NSData *bytes = [[text stringByAppendingString:@"\n"] dataUsingEncoding:NSUTF8StringEncoding];
+  if (bytes == nil || bytes.length == 0) {
+    close(fd);
+    unlink(tmp.fileSystemRepresentation);
+    return NO;
+  }
   BOOL wrote = writeAll(fd, bytes.bytes, bytes.length) && fsync(fd) == 0;
   close(fd);
   int linked = wrote ? link(tmp.fileSystemRepresentation, path.fileSystemRepresentation) : -1;
@@ -1029,7 +1041,8 @@ NSString *rampTrialUntil(void) {
   if (!parseUTCDay(startDay, &start)) {
     return nil;
   }
-  return formatUTCDay(start + (time_t)(kRampTrialDays - 1) * 86400);
+  NSString *until = formatUTCDay(start + (time_t)(kRampTrialDays - 1) * 86400);
+  return rampDayValid(until) ? until : nil;
 }
 
 static NSString *gInstallID;
@@ -1701,8 +1714,10 @@ int rampBeginPurchase(NSString **openURL, NSString **stdoutLine,
     // The install ID is in use under another install secret, so the server
     // won't sell it from this Mac (patch review v5).
     if (stderrLine != NULL) {
-      *stderrLine = @"this install ID already has a license under another install secret; "
-                    @"contact jrm90@me.com with warmth license id";
+      *stderrLine = [NSString
+          stringWithFormat:@"this install ID already has a license under another install secret; "
+                           @"contact %@ with warmth license id",
+                           kSupportEmail];
     }
     return 2;
   }

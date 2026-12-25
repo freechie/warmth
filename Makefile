@@ -23,20 +23,27 @@ LOGIC := WarmthLogic.m WarmthLogic.h
 LICENSE_SERVER ?=
 export LICENSE_SERVER
 SERVER_FLAGS = $(if $(LICENSE_SERVER),-DWARMTH_LICENSE_SERVER="\"$$LICENSE_SERVER\"")
+# The Swift rewrite: its own app, bundle id and build folder.
+SWIFT_APP := Warmth.app
+SWIFT_BUILD := build/swift
 # The value the release binaries were built with. When it changes they are
 # removed here, as the Makefile is read, so they are rebuilt: make 3.81
 # compares whole seconds, so a newer stamp alone could be missed.
 LICENSE_STAMP := .license-server
-LICENSE_QUOTED := '$(subst ','\'',$(LICENSE_SERVER))'
-$(shell printf '%s\n' $(LICENSE_QUOTED) | cmp -s - $(LICENSE_STAMP) || { rm -f warmth warmth-swift build/swift/Warmth-app.o; printf '%s\n' $(LICENSE_QUOTED) > $(LICENSE_STAMP); })
 DEBUG_STAMP := .build-debug
-$(shell printf '%s\n' '$(DEBUG)' | cmp -s - $(DEBUG_STAMP) || { rm -f warmth warmth-swift build/swift/*.o $(SWIFT_APP)/Contents/MacOS/warmth-swift; printf '%s\n' '$(DEBUG)' > $(DEBUG_STAMP); })
+MAKE_DRY_RUN := $(findstring n,$(firstword -$(MAKEFLAGS)))
+NON_BUILD_GOALS := clean hooks secret-scan workspace-open-check
+ONLY_NON_BUILD := $(and $(MAKECMDGOALS),$(filter-out $(NON_BUILD_GOALS),$(MAKECMDGOALS)))
+SKIP_STAMPS := $(or $(MAKE_DRY_RUN),$(and $(MAKECMDGOALS),$(if $(ONLY_NON_BUILD),,1)))
+LICENSE_QUOTED := '$(subst ','\'',$(LICENSE_SERVER))'
+DEBUG_QUOTED := '$(subst ','\'',$(DEBUG))'
+ifeq ($(SKIP_STAMPS),)
+$(shell printf '%s\n' $(LICENSE_QUOTED) | cmp -s - $(LICENSE_STAMP) || { rm -f warmth warmth-swift build/swift/Warmth-app.o; printf '%s\n' $(LICENSE_QUOTED) > $(LICENSE_STAMP); })
+$(shell printf '%s\n' $(DEBUG_QUOTED) | cmp -s - $(DEBUG_STAMP) || { rm -f warmth warmth-swift build/swift/*.o $(SWIFT_APP)/Contents/MacOS/warmth-swift warmth-tests logic-tests swift-tests warmth-testkey warmth-cli-test license-server-check; printf '%s\n' $(DEBUG_QUOTED) > $(DEBUG_STAMP); })
+endif
 DIST := dist
 STAGE := $(DIST)/root
 ZIP := $(DIST)/Warmth.zip
-# The Swift rewrite: its own app, bundle id and build folder.
-SWIFT_APP := Warmth.app
-SWIFT_BUILD := build/swift
 SWIFT_SRC := swift/main.swift swift/App.swift swift/NightShiftClient.swift swift/Warmth.swift swift/WarmthHold.swift swift/HotKeys.swift swift/Ramp.swift swift/MenuModel.swift swift/MenuPanel.swift swift/Settings.swift swift/CommandWire.swift swift/CommandListener.swift
 # Needs Swift 6 (Xcode 16 or later) and an Apple silicon Mac: it builds
 # for arm64 only, and swift-tests runs on the build machine.

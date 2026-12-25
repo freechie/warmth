@@ -957,8 +957,9 @@ private func updateVersionIsNewer(_ remote: String, than local: String) -> Bool 
     } else if leftNumber != nil || rightNumber != nil {
       // SemVer 2.0.0 §11.4.1: numeric identifiers always have lower precedence than non-numeric.
       return rightNumber != nil
-    } else if left != right {
-      return left.caseInsensitiveCompare(right) == .orderedDescending
+    } else {
+      let cmp = left.caseInsensitiveCompare(right)
+      if cmp != .orderedSame { return cmp == .orderedDescending }
     }
   }
   return false

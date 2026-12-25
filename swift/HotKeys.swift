@@ -127,7 +127,7 @@ final class WarmthHotKeys {
   }
 
   private static let shortcutsPath =
-    NSHomeDirectory() + "/Library/Application Support/warmth/shortcuts"
+    (warmthSupportDir() as NSString).appendingPathComponent("shortcuts")
 
   fileprivate func handle(kind: UInt32, hotKey: EventHotKeyID, eventTime: EventTime) {
     let id = Int(hotKey.id)
@@ -181,9 +181,10 @@ final class WarmthHotKeys {
     }
   }
 
-  private func scheduleRepeat(generation: Int, first: Bool) {
+  private func scheduleRepeat(generation: Int, first: Bool, idlePoll: Bool = false) {
     let seconds = first ? NSEvent.keyRepeatDelay : NSEvent.keyRepeatInterval
-    let gap = nsCommandWarmthRepeatGap(seconds)
+    let baseGap = nsCommandWarmthRepeatGap(seconds)
+    let gap = idlePoll ? max(baseGap, 0.1) : baseGap
     DispatchQueue.main.asyncAfter(deadline: .now() + gap) { [weak self] in
       guard let self else { return }
       guard generation == self.hold.generation, self.hold.direction != 0 else { return }
@@ -194,10 +195,13 @@ final class WarmthHotKeys {
           return
         }
       }
-      if let preview = self.hold.tick() {
+      let preview = self.hold.tick()
+      if let preview {
         self.onPreview?(preview)
+        self.scheduleRepeat(generation: generation, first: false)
+      } else if self.hold.keyReadable {
+        self.scheduleRepeat(generation: generation, first: false, idlePoll: true)
       }
-      self.scheduleRepeat(generation: generation, first: false)
     }
   }
 
@@ -336,9 +340,12 @@ final class WarmthHotKeys {
 }
 
 func shortcutLabel(_ shortcut: NSShortcut) -> String {
-  withUnsafePointer(to: shortcut.name) {
-    $0.withMemoryRebound(to: CChar.self, capacity: 40) {
-      String(cString: $0)
+  let capacity = MemoryLayout.size(ofValue: shortcut.name)
+  return withUnsafePointer(to: shortcut.name) { ptr in
+    ptr.withMemoryRebound(to: UInt8.self, capacity: capacity) { buf in
+      let bytes = UnsafeBufferPointer(start: buf, count: capacity)
+      let end = bytes.firstIndex(of: 0) ?? capacity
+      return String(decoding: bytes[0..<end], as: UTF8.self)
     }
   }
 }

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { WarmthDemo } from "@/components/WarmthDemo";
-import { DOWNLOAD_URL } from "@/lib/links";
+import { DOWNLOAD_URL, REPO_URL, SUPPORT_EMAIL, SUPPORT_MAILTO } from "@/lib/links";
 
 const PRO_PRICE = process.env.NEXT_PUBLIC_PRO_PRICE;
 
@@ -328,10 +328,10 @@ export default function Home() {
               <p className="mt-1.5 text-sm leading-relaxed text-black/60 dark:text-white/60">
                 Email{" "}
                 <a
-                  href="mailto:jrm90@me.com"
+                  href={SUPPORT_MAILTO}
                   className="underline underline-offset-2"
                 >
-                  jrm90@me.com
+                  {SUPPORT_EMAIL}
                 </a>{" "}
                 with your receipt and the output of{" "}
                 <code className="font-mono">warmth license id</code> from
@@ -348,13 +348,13 @@ export default function Home() {
           <span>Warmth for macOS</span>
           <div className="flex flex-wrap gap-5">
             <a
-              href="mailto:jrm90@me.com"
+              href={SUPPORT_MAILTO}
               className="transition hover:text-[#1d1d1f] dark:hover:text-white"
             >
               Support
             </a>
             <a
-              href="https://github.com/freechie/warmth"
+              href={REPO_URL}
               className="transition hover:text-[#1d1d1f] dark:hover:text-white"
             >
               GitHub

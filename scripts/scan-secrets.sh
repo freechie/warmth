@@ -26,24 +26,30 @@ fi
 scan_repo() {
   cached=$1
   raw=$(mktemp)
-  trap 'rm -f "$raw"' EXIT INT TERM
+  pat_file=$(mktemp)
+  trap 'rm -f "$raw" "$pat_file"' EXIT INT TERM
+  if ! grep -v -e '^#' -e '^$' "$patterns" >"$pat_file" || [ ! -s "$pat_file" ]; then
+    rm -f "$raw" "$pat_file"
+    trap - EXIT INT TERM
+    printf 'secret scan: no patterns loaded from %s\n' "$patterns" >&2
+    return 2
+  fi
   status=0
   # shellcheck disable=SC2086
-  grep -v -e '^#' -e '^$' "$patterns" |
-    git -C "$repo" -c color.ui=false grep $cached -I -n -E -f - -- . >"$raw" || status=$?
+  git -C "$repo" -c color.ui=false grep $cached -I -n -E -f "$pat_file" -- . >"$raw" || status=$?
   if [ "$status" -eq 1 ]; then
-    rm -f "$raw"
+    rm -f "$raw" "$pat_file"
     trap - EXIT INT TERM
     return 0
   fi
   if [ "$status" -ne 0 ]; then
-    rm -f "$raw"
+    rm -f "$raw" "$pat_file"
     trap - EXIT INT TERM
     printf 'secret scan: git grep failed (%s)\n' "$status" >&2
     return "$status"
   fi
   awk -f "$awk_file" "$raw"
-  rm -f "$raw"
+  rm -f "$raw" "$pat_file"
   trap - EXIT INT TERM
   return 1
 }
