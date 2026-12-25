@@ -1,0 +1,257 @@
+{
+  "fill-specializations" : [
+    {
+      "value" : {
+        "linear-gradient" : [
+          "display-p3:0.49394,0.68651,0.86634,1.00000",
+          "display-p3:0.85454,0.92163,0.95825,1.00000"
+        ]
+      }
+    },
+    {
+      "appearance" : "dark",
+      "value" : {
+        "linear-gradient" : [
+          "display-p3:0.12554,0.15343,0.30441,1.00000",
+          "display-p3:0.28227,0.24785,0.40101,1.00000"
+        ]
+      }
+    }
+  ],
+  "groups" : [
+    {
+      "hidden" : true,
+      "layers" : [
+        {
+          "blend-mode-specializations" : [
+            {
+              "appearance" : "dark",
+              "value" : "normal"
+            }
+          ],
+          "fill-specializations" : [
+            {
+              "value" : {
+                "linear-gradient" : [
+                  "srgb:1.00000,0.55294,0.15686,1.00000",
+                  "extended-srgb:0.38039,0.33333,0.96078,1.00000"
+                ]
+              }
+            },
+            {
+              "appearance" : "light",
+              "value" : {
+                "linear-gradient" : [
+                  "display-p3:0.94488,0.84867,0.52830,1.00000",
+                  "display-p3:0.46704,0.63382,0.79585,1.00000"
+                ]
+              }
+            },
+            {
+              "appearance" : "dark",
+              "value" : {
+                "linear-gradient" : [
+                  "srgb:1.00000,0.55294,0.15686,1.00000",
+                  "extended-srgb:0.38039,0.33333,0.96078,1.00000"
+                ]
+              }
+            }
+          ],
+          "hidden-specializations" : [
+            {
+              "value" : false
+            },
+            {
+              "appearance" : "light",
+              "value" : false
+            }
+          ],
+          "image-name" : "horizon-day-3-reflection 2.svg",
+          "name" : "horizon-day-3-reflection 2",
+          "position" : {
+            "scale" : 1,
+            "translation-in-points" : [
+              0,
+              -23
+            ]
+          }
+        },
+        {
+          "blend-mode" : "plus-darker",
+          "fill" : {
+            "solid" : "extended-srgb:1.00000,0.80000,0.00000,1.00000"
+          },
+          "glass-specializations" : [
+            {
+              "appearance" : "light",
+              "value" : true
+            }
+          ],
+          "image-name" : "horizon-day-2-sun 2.svg",
+          "name" : "horizon-day-2-sun 2",
+          "opacity" : 1,
+          "position" : {
+            "scale" : 1,
+            "translation-in-points" : [
+              0,
+              0.01520000000004984
+            ]
+          }
+        },
+        {
+          "blend-mode" : "normal",
+          "fill-specializations" : [
+            {
+              "value" : "automatic"
+            },
+            {
+              "appearance" : "dark",
+              "value" : {
+                "solid" : "display-p3:0.11239,0.13436,0.24333,1.00000"
+              }
+            }
+          ],
+          "glass-specializations" : [
+            {
+              "appearance" : "dark",
+              "value" : false
+            }
+          ],
+          "image-name" : "horizon-day-1b-sea 2.svg",
+          "name" : "horizon-day-1b-sea 2",
+          "position" : {
+            "scale" : 1,
+            "translation-in-points" : [
+              0,
+              0.01520000000004984
+            ]
+          }
+        }
+      ],
+      "name" : "night",
+      "shadow" : {
+        "kind" : "neutral",
+        "opacity" : 0.5
+      },
+      "translucency" : {
+        "enabled" : true,
+        "value" : 0.3
+      }
+    },
+    {
+      "blend-mode" : "normal",
+      "blur-material-specializations" : [
+        {
+          "appearance" : "tinted",
+          "value" : null
+        }
+      ],
+      "hidden" : false,
+      "layers" : [
+        {
+          "fill-specializations" : [
+            {
+              "value" : {
+                "linear-gradient" : [
+                  "display-p3:0.94488,0.84867,0.52830,1.00000",
+                  "display-p3:0.46704,0.63382,0.79585,1.00000"
+                ]
+              }
+            },
+            {
+              "appearance" : "light",
+              "value" : {
+                "linear-gradient" : [
+                  "display-p3:0.94488,0.84867,0.52830,1.00000",
+                  "display-p3:0.46704,0.63382,0.79585,1.00000"
+                ]
+              }
+            }
+          ],
+          "hidden-specializations" : [
+            {
+              "value" : false
+            },
+            {
+              "appearance" : "light",
+              "value" : false
+            }
+          ],
+          "image-name" : "horizon-day-3-reflection 2.svg",
+          "name" : "horizon-day-3-reflection 2",
+          "position" : {
+            "scale" : 1,
+            "translation-in-points" : [
+              0,
+              -33.64239999999995
+            ]
+          }
+        },
+        {
+          "fill" : {
+            "solid" : "display-p3:0.96746,0.79386,0.35238,1.00000"
+          },
+          "glass-specializations" : [
+            {
+              "appearance" : "light",
+              "value" : true
+            }
+          ],
+          "image-name" : "horizon-day-2-sun 2.svg",
+          "name" : "horizon-day-2-sun 2",
+          "opacity" : 0.98,
+          "position" : {
+            "scale" : 1,
+            "translation-in-points" : [
+              0.01520000000004984,
+              0.01520000000004984
+            ]
+          }
+        },
+        {
+          "blend-mode" : "normal",
+          "fill-specializations" : [
+            {
+              "value" : "automatic"
+            },
+            {
+              "appearance" : "dark",
+              "value" : {
+                "solid" : "display-p3:0.11239,0.13436,0.24333,1.00000"
+              }
+            }
+          ],
+          "glass-specializations" : [
+            {
+              "appearance" : "dark",
+              "value" : false
+            }
+          ],
+          "image-name" : "horizon-day-1b-sea 2.svg",
+          "name" : "horizon-day-1b-sea 2",
+          "position" : {
+            "scale" : 1,
+            "translation-in-points" : [
+              0.01520000000004984,
+              0.01520000000004984
+            ]
+          }
+        }
+      ],
+      "name" : "day",
+      "shadow" : {
+        "kind" : "neutral",
+        "opacity" : 0.5
+      },
+      "translucency" : {
+        "enabled" : true,
+        "value" : 0.3
+      }
+    }
+  ],
+  "supported-platforms" : {
+    "squares" : [
+      "macOS"
+    ]
+  }
+}
