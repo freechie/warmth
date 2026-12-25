@@ -1731,5 +1731,41 @@ await check("unrevokeLicense clears revoked flag so refunded install can repurch
   assert.equal((await checkout(UR, urSecret)).status, 200);
 });
 
+await check("charge.dispute.created revokes lifetime license and its seats", async () => {
+  const DP = "d0000000-0000-4000-8000-000000000004";
+  const DS = "d0000000-0000-4000-8000-000000000005";
+  const dpSecret = secretFor(DP);
+  const dsSecret = secretFor(DS);
+  await buyPayment(DP, dpSecret, "cs_dp1", "pi_dp1", "cus_dp1");
+  const code = await seats("/seats/code", DP, dpSecret);
+  await seats("/seats", DS, dsSecret, { code: code.body.code });
+  assert.equal((await license(DS, dsSecret)).status, 200);
+  await capturingErrors(async () => {
+    await webhook({
+      id: "evt_dispute_1",
+      type: "charge.dispute.created",
+      data: { object: { id: "dp_1", payment_intent: "pi_dp1", metadata: { install_id: DP } } },
+    });
+  });
+  assert.equal((await license(DP, dpSecret)).status, 410);
+  assert.equal((await license(DS, dsSecret)).status, 410);
+});
+
+await check("duplicate checkout on already-licensed install refunds second payment and preserves seats", async () => {
+  const DC = "d0000000-0000-4000-8000-000000000006";
+  const DCS = "d0000000-0000-4000-8000-000000000007";
+  const dcSecret = secretFor(DC);
+  const dcsSecret = secretFor(DCS);
+  await buyPayment(DC, dcSecret, "cs_dc1", "pi_dc1", "cus_dc1");
+  const code = await seats("/seats/code", DC, dcSecret);
+  await seats("/seats", DCS, dcsSecret, { code: code.body.code });
+  await capturingErrors(async () => {
+    await webhook(sessionPaidEvent(DC, "cs_dc2", "pi_dc2", dcSecret, "evt_dc2", "cus_dc2"));
+  });
+  assert.ok(effects("refund").some(([, target]) => target === "pi_dc2"));
+  assert.equal(storeOf().installs[DC].customer, "cus_dc1");
+  assert.equal((await license(DCS, dcsSecret)).status, 200);
+});
+
 server.close();
 console.log(`server ok (${passed} checks)`);

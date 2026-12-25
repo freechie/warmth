@@ -144,6 +144,7 @@ if (base.startsWith("https://")) {
         "checkout.session.completed",
         "checkout.session.async_payment_succeeded",
         "charge.refunded",
+        "charge.dispute.created",
       ],
     });
     webhookSecret = endpoint.secret || webhookSecret;
@@ -164,7 +165,7 @@ console.log(`product ${product.id}`);
 console.log(`price ${price.id} ${cents} cents one-time`);
 if (!base.startsWith("https://")) {
   console.log(
-    "Local webhook: stripe listen --events checkout.session.completed,checkout.session.async_payment_succeeded,charge.refunded" +
+    "Local webhook: stripe listen --events checkout.session.completed,checkout.session.async_payment_succeeded,charge.refunded,charge.dispute.created" +
       " --forward-to localhost:8787/webhook" +
       ` (its "Ready" line must name API version ${stripeApiVersion})`,
   );

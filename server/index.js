@@ -1,4 +1,4 @@
-import { flushAlerts, listen, loadEnv, publicBase } from "./app.js";
+import { drainInFlight, flushAlerts, listen, loadEnv, publicBase } from "./app.js";
 
 loadEnv();
 const rawPort = process.env.PORT === undefined || process.env.PORT === "" ? "8787" : process.env.PORT;
@@ -19,8 +19,9 @@ function shutdown(signal) {
   }
   shuttingDown = true;
   console.log(`shutting down (${signal})`);
-  setTimeout(() => process.exit(1), 10_000).unref();
+  setTimeout(() => process.exit(1), 35_000).unref();
   server.close(async () => {
+    await drainInFlight();
     await flushAlerts();
     process.exit(0);
   });

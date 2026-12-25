@@ -1202,7 +1202,16 @@ export async function rememberPaid(installId, untilUnix, details = {}) {
       }
       row = row || {};
       firstAttach = !known;
-      if (firstAttach && row.revoked) {
+      const hasOtherLive =
+        firstAttach &&
+        subscription &&
+        liveSubscriptions(row).some(
+          (k) =>
+            k !== subscription &&
+            typeof row.periods?.[k] === "string" &&
+            row.periods[k] >= utcToday(),
+        );
+      if (firstAttach && (row.revoked || hasOtherLive)) {
         const canceled = Array.isArray(row.canceled) ? row.canceled : [];
         if (subscription && !canceled.includes(subscription)) {
           index[subscription] = null;
@@ -1544,6 +1553,40 @@ export async function onChargeRefunded(charge) {
     refreshSeats(store, row.seat || row.customer);
     return row;
   });
+}
+
+export async function onChargeDisputed(dispute) {
+  const paymentIntent = idOf(dispute?.payment_intent);
+  const metaInstall =
+    typeof dispute?.metadata?.install_id === "string" && idPattern.test(dispute.metadata.install_id)
+      ? dispute.metadata.install_id.toLowerCase()
+      : null;
+  if (!paymentIntent && !metaInstall) {
+    return null;
+  }
+  const key = idOf(dispute?.id) || paymentIntent || metaInstall;
+  const result = await onChargeRefunded({
+    refunded: true,
+    payment_intent: paymentIntent,
+    metadata: dispute?.metadata,
+  });
+  raiseAlert(
+    "CHARGE-DISPUTED",
+    key,
+    `CHARGE-DISPUTED: payment ${paymentIntent || "unknown"} (dispute ${idOf(dispute?.id) || "unknown"}) revoked`,
+    { payment_intent: paymentIntent, dispute: idOf(dispute?.id), install: metaInstall },
+  );
+  return result;
+}
+
+export async function drainInFlight() {
+  for (let i = 0; i < 8; i++) {
+    const pending = [...inFlightSessions.values(), ...storeQueues.values()];
+    if (pending.length === 0) {
+      return;
+    }
+    await Promise.allSettled(pending);
+  }
 }
 
 // v5, L1: /success hands out the token once per checkout session, and only
@@ -2148,6 +2191,8 @@ export function createApp(
             await onSessionCompleted(object, stripe, hooks);
           } else if (event.type === "charge.refunded") {
             await onChargeRefunded(object);
+          } else if (event.type === "charge.dispute.created") {
+            await onChargeDisputed(object);
           }
           // Recorded only once handled, so a failure is retried by Stripe.
           if (eventId) {
