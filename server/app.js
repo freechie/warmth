@@ -1621,6 +1621,17 @@ export function createApp(
         send(res, 400, { error: "bad url" });
         return;
       }
+      if (req.method === "GET" && url.pathname === "/health") {
+        try {
+          readStoreReadonly();
+          loadSigningKey();
+          send(res, 200, { ok: true });
+        } catch (error) {
+          console.error("GET /health:", error);
+          send(res, 503, { ok: false });
+        }
+        return;
+      }
       const clientIp = clientAddress(req, shouldTrustProxy);
       if (req.method === "POST" && url.pathname === "/license") {
         const limit = checkLicenseRate(`${clientIp}:${url.pathname}`);

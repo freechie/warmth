@@ -1488,5 +1488,28 @@ await check("held purchase with missing stripe alerts and fails instead of marki
   }
 });
 
+await check("GET /health reports 200 when healthy and 503 when key is missing", async () => {
+  const ok = await fetch(`${base}/health`);
+  assert.equal(ok.status, 200);
+  assert.deepEqual(await ok.json(), { ok: true });
+
+  const prevKey = process.env.WARMTH_LICENSE_KEY;
+  process.env.WARMTH_LICENSE_KEY = "/nonexistent/warmth-health-check.pem";
+  try {
+    let bad;
+    await capturingErrors(async () => {
+      bad = await fetch(`${base}/health`);
+    });
+    assert.equal(bad.status, 503);
+    assert.deepEqual(await bad.json(), { ok: false });
+  } finally {
+    if (prevKey === undefined) {
+      delete process.env.WARMTH_LICENSE_KEY;
+    } else {
+      process.env.WARMTH_LICENSE_KEY = prevKey;
+    }
+  }
+});
+
 server.close();
 console.log(`server ok (${passed} checks)`);
