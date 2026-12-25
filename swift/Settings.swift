@@ -131,13 +131,22 @@ private final class TintSwatch: NSControl {
 
   override var acceptsFirstResponder: Bool { true }
 
+  override var focusRingMaskBounds: NSRect { bounds }
+
+  override func drawFocusRingMask() {
+    NSBezierPath(ovalIn: bounds.insetBy(dx: 1, dy: 1)).fill()
+  }
+
   override func accessibilityPerformPress() -> Bool {
     sendAction(action, to: target)
     return true
   }
 
   override func keyDown(with event: NSEvent) {
-    if event.charactersIgnoringModifiers == " " || event.keyCode == 36 {
+    if event.charactersIgnoringModifiers == " "
+      || event.keyCode == UInt16(kVK_Return)
+      || event.keyCode == UInt16(kVK_ANSI_KeypadEnter)
+    {
       sendAction(action, to: target)
     } else {
       super.keyDown(with: event)
@@ -392,6 +401,8 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
   // Checkout in flight. Refresh keeps "Waiting for checkout…" while unlicensed.
   private var licenseHeld: LicenseLine?
   private var seatNotice: LicenseLine?
+  private var seatNoticeExpiresAt: Date?
+  var isVisible: Bool { window?.isVisible == true }
   private var checkoutPollGeneration = 0
   private var addMacGeneration = 0
   private var checkoutInitialUntil: String?
@@ -1028,6 +1039,12 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
   }
 
   private func showLicense() {
+    if let exp = seatNoticeExpiresAt, Date() >= exp {
+      seatNotice = nil
+      seatNoticeExpiresAt = nil
+      seatCode.stringValue = ""
+      seatCode.isHidden = true
+    }
     let paid = rampPaidLicensed()
     let until = (rampLicenseUntil() as String?).map(licenseDay)
     let soon = rampLicenseRenewingSoon()
@@ -1118,7 +1135,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     head.alignment = .centerY
     head.spacing = 12
     hug(slider)
-    slider.setAccessibilityLabel("Max")
+    maxSlider.setAccessibilityLabel("Max")
     let line = NSStackView(views: [head, slider])
     line.orientation = .vertical
     line.alignment = .leading
@@ -1288,14 +1305,17 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
       seatCode.isHidden = false
       let notice = LicenseLine.notice("Use this code on the other Mac.", .secondary)
       seatNotice = notice
+      seatNoticeExpiresAt = Date().addingTimeInterval(15 * 60)
       applyLicenseLine(notice)
       return
     }
-    if let message, !message.isEmpty {
-      let notice = LicenseLine.notice(message, .orange)
-      seatNotice = notice
-      applyLicenseLine(notice)
-    }
+    seatCode.stringValue = ""
+    seatCode.isHidden = true
+    seatNoticeExpiresAt = nil
+    let text = (message?.isEmpty == false ? message! : "Couldn't create a join code.")
+    let notice = LicenseLine.notice(text, .orange)
+    seatNotice = notice
+    applyLicenseLine(notice)
   }
 
   private func aboutTail() -> (report: NSView, legal: NSView, meta: NSView) {

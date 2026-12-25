@@ -211,7 +211,7 @@ final class RampEngine {
     }
     let max = settings.max?.percent ?? -1
     let minute = hardware.minuteNow()
-    let state = statusWireState(enabled: status.enabled, phase: phase, now: minute)
+    let state = statusWireState(enabled: status.enabled, phase: status.mode == .custom ? phase : .idle, now: minute)
     let full = status.mode == .custom && status.window != nil
       ? (shownFullAt(status: status, now: minute) ?? -1)
       : -1
@@ -394,6 +394,9 @@ final class RampEngine {
         lastTickReading = reading(strength: current, enabled: true)
         return
       }
+      if phase == .suspended {
+        raiseMax(current)
+      }
       ensureFullAt(window, now: now)
       retarget(now, from: current, end: window.end)
       lastTickReading = reading(strength: applied ?? current, enabled: true)
@@ -494,7 +497,8 @@ final class RampEngine {
     let untilEnd = Int(minutesBetween(now.c, window.end.c))
     if until == 0 || until > untilEnd {
       guard adoptCurrentMax(current) else { return .saved }
-      if let max = settings.max, let stored = hardware.write(max) {
+      if let max = settings.max {
+        guard let stored = hardware.write(max) else { return .saved }
         applied = stored
         current = stored
       }
@@ -531,7 +535,8 @@ final class RampEngine {
         }
         if minutesBetween(glide.fromMinute.c, scheduled.now.c) <= minutesBetween(glide.fromMinute.c, scheduled.window.start.c) {
           var current = hardware.strength() ?? applied ?? 0
-          if let max = settings.max, let stored = hardware.write(max) {
+          if let max = settings.max {
+            guard let stored = hardware.write(max) else { return }
             applied = stored
             current = stored
           }
@@ -588,7 +593,7 @@ final class RampEngine {
     var glide = glide
     let elapsed = Int(minutesBetween(glide.fromMinute.c, now.c))
     let maxForward = Int(minutesBetween(glide.fromMinute.c, end.c))
-    if elapsed > maxForward {
+    if maxForward > 0, elapsed > maxForward {
       retarget(now, from: current, end: end, early: early)
       guard let retargeted = phase.glide else { return }
       glide = retargeted

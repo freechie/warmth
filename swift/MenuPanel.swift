@@ -278,7 +278,7 @@ final class ReleaseSlider: NSSlider {
   // sliders fire once on mouse up. Arrow keys step freely so they can leave mid.
   func snapToMid() -> Int {
     let mid = ReleaseSlider.mid
-    if NSApp.currentEvent?.type == .keyDown {
+    if NSApp.currentEvent?.type == .keyDown || !trackingMouse {
       snapped = false
       return integerValue
     }
@@ -654,6 +654,7 @@ final class DisclosureBody: NSView {
     let delta = abs(heightConstraint.constant - target)
     guard animated, window != nil, delta > 0.5 else {
       heightConstraint.constant = target
+      self.relayout = nil
       return
     }
     animatingFrom = heightConstraint.constant
@@ -690,6 +691,7 @@ final class DisclosureBody: NSView {
     guard t >= 1 else { return }
     pump?.invalidate()
     pump = nil
+    relayout = nil
   }
 
   private func install() {
@@ -1308,6 +1310,7 @@ final class MenuPanel: NSView {
 
   private func styleCheck(_ button: NSButton, title: String, image: NSImage?, on: Bool) {
     let color: NSColor = on ? .controlAccentColor : .labelColor
+    button.setAccessibilityValue(on ? "On" : "Off")
     if let actionButton = button as? MenuActionButton {
       actionButton.setStyle(title: title, image: image, color: color)
       return
@@ -1500,9 +1503,17 @@ final class MenuPanel: NSView {
     onIntent(.stageWarmth(warmth))
   }
 
+  func previewWarmth(_ percent: Int) {
+    rendering = true
+    currentSlider.integerValue = percent
+    currentValue.stringValue = percent == 0 ? "Off" : "\(percent)%"
+    rendering = false
+  }
+
   // The screen can follow the bead. Max is only written on release, because a
   // committed max write waits for the mouse button to come up.
   private func previewRaisedMax(_ warmth: Int) {
+    guard snapshot.maxPercent > 0 else { return }
     if dragStartMax == nil {
       let display = maxSliderDisplay(saved: snapshot.maxPercent, warmth: snapshot.warmth)
       dragStartMax = display.value
@@ -1519,7 +1530,7 @@ final class MenuPanel: NSView {
   }
 
   private func raisedMax(for warmth: Int, enabled: Bool) -> Int? {
-    guard enabled else { return nil }
+    guard enabled, snapshot.maxPercent > 0 else { return nil }
     let start: Int
     let peak: Int
     if let dragStartMax, let dragPeak {

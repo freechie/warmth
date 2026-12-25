@@ -98,6 +98,9 @@ static pid_t startDaemon(void) {
 static const int kReplyTimeout = 2;
 
 static int talk(const char *line, char *reply, size_t cap) {
+  if (reply == NULL || cap < 2) {
+    return 1;
+  }
   NSString *sock = [warmthSupportDir() stringByAppendingPathComponent:@kWarmthSocketName];
   const char *path = sock.fileSystemRepresentation;
 
@@ -125,7 +128,10 @@ static int talk(const char *line, char *reply, size_t cap) {
   addr.sun_family = AF_UNIX;
   memcpy(addr.sun_path, path, strlen(path) + 1);
 
-  if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
+  while (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
+    if (errno == EINTR) {
+      continue;
+    }
     close(fd);
     return -1;
   }

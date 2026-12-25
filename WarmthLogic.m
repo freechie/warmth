@@ -24,7 +24,10 @@
 #include <string.h>
 #include <stdlib.h>
 
-static int between(int from, int to) { return (to - from + 1440) % 1440; }
+static int between(int from, int to) {
+  int diff = (to - from) % 1440;
+  return diff < 0 ? diff + 1440 : diff;
+}
 
 // MARK: Evening ramp
 
@@ -41,6 +44,9 @@ int nsGlideStage(int fromMinute, int toMinute, int now) {
 }
 
 int nsGlideEnd(int now, int scheduleEnd, int fullAt, int glideMinutes) {
+  if (now < 0 || now >= 1440 || scheduleEnd < 0 || scheduleEnd >= 1440 || glideMinutes < 0) {
+    return now;
+  }
   int untilEnd = between(now, scheduleEnd);
   if (untilEnd == 0) {
     return now;

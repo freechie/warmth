@@ -121,10 +121,10 @@ warmth-swift: $(SWIFT_SRC) swift/CNightshift/module.modulemap swift/CNightshift/
 	swiftc $(SWIFTFLAGS) -F$(SDK)/System/Library/PrivateFrameworks -I swift/CNightshift $(LDLIBS) -framework AppKit -framework Carbon -framework SkyLight -framework ServiceManagement -framework UserNotifications -Xlinker -dead_strip -o $@ $(SWIFT_SRC) $(SWIFT_BUILD)/Warmth-app.o $(SWIFT_BUILD)/WarmthLogic.o $(SWIFT_BUILD)/menu_bridge.o
 
 # Links the C ramp math the app uses, so the tests check the same glide.
-swift-tests: swift/Tests/main.swift swift/Warmth.swift swift/WarmthHold.swift swift/Ramp.swift swift/MenuModel.swift swift/CommandWire.swift swift/CNightshift/module.modulemap $(SWIFT_BUILD)/Warmth.o $(SWIFT_BUILD)/WarmthLogic.o
+swift-tests: swift/Tests/main.swift swift/Warmth.swift swift/WarmthHold.swift swift/Ramp.swift swift/MenuModel.swift swift/CommandWire.swift swift/CNightshift/module.modulemap swift/CNightshift/MenuBridge.h Warmth.h WarmthLogic.h $(SWIFT_BUILD)/Warmth.o $(SWIFT_BUILD)/WarmthLogic.o
 	swiftc $(SWIFTFLAGS) -F$(SDK)/System/Library/PrivateFrameworks -I swift/CNightshift $(LDLIBS) -o $@ swift/Tests/main.swift swift/Warmth.swift swift/WarmthHold.swift swift/Ramp.swift swift/MenuModel.swift swift/CommandWire.swift $(SWIFT_BUILD)/Warmth.o $(SWIFT_BUILD)/WarmthLogic.o
 
-$(SWIFT_APP)/Contents/MacOS/warmth-swift: warmth-swift swift/Info.plist swift/Warmth.icns
+$(SWIFT_APP)/Contents/MacOS/warmth-swift: warmth-swift swift/Info.plist swift/Warmth.icns scripts/dev-sign.sh
 	mkdir -p $(dir $@) $(SWIFT_APP)/Contents/Resources
 	rm -rf Nightshift.app NightshiftSwift.app
 	cp swift/Info.plist $(SWIFT_APP)/Contents/
@@ -143,7 +143,7 @@ install: all license-server-check
 # built, so a bad or missing LICENSE_SERVER stops here with the reason.
 package: license-server-check
 	./license-server-check package
-	$(MAKE) all
+	$(MAKE) DEBUG=0 all
 	rm -rf $(STAGE) $(ZIP)
 	mkdir -p $(STAGE)/bin
 	install -m 755 warmth $(STAGE)/bin/warmth
@@ -157,7 +157,7 @@ package: license-server-check
 clean:
 	rm -rf warmth nightshift warmth-tests nightshift-tests logic-tests warmth-testkey warmth-cli-test nightshift-testkey \
 	    license-server-check $(LICENSE_STAMP) $(DEBUG_STAMP) $(DIST) \
-	    warmth-swift nightshift-swift swift-tests $(SWIFT_APP) Nightshift.app build
+	    warmth-swift nightshift-swift swift-tests $(SWIFT_APP) Nightshift.app NightshiftSwift.app build *.dSYM
 
 # Turns on scripts/hooks (the pre-commit secret scan) for this clone.
 hooks:

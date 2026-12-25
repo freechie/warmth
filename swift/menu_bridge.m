@@ -127,10 +127,11 @@ BOOL nsSwiftDarkMode(void) {
 
 void nsSwiftSetDarkMode(BOOL on) {
   loadSkyLightSymbols();
+  if (sSetAppearanceTheme == NULL) {
+    return;
+  }
   if (sSetAppearanceAuto != NULL) {
     sSetAppearanceAuto(NO);
   }
-  if (sSetAppearanceTheme != NULL) {
-    sSetAppearanceTheme(on);
-  }
+  sSetAppearanceTheme(on);
 }

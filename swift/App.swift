@@ -306,6 +306,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   }
 
   @objc private func clockOrWakeChanged(_ notification: Notification) {
+    guard !warmthDragging else { return }
     menuFacade?.handleClockOrWakeChange()
     rampTick()
   }
@@ -319,6 +320,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
       return
     }
     let reading = menuFacade.warmthAfterTick()
+    if settings.isVisible {
+      settings.refresh(menuFacade.snapshot())
+    }
     guard let button = statusItem.button else { return }
     let title = statusItemTitle(for: reading, showWarmthInBar: menuFacade.showWarmthInBar)
     applyBarTitle(title, to: button)
@@ -360,6 +364,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     keys.onPreview = { [weak self] percent in
       guard let self, let warmth = Warmth(percent) else { return }
       self.menuFacade?.stageWarmth(warmth)
+      if self.menuOpen {
+        self.panel?.previewWarmth(percent)
+      }
       if let button = self.statusItem.button {
         let shown = self.menuFacade?.showWarmthInBar ?? true
         let reading: WarmthReading = percent == 0 ? .off : .on(warmth)

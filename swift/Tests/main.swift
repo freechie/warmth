@@ -989,6 +989,31 @@ do {
   engine5.tick()
   check(wakeFiles.readMax() == 60, "wake during pre-start arm window preserves preArmStrength")
 
+  // Resuming from .suspended above saved max raises max instead of gliding down.
+  let suspRoot = root.appendingPathComponent("suspended-raise", isDirectory: true)
+  let suspFiles = MenuFiles(
+    maxURL: suspRoot.appendingPathComponent("max"),
+    fullURL: suspRoot.appendingPathComponent("full"),
+    sectionsURL: suspRoot.appendingPathComponent("sections")
+  )
+  let hw6 = FakeHardware()
+  hw6.mode = .custom
+  hw6.start = 22 * 60
+  hw6.end = 7 * 60
+  hw6.enabled = true
+  hw6.current = 40
+  hw6.now = 23 * 60
+  let engine6 = RampEngine(hardware: hw6, files: suspFiles, notify: { _ in })
+  check(engine6.setMax(50) == .retargeted, "suspended test sets max 50")
+  hw6.enabled = false
+  engine6.tick()
+  hw6.enabled = true
+  hw6.current = 75
+  engine6.tick()
+  check(suspFiles.readMax() == 75, "resuming from suspended above max raises max")
+  hw6.mode = .off
+  check(engine6.statusWire()?.state == "idle", "statusWire reports idle immediately when schedule leaves custom")
+
   // Notification banner formatting.
   let outsideMsg = rampNoticeMessage(.outsideSchedule)
   check(outsideMsg.identifier == "warmth.ramp.error" && outsideMsg.body.contains("schedule"), "outsideSchedule notice formats cleanly")

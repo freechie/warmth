@@ -214,7 +214,8 @@ BOOL parseClockText(NSString *text, int *out) {
 }
 
 int minutesBetween(int from, int to) {
-  return (to - from + 1440) % 1440;
+  int diff = (to - from) % 1440;
+  return diff < 0 ? diff + 1440 : diff;
 }
 
 BOOL insideWindow(int start, int end, int now) {
@@ -227,7 +228,8 @@ BOOL insideWindow(int start, int end, int now) {
 
 long glideWarmth(int fromMinute, int toMinute, long fromValue, long maxv,
                  int now) {
-  if (fromMinute < 0 || toMinute < 0) {
+  if (fromMinute < 0 || fromMinute >= 1440 || toMinute < 0 || toMinute >= 1440 ||
+      now < 0 || now >= 1440) {
     return -1;
   }
   int span = minutesBetween(fromMinute, toMinute);
@@ -922,6 +924,16 @@ static BOOL writeAll(int fd, const void *buf, size_t len) {
   return YES;
 }
 
+static BOOL fsyncRetry(int fd) {
+  while (fsync(fd) != 0) {
+    if (errno == EINTR) {
+      continue;
+    }
+    return NO;
+  }
+  return YES;
+}
+
 static BOOL writeSupportFileAtomic(NSString *path, NSString *text) {
   if (path == nil || text == nil) {
     return NO;
@@ -937,7 +949,7 @@ static BOOL writeSupportFileAtomic(NSString *path, NSString *text) {
   if (fd < 0) {
     return NO;
   }
-  BOOL wrote = writeAll(fd, bytes.bytes, bytes.length) && fsync(fd) == 0;
+  BOOL wrote = writeAll(fd, bytes.bytes, bytes.length) && fsyncRetry(fd);
   close(fd);
   if (!wrote) {
     unlink(tmp.fileSystemRepresentation);
@@ -969,7 +981,7 @@ static BOOL createSupportFileOnce(NSString *name, NSString *text, BOOL *exists) 
     unlink(tmp.fileSystemRepresentation);
     return NO;
   }
-  BOOL wrote = writeAll(fd, bytes.bytes, bytes.length) && fsync(fd) == 0;
+  BOOL wrote = writeAll(fd, bytes.bytes, bytes.length) && fsyncRetry(fd);
   close(fd);
   int linked = wrote ? link(tmp.fileSystemRepresentation, path.fileSystemRepresentation) : -1;
   int linkError = errno;
