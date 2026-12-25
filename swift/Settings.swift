@@ -534,7 +534,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     fullPicker.datePickerMode = .single
     fullPicker.isBezeled = true
     fullPicker.calendar = menuCalendar()
-    fullPicker.timeZone = .current
+    fullPicker.timeZone = .autoupdatingCurrent
     fullPicker.target = self
     fullPicker.action = #selector(fullAtChanged(_:))
     unlockButton.target = self
@@ -837,8 +837,8 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     message: String?,
     generation: Int
   ) {
-    buyButton.isEnabled = true
     guard generation == checkoutPollGeneration else { return }
+    buyButton.isEnabled = true
     var openFailed = false
     if code == 0 {
       licenseHeld = nil

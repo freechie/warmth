@@ -54,6 +54,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
       name: Notification.Name("AppleInterfaceThemeChangedNotification"),
       object: nil
     )
+    NotificationCenter.default.addObserver(
+      self,
+      selector: #selector(clockOrWakeChanged(_:)),
+      name: NSNotification.Name.NSSystemClockDidChange,
+      object: nil
+    )
+    NSWorkspace.shared.notificationCenter.addObserver(
+      self,
+      selector: #selector(clockOrWakeChanged(_:)),
+      name: NSWorkspace.didWakeNotification,
+      object: nil
+    )
 
     let panel = MenuPanel()
     panel.onIntent = { [weak self] intent in
@@ -97,6 +109,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   func applicationWillTerminate(_ notification: Notification) {
     NotificationCenter.default.removeObserver(self)
     DistributedNotificationCenter.default().removeObserver(self)
+    NSWorkspace.shared.notificationCenter.removeObserver(self)
     rampTimer?.invalidate()
     barTitleTimer?.invalidate()
     licenseTimer?.invalidate()
@@ -211,6 +224,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   }
 
   @objc private func rampTickTimerFired(_ timer: Timer) {
+    rampTick()
+  }
+
+  @objc private func clockOrWakeChanged(_ notification: Notification) {
+    menuFacade?.handleClockOrWakeChange()
     rampTick()
   }
 

@@ -106,7 +106,7 @@ static int talk(const char *line, char *reply, size_t cap) {
     return -1;
   }
   if (strlen(path) >= sizeof(((struct sockaddr_un *)0)->sun_path)) {
-    return -1;
+    return 1;
   }
   int fd = socket(AF_UNIX, SOCK_STREAM, 0);
   if (fd < 0) {

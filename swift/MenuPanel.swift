@@ -1410,7 +1410,7 @@ final class MenuPanel: NSView {
     picker.datePickerMode = .single
     picker.isBezeled = true
     picker.calendar = menuCalendar()
-    picker.timeZone = .current
+    picker.timeZone = .autoupdatingCurrent
     picker.font = .monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
     picker.target = self
     picker.action = action

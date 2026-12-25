@@ -744,6 +744,22 @@ static void checkTrial(void) {
     useTrialTodayForTests(@"2099-01-02");
     expectBool(@"trial with no server-time needs refresh", rampLicenseNeedsRefresh(), YES);
 
+    // 1b. Forged unsigned future-dated license must not skip trial server-time refresh.
+    NSData *forgedPayload = [[NSString stringWithFormat:@"ramp:%@:2099-12-31", installID]
+        dataUsingEncoding:NSUTF8StringEncoding];
+    uint8_t zeroSig[64] = {0};
+    NSData *forgedSig = [NSData dataWithBytes:zeroSig length:sizeof(zeroSig)];
+    NSString *forgedToken = [NSString stringWithFormat:@"%@.%@\n",
+        [forgedPayload base64EncodedStringWithOptions:0],
+        [forgedSig base64EncodedStringWithOptions:0]];
+    [forgedToken writeToFile:licenseFile
+                  atomically:YES
+                    encoding:NSUTF8StringEncoding
+                       error:NULL];
+    expectBool(@"forged future license is not paid", rampPaidLicensed(), NO);
+    expectBool(@"forged future license still needs trial refresh", rampLicenseNeedsRefresh(), YES);
+    [fm removeItemAtPath:licenseFile error:NULL];
+
     // 2. Signed server-time for 2099-01-01 (4070908800): trial started 2098-12-17
     //    (15 days earlier) + local clock rolled back (no test override) -> 0 days left.
     NSString *t2099 =

@@ -52,6 +52,7 @@ final class FakeSource: WarmthSource, RampHardware {
 
   var readCount = 0
   var nightShiftCount = 0
+  var armCount = 0
 
   func read() -> WarmthReading {
     readCount += 1
@@ -86,7 +87,10 @@ final class FakeSource: WarmthSource, RampHardware {
     return warmth.percent
   }
 
-  func arm() -> Bool { true }
+  func arm() -> Bool {
+    armCount += 1
+    return true
+  }
   func licensed() -> Bool { controls?.licensed ?? false }
   func minuteNow() -> Minute? { Minute(13 * 60) }
 }
@@ -747,6 +751,77 @@ let paidOverTrial = licenseLineToShow(licensed: true, until: endsOn, renewingSoo
 check(paidOverTrial == .activeThrough(endsOn), "a paid license overrides an active trial")
 
 rampTests()
+
+do {
+  let root = FileManager.default.temporaryDirectory
+    .appendingPathComponent("ramp-group1-\(UUID().uuidString)", isDirectory: true)
+  defer { try? FileManager.default.removeItem(at: root) }
+  let files = MenuFiles(
+    maxURL: root.appendingPathComponent("max"),
+    fullURL: root.appendingPathComponent("full"),
+    sectionsURL: root.appendingPathComponent("sections")
+  )
+
+  let hw = FakeHardware()
+  hw.mode = .custom
+  hw.start = 22 * 60
+  hw.end = 7 * 60
+  hw.enabled = true
+  hw.current = 40
+  hw.now = 23 * 60
+  let engine = RampEngine(hardware: hw, files: files, notify: { _ in })
+  check(engine.setFullAt(15 * 60) == .refusedOutsideSchedule, "setFullAt inside window refuses out-of-schedule time")
+  check(files.readFullAt() == nil, "refused out-of-schedule time is not saved")
+  check(engine.setFullAt(1 * 60) == .retargeted, "setFullAt inside window retargets valid future time when enabled")
+  hw.enabled = false
+  check(engine.setFullAt(2 * 60) == .saved, "setFullAt inside window saves without entering early when disabled")
+
+  // Armed state clears across days so Night 2 arms again.
+  let hw2 = FakeHardware()
+  hw2.mode = .custom
+  hw2.start = 22 * 60
+  hw2.end = 7 * 60
+  hw2.enabled = false
+  hw2.current = 0
+  hw2.now = 21 * 60 + 58
+  let engine2 = RampEngine(hardware: hw2, files: files, notify: { _ in })
+  engine2.tick()
+  check(hw2.arms == 1, "night 1 arms at 21:58")
+  hw2.now = 21 * 60 + 59
+  engine2.tick()
+  check(hw2.arms == 1, "does not re-arm on same night at 21:59")
+  hw2.now = 22 * 60
+  hw2.enabled = true
+  engine2.tick()
+  hw2.now = 7 * 60
+  hw2.enabled = false
+  engine2.tick()
+  hw2.now = 21 * 60 + 58
+  engine2.tick()
+  check(hw2.arms == 2, "night 2 arms again at 21:58")
+
+  // DST fall-back: clock moves from 01:30 back to 01:00 during a glide.
+  let dstRoot = root.appendingPathComponent("dst", isDirectory: true)
+  let dstFiles = MenuFiles(
+    maxURL: dstRoot.appendingPathComponent("max"),
+    fullURL: dstRoot.appendingPathComponent("full"),
+    sectionsURL: dstRoot.appendingPathComponent("sections")
+  )
+  let hw3 = FakeHardware()
+  hw3.mode = .custom
+  hw3.start = 22 * 60
+  hw3.end = 7 * 60
+  hw3.enabled = true
+  hw3.current = 40
+  hw3.now = 1 * 60 + 30
+  let engine3 = RampEngine(hardware: hw3, files: dstFiles, notify: { _ in })
+  engine3.tick()
+  _ = engine3.setMax(80)
+  _ = engine3.setFullAt(3 * 60)
+  hw3.now = 1 * 60
+  engine3.tick()
+  check(hw3.current == 40, "DST fall-back does not jump warmth to max")
+}
 
 if failures > 0 {
   exit(1)

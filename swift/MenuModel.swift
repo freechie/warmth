@@ -452,7 +452,7 @@ func maxSliderDisplay(saved: Int, warmth: WarmthReading) -> MaxSliderDisplay {
 
 func menuCalendar() -> Calendar {
   var calendar = Calendar(identifier: .gregorian)
-  calendar.timeZone = .current
+  calendar.timeZone = .autoupdatingCurrent
   return calendar
 }
 
@@ -591,6 +591,10 @@ struct MenuFiles {
 final class MenuFacade {
   private let warmth: any WarmthSource
   private let ramp: RampEngine
+
+  func handleClockOrWakeChange() {
+    ramp.handleClockOrWakeChange()
+  }
   private let files: MenuFiles
   var showWarmthInBar: Bool
   private let schedule: @MainActor () -> ScheduleMode

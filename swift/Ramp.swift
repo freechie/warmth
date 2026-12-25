@@ -315,14 +315,15 @@ final class RampEngine {
       }
       clear()
       let until = window.minutesUntilStart(from: now)
-      if !status.enabled, (1...Self.armMinutes).contains(until),
-        tonight.armedStart != window.start, hardware.arm()
-      {
+      if !(1...Self.armMinutes).contains(until) {
+        tonight.armedStart = nil
+      } else if !status.enabled, tonight.armedStart != window.start, hardware.arm() {
         tonight.armedStart = window.start
       }
       return
     }
 
+    tonight.armedStart = nil
     if case .early(let glide) = phase { phase = .gliding(glide) }
     guard status.enabled else {
       phase = .suspended
@@ -380,7 +381,7 @@ final class RampEngine {
     guard let scheduled = customNow() else { return .needsCustomSchedule }
     let (status, window, now) = (scheduled.status, scheduled.window, scheduled.now)
 
-    if window.isAhead(of: now, clock: clock) {
+    if !window.contains(now), window.isAhead(of: now, clock: clock) {
       guard rememberFullAt(clock) else {
         notify(.couldNotSaveTime)
         return .saveFailed
@@ -425,6 +426,12 @@ final class RampEngine {
     return .retargeted
   }
 
+  /// Reconciles ramp state after system wake or a wall-clock jump.
+  func handleClockOrWakeChange() {
+    clear()
+    tonight.armedStart = nil
+  }
+
   /// Keeps tonight's schedule start and arm, so a cleared ramp does not re-arm.
   private func clear() {
     phase = .idle
@@ -453,6 +460,13 @@ final class RampEngine {
 
   private func glideStep(_ now: Minute, _ glide: Glide, current: Int, end: Minute, early: Bool) {
     var glide = glide
+    let elapsed = Int(minutesBetween(glide.fromMinute.c, now.c))
+    let maxForward = Int(minutesBetween(glide.fromMinute.c, end.c))
+    if elapsed > maxForward {
+      retarget(now, from: current, end: end, early: early)
+      guard let retargeted = phase.glide else { return }
+      glide = retargeted
+    }
     if let applied, current != applied {
       raiseMax(current)
       retarget(now, from: current, end: end, early: early)

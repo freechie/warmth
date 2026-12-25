@@ -255,7 +255,13 @@ final class CommandListener: @unchecked Sendable {
     var buf = [CChar](repeating: 0, count: 128)
     var used = 0
     var nlIndex: Int?
+    let deadline = DispatchTime.now().uptimeNanoseconds + 2_000_000_000
     while used < buf.count - 1 {
+      let now = DispatchTime.now().uptimeNanoseconds
+      guard now < deadline else { return }
+      let remUs = max(1, Int((deadline - now) / 1_000))
+      var rem = timeval(tv_sec: remUs / 1_000_000, tv_usec: Int32(remUs % 1_000_000))
+      _ = setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &rem, socklen_t(MemoryLayout<timeval>.size))
       let n = buf.withUnsafeMutableBufferPointer { ptr -> Int in
         guard let base = ptr.baseAddress else { return -1 }
         return read(client, base + used, ptr.count - 1 - used)

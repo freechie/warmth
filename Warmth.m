@@ -29,6 +29,10 @@
 extern const CFStringRef kSecAttrKeyTypeEd25519;
 extern const SecKeyAlgorithm kSecKeyAlgorithmEdDSASignatureMessageCurve25519SHA512;
 
+#if !defined(__arm64__)
+#error "Warmth CoreBrightness ObjC type encodings require arm64"
+#endif
+
 static BOOL methodMatches(id client, SEL sel, const char *expected) {
   Method method = class_getInstanceMethod([client class], sel);
   const char *encoding = method ? method_getTypeEncoding(method) : NULL;
@@ -47,6 +51,9 @@ CBBlueLightClient *makeClient(void) {
 }
 
 BOOL readStrength(CBBlueLightClient *client, long *stored) {
+  if (client == nil || stored == NULL) {
+    return NO;
+  }
   float actual = 0;
   if (![client getStrength:&actual]) {
     return NO;
@@ -56,6 +63,9 @@ BOOL readStrength(CBBlueLightClient *client, long *stored) {
 }
 
 BOOL applyStrength(CBBlueLightClient *client, long value, long *stored) {
+  if (client == nil || stored == NULL || value < 0 || value > 100) {
+    return NO;
+  }
   if (value == 0) {
     if (![client setStrength:0 commit:YES] || ![client setEnabled:NO]) {
       return NO;
@@ -88,6 +98,9 @@ BOOL previewStrength(CBBlueLightClient *client, long value) {
 }
 
 BOOL readStatus(CBBlueLightClient *client, BLStatus *status) {
+  if (client == nil || status == NULL) {
+    return NO;
+  }
   if (!methodMatches(client, @selector(getBlueLightStatus:),
                      "B24@0:8^{?=BBBi{?={?=ii}{?=ii}}QB}16")) {
     return NO;
@@ -348,12 +361,11 @@ static NSString *licensePath(void) {
 static BOOL ensureSupportDir(void) {
   if (![[NSFileManager defaultManager] createDirectoryAtPath:supportDir()
                                  withIntermediateDirectories:YES
-                                                  attributes:nil
+                                                  attributes:@{NSFilePosixPermissions : @(S_IRWXU)}
                                                        error:NULL]) {
     return NO;
   }
-  chmod(supportDir().fileSystemRepresentation, S_IRWXU);
-  return YES;
+  return chmod(supportDir().fileSystemRepresentation, S_IRWXU) == 0;
 }
 
 static BOOL parseUTCDay(NSString *day, time_t *out) {
@@ -711,8 +723,18 @@ BOOL rampLicenseNeedsRefresh(void) {
   if (rampLicenseRenewingSoon()) {
     return YES;
   }
-  NSString *payload = tokenPayload(cachedLicenseText());
-  NSString *day = payload != nil ? rampPayloadDay(payload, rampInstallID()) : nil;
+  NSString *token = [cachedLicenseText()
+      stringByTrimmingCharactersInSet:
+          [NSCharacterSet whitespaceAndNewlineCharacterSet]];
+  NSData *payloadData = nil;
+  NSData *signature = nil;
+  NSString *day = nil;
+  if (token != nil && splitToken(token, &payloadData, &signature) &&
+      signatureValid(token, payloadData, signature)) {
+    NSString *payload = [[NSString alloc] initWithData:payloadData
+                                              encoding:NSUTF8StringEncoding];
+    day = payload != nil ? rampPayloadDay(payload, rampInstallID()) : nil;
+  }
   if (day == nil) {
     if (rampTrialDaysLeft() > 0) {
       long long server = rampSavedServerTime();
@@ -1440,11 +1462,12 @@ static NSInteger fetchLicense(NSString **tokenOut, NSString **heldOut) {
   NSInteger status = 0;
   NSString *serverTime = nil;
   NSString *origin = rampServerOrigin();
-  if (origin == nil) {
+  NSString *secret = rampInstallSecret();
+  if (origin == nil || secret == nil) {
     return -1;
   }
   NSData *received = httpJSON(@"POST", [origin stringByAppendingString:@"/license"],
-                              json, rampInstallSecret(), &status, &serverTime);
+                              json, secret, &status, &serverTime);
   // Any reply, lapsed (204, 410) included, may carry the signed server
   // time; it is verified and saved before the status is looked at. An old
   // server sends none, and nothing changes.
@@ -1486,11 +1509,12 @@ static NSString *createCheckout(NSInteger *statusOut) {
   NSData *json = [NSJSONSerialization dataWithJSONObject:body options:0 error:NULL];
   NSInteger status = 0;
   NSString *origin = rampServerOrigin();
-  if (origin == nil) {
+  NSString *secret = rampInstallSecret();
+  if (origin == nil || secret == nil) {
     return nil;
   }
   NSData *received = httpJSON(@"POST", [origin stringByAppendingString:@"/checkout"],
-                              json, rampInstallSecret(), &status, NULL);
+                              json, secret, &status, NULL);
   if (statusOut != NULL) {
     *statusOut = status;
   }
@@ -1722,7 +1746,8 @@ int rampMintSeatCode(NSString **codeOut, NSString **stderrLine) {
   }
   NSString *installID = rampInstallID();
   NSString *origin = rampServerOrigin();
-  if (installID == nil || origin == nil) {
+  NSString *secret = rampInstallSecret();
+  if (installID == nil || origin == nil || secret == nil) {
     if (stderrLine != NULL) {
       *stderrLine = @"could not reach the license server";
     }
@@ -1733,7 +1758,7 @@ int rampMintSeatCode(NSString **codeOut, NSString **stderrLine) {
                                                    error:NULL];
   NSInteger status = 0;
   NSData *received = httpJSON(@"POST", [origin stringByAppendingString:@"/seats/code"], json,
-                              rampInstallSecret(), &status, NULL);
+                              secret, &status, NULL);
   if (status == 200 && received != nil) {
     id parsed = [NSJSONSerialization JSONObjectWithData:received options:0 error:NULL];
     NSString *code = [parsed isKindOfClass:[NSDictionary class]] ? ((NSDictionary *)parsed)[@"code"] : nil;
@@ -1768,7 +1793,8 @@ int rampRedeemSeatCode(NSString *code, NSString **stdoutLine, NSString **stderrL
   }
   NSString *installID = rampInstallID();
   NSString *origin = rampServerOrigin();
-  if (installID == nil || origin == nil) {
+  NSString *secret = rampInstallSecret();
+  if (installID == nil || origin == nil || secret == nil) {
     if (stderrLine != NULL) {
       *stderrLine = @"could not reach the license server";
     }
@@ -1782,7 +1808,7 @@ int rampRedeemSeatCode(NSString *code, NSString **stdoutLine, NSString **stderrL
                                                    error:NULL];
   NSInteger status = 0;
   NSData *received = httpJSON(@"POST", [origin stringByAppendingString:@"/seats"], json,
-                              rampInstallSecret(), &status, NULL);
+                              secret, &status, NULL);
   if (status != 200 || received == nil) {
     if (stderrLine != NULL) {
       *stderrLine = seatError(status, received, @"That code was not accepted.");

@@ -20,17 +20,17 @@
 #import <objc/runtime.h>
 #import <string.h>
 
-static int (*sGetAppearanceTheme)(void);
-static void (*sSetAppearanceTheme)(int theme);
-static void (*sSetAppearanceAuto)(int automatic);
+static BOOL (*sGetAppearanceTheme)(void);
+static void (*sSetAppearanceTheme)(BOOL theme);
+static void (*sSetAppearanceAuto)(BOOL automatic);
 
 static void loadSkyLightSymbols(void) {
   static dispatch_once_t once;
   dispatch_once(&once, ^{
-    sGetAppearanceTheme = (int (*)(void))dlsym(RTLD_DEFAULT, "SLSGetAppearanceThemeLegacy");
-    sSetAppearanceTheme = (void (*)(int))dlsym(RTLD_DEFAULT, "SLSSetAppearanceThemeLegacy");
+    sGetAppearanceTheme = (BOOL (*)(void))dlsym(RTLD_DEFAULT, "SLSGetAppearanceThemeLegacy");
+    sSetAppearanceTheme = (void (*)(BOOL))dlsym(RTLD_DEFAULT, "SLSSetAppearanceThemeLegacy");
     sSetAppearanceAuto =
-        (void (*)(int))dlsym(RTLD_DEFAULT, "SLSSetAppearanceThemeSwitchesAutomatically");
+        (void (*)(BOOL))dlsym(RTLD_DEFAULT, "SLSSetAppearanceThemeSwitchesAutomatically");
   });
 }
 
@@ -122,15 +122,15 @@ BOOL nsSwiftSetTrueTone(BOOL on) {
 
 BOOL nsSwiftDarkMode(void) {
   loadSkyLightSymbols();
-  return sGetAppearanceTheme != NULL && sGetAppearanceTheme() == 1;
+  return sGetAppearanceTheme != NULL && sGetAppearanceTheme();
 }
 
 void nsSwiftSetDarkMode(BOOL on) {
   loadSkyLightSymbols();
   if (sSetAppearanceAuto != NULL) {
-    sSetAppearanceAuto(0);
+    sSetAppearanceAuto(NO);
   }
   if (sSetAppearanceTheme != NULL) {
-    sSetAppearanceTheme(on ? 1 : 0);
+    sSetAppearanceTheme(on);
   }
 }
