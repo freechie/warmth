@@ -108,11 +108,46 @@ private struct Tonight: Equatable {
   var armedStart: Minute?
 }
 
-/// What the ramp tells the user. Logged until banners land.
+/// What the ramp tells the user.
 enum RampNotice: Equatable {
   case outsideSchedule
   case couldNotSaveTime
   case progress(Int, max: Int, reaching: Minute?)
+}
+
+struct RampNoticeMessage: Equatable, Sendable {
+  let identifier: String
+  let title: String
+  let body: String
+}
+
+func rampNoticeMessage(_ notice: RampNotice) -> RampNoticeMessage {
+  switch notice {
+  case .outsideSchedule:
+    return RampNoticeMessage(
+      identifier: "warmth.ramp.error",
+      title: "Warmth",
+      body: "Full at must be inside your Custom Night Shift schedule."
+    )
+  case .couldNotSaveTime:
+    return RampNoticeMessage(
+      identifier: "warmth.ramp.error",
+      title: "Warmth",
+      body: "Couldn't save Full at time."
+    )
+  case .progress(let warmth, let max, let reaching):
+    let body: String
+    if let reaching, let at = clockString(reaching.c) {
+      body = "Evening ramp at \(warmth)% — reaching \(max)% at \(at)."
+    } else {
+      body = "Evening ramp reached \(max)%."
+    }
+    return RampNoticeMessage(
+      identifier: "warmth.ramp.progress",
+      title: "Warmth",
+      body: body
+    )
+  }
 }
 
 enum MaxOutcome: Equatable { case locked, invalid, saveFailed, saved, retargeted, capped }

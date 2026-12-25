@@ -661,6 +661,7 @@ bool nsWorkspaceOpenAllowed(const char *url, size_t length, bool allowLoopbackHT
       "https://warmth.jrmolina.workers.dev/acknowledgements",
       "https://warmth.jrmolina.workers.dev/privacy",
       "https://warmth.jrmolina.workers.dev/terms",
+      "mailto:jrm90@me.com",
   };
   for (size_t i = 0; i < sizeof pages / sizeof pages[0]; i++) {
     size_t n = strlen(pages[i]);

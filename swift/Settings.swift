@@ -1218,10 +1218,11 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
   }
 
   private func aboutTail() -> (report: NSView, legal: NSView, meta: NSView) {
+    let support = aboutLink("Support (jrm90@me.com)", "mailto:jrm90@me.com")
     let acknowledgements = aboutLink("Acknowledgements", "https://warmth.jrmolina.workers.dev/acknowledgements")
     let privacy = aboutLink("Privacy Policy", "https://warmth.jrmolina.workers.dev/privacy")
     let terms = aboutLink("Terms of Service", "https://warmth.jrmolina.workers.dev/terms")
-    let words = NSStackView(views: [acknowledgements, privacy, terms])
+    let words = NSStackView(views: [support, acknowledgements, privacy, terms])
     words.orientation = .vertical
     words.alignment = .leading
     words.spacing = 2

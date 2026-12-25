@@ -84,6 +84,24 @@ help_ok "-h" -h
 help_ok "--help" --help
 help_ok "help" help
 
+doc_home=$(mktemp -d)
+doc_out=$(mktemp)
+doc_err=$(mktemp)
+HOME="$doc_home" CFFIXED_USER_HOME="$doc_home" "$BIN" doctor >"$doc_out" 2>"$doc_err"
+doc_code=$?
+if [ "$doc_code" -ne 0 ] || [ -s "$doc_err" ] || \
+   ! grep -F -q "macOS:" "$doc_out" || \
+   ! grep -F -q "CBBlueLightClient: ok" "$doc_out" || \
+   ! grep -F -q "SkyLight: ok" "$doc_out" || \
+   ! grep -F -q "daemon:" "$doc_out" || \
+   ! grep -F -q "license:" "$doc_out"; then
+  echo "fail doctor: exit $doc_code"
+  cat "$doc_out" >&2
+  cat "$doc_err" >&2
+  fail=$((fail + 1))
+fi
+rm -rf "$doc_home" "$doc_out" "$doc_err"
+
 reject "101" "usage: warmth" 101
 reject "max" "usage: warmth" max
 reject "max 0" "usage: warmth" max 0

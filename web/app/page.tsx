@@ -326,7 +326,14 @@ export default function Home() {
             <div className="rounded-2xl border border-black/8 bg-white p-5 dark:border-white/10 dark:bg-[#2c2c2e]">
               <h3 className="text-sm font-semibold">How do I get support?</h3>
               <p className="mt-1.5 text-sm leading-relaxed text-black/60 dark:text-white/60">
-                Include your receipt and the output of{" "}
+                Email{" "}
+                <a
+                  href="mailto:jrm90@me.com"
+                  className="underline underline-offset-2"
+                >
+                  jrm90@me.com
+                </a>{" "}
+                with your receipt and the output of{" "}
                 <code className="font-mono">warmth license id</code> from
                 your terminal.
               </p>
@@ -340,6 +347,12 @@ export default function Home() {
         <div className="mx-auto flex max-w-5xl flex-col items-start justify-between gap-4 px-6 sm:flex-row sm:items-center">
           <span>Warmth for macOS</span>
           <div className="flex flex-wrap gap-5">
+            <a
+              href="mailto:jrm90@me.com"
+              className="transition hover:text-[#1d1d1f] dark:hover:text-white"
+            >
+              Support
+            </a>
             <a
               href="https://github.com/freechie/warmth"
               className="transition hover:text-[#1d1d1f] dark:hover:text-white"

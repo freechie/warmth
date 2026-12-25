@@ -821,6 +821,16 @@ do {
   hw3.now = 1 * 60
   engine3.tick()
   check(hw3.current == 40, "DST fall-back does not jump warmth to max")
+
+  // Notification banner formatting.
+  let outsideMsg = rampNoticeMessage(.outsideSchedule)
+  check(outsideMsg.identifier == "warmth.ramp.error" && outsideMsg.body.contains("schedule"), "outsideSchedule notice formats cleanly")
+  let saveMsg = rampNoticeMessage(.couldNotSaveTime)
+  check(saveMsg.identifier == "warmth.ramp.error" && !saveMsg.body.isEmpty, "couldNotSaveTime notice formats cleanly")
+  let progressMsg = rampNoticeMessage(.progress(40, max: 80, reaching: Minute(22 * 60)!))
+  check(progressMsg.identifier == "warmth.ramp.progress" && progressMsg.body.contains("40%") && progressMsg.body.contains("80%"), "progress notice includes current and max warmth")
+  let doneMsg = rampNoticeMessage(.progress(80, max: 80, reaching: nil))
+  check(doneMsg.identifier == "warmth.ramp.progress" && doneMsg.body == "Evening ramp reached 80%.", "completed progress notice formats cleanly")
 }
 
 if failures > 0 {

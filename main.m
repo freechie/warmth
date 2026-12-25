@@ -14,10 +14,12 @@
 // limitations under the License.
 
 #import "Warmth.h"
+#import <dlfcn.h>
 #import <errno.h>
 #import <fcntl.h>
 #import <limits.h>
 #import <mach-o/dyld.h>
+#import <objc/runtime.h>
 #import <readpassphrase.h>
 #import <spawn.h>
 #import <string.h>
@@ -277,7 +279,7 @@ static BOOL paidReply(const char *reply) {
 static void usage(void) {
   fprintf(stderr,
           "usage: warmth [0-100 | max 1-100 | ramp 8:30pm | schedule | "
-          "clock | login | dark | tone | notifications | "
+          "clock | login | dark | tone | notifications | doctor | "
           "license | buy | -h]\n");
 }
 
@@ -312,6 +314,7 @@ static void help(void) {
       "  warmth tone off        Turn True Tone off\n"
       "  warmth notifications\n"
       "                         Open Notification settings\n"
+      "  warmth doctor          Check CoreBrightness, SkyLight, daemon, and license\n"
       "  warmth -h              Show this help\n"
       "\n"
       "License:\n"
@@ -417,6 +420,110 @@ static int licenseSecret(BOOL replace) {
           "No license came with this secret yet. Check that support has this Mac's\n"
           "install ID (warmth license id), or try warmth license later.\n");
   return 1;
+}
+
+static int doctorCheckMethod(Class cls, SEL sel, const char *expected, const char *label) {
+  Method method = class_getInstanceMethod(cls, sel);
+  const char *actual = method != NULL ? method_getTypeEncoding(method) : NULL;
+  if (actual != NULL && strcmp(actual, expected) == 0) {
+    return 0;
+  }
+  printf("  FAIL %s (expected %s, got %s)\n", label, expected,
+         actual != NULL ? actual : "missing");
+  return 1;
+}
+
+static int runDoctor(void) {
+  int failed = 0;
+  NSString *os = NSProcessInfo.processInfo.operatingSystemVersionString;
+  printf("macOS: %s (arm64)\n", os.UTF8String);
+
+  Class cb = NSClassFromString(@"CBBlueLightClient");
+  if (cb == Nil) {
+    printf("CBBlueLightClient: FAIL (class missing)\n");
+    failed++;
+  } else {
+    int bad = 0;
+    bad += doctorCheckMethod(cb, @selector(setStrength:commit:), "B24@0:8f16B20", "setStrength:commit:");
+    bad += doctorCheckMethod(cb, @selector(setEnabled:), "B20@0:8B16", "setEnabled:");
+    bad += doctorCheckMethod(cb, @selector(getStrength:), "B24@0:8^f16", "getStrength:");
+    bad += doctorCheckMethod(cb, @selector(getBlueLightStatus:), "B24@0:8^{?=BBBi{?={?=ii}{?=ii}}QB}16", "getBlueLightStatus:");
+    bad += doctorCheckMethod(cb, @selector(setMode:), "B20@0:8i16", "setMode:");
+    bad += doctorCheckMethod(cb, @selector(setSchedule:), "B24@0:8r^{?={?=ii}{?=ii}}16", "setSchedule:");
+    if (bad == 0) {
+      printf("CBBlueLightClient: ok\n");
+    } else {
+      printf("CBBlueLightClient: FAIL (%d mismatch%s)\n", bad, bad == 1 ? "" : "es");
+      failed++;
+    }
+  }
+
+  Class tt = NSClassFromString(@"CBTrueToneClient");
+  if (tt == Nil) {
+    printf("CBTrueToneClient: unavailable\n");
+  } else {
+    int bad = 0;
+    bad += doctorCheckMethod(tt, @selector(supported), "B16@0:8", "supported");
+    bad += doctorCheckMethod(tt, @selector(available), "B16@0:8", "available");
+    bad += doctorCheckMethod(tt, @selector(enabled), "B16@0:8", "enabled");
+    bad += doctorCheckMethod(tt, @selector(setEnabled:), "B20@0:8B16", "setEnabled:");
+    if (bad == 0) {
+      printf("CBTrueToneClient: ok\n");
+    } else {
+      printf("CBTrueToneClient: FAIL (%d mismatch%s)\n", bad, bad == 1 ? "" : "es");
+      failed++;
+    }
+  }
+
+  void *sl = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_LAZY);
+  if (sl == NULL) {
+    printf("SkyLight: FAIL (framework unavailable)\n");
+    failed++;
+  } else {
+    const char *syms[] = {
+      "SLSGetAppearanceThemeLegacy",
+      "SLSSetAppearanceThemeLegacy",
+      "SLSSetAppearanceThemeSwitchesAutomatically",
+    };
+    int missing = 0;
+    for (size_t i = 0; i < sizeof(syms) / sizeof(syms[0]); i++) {
+      if (dlsym(sl, syms[i]) == NULL) {
+        printf("  FAIL %s (missing)\n", syms[i]);
+        missing++;
+      }
+    }
+    dlclose(sl);
+    if (missing == 0) {
+      printf("SkyLight: ok\n");
+    } else {
+      printf("SkyLight: FAIL (%d missing)\n", missing);
+      failed++;
+    }
+  }
+
+  NSString *bin = appBinary();
+  printf("app: %s\n", bin != nil ? bin.UTF8String : "not found");
+
+  char reply[64];
+  if (talk("status\n", reply, sizeof(reply)) == 0) {
+    printf("daemon: running (%s)\n", reply);
+  } else {
+    printf("daemon: not running\n");
+  }
+
+  if (rampPaidLicensed()) {
+    NSString *until = rampLicenseUntil();
+    printf("license: paid (until %s)\n", until != nil ? until.UTF8String : "unknown");
+  } else if (rampTrialActive()) {
+    printf("license: trial (%d days left)\n", rampTrialDaysLeft());
+  } else {
+    printf("license: unlicensed\n");
+  }
+
+  NSString *origin = rampServerOrigin();
+  printf("server: %s\n", origin != nil ? origin.UTF8String : "not configured");
+
+  return failed == 0 ? 0 : 1;
 }
 
 int main(int argc, const char *argv[]) {
@@ -632,6 +739,10 @@ int main(int argc, const char *argv[]) {
       }
       fprintf(stderr, "failed to set the time\n");
       return 1;
+    }
+
+    if (argc == 2 && strcmp(argv[1], "doctor") == 0) {
+      return runDoctor();
     }
 
     if (argc == 2 && strcmp(argv[1], "notifications") == 0) {

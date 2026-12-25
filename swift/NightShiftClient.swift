@@ -43,10 +43,15 @@ final class NightShiftClient: WarmthSource {
 
   // Live menu: drag stages on this client. Warmth, max, and full commit through
   // RampEngine. Max, full, and collapse live in the Swift support folder (MenuFiles.live()).
-  func menuFacade(files: MenuFiles = .live()) -> MenuFacade {
-    MenuFacade(
+  func menuFacade(
+    files: MenuFiles = .live(),
+    notify: (@MainActor (RampNotice) -> Void)? = nil
+  ) -> MenuFacade {
+    let ramp = notify.map { RampEngine(hardware: self, files: files, notify: $0) }
+      ?? RampEngine(hardware: self, files: files)
+    return MenuFacade(
       warmth: self,
-      ramp: RampEngine(hardware: self, files: files),
+      ramp: ramp,
       files: files,
       schedule: { self.readScheduleMode() },
       changeSchedule: { self.writeScheduleMode($0) },

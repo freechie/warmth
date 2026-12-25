@@ -2,8 +2,52 @@ import AppKit
 import CNightshift
 import os
 import ServiceManagement
+import UserNotifications
 
 private let appLog = Logger(subsystem: "io.github.freechie.warmth", category: "app")
+
+@MainActor
+final class RampNotifier: NSObject, UNUserNotificationCenterDelegate {
+  static let shared = RampNotifier()
+
+  func installDelegate() {
+    guard Bundle.main.bundleIdentifier != nil else { return }
+    UNUserNotificationCenter.current().delegate = self
+  }
+
+  func post(_ notice: RampNotice) {
+    appLog.info("ramp notice \(String(describing: notice), privacy: .public)")
+    guard Bundle.main.bundleIdentifier != nil else { return }
+    let formatted = rampNoticeMessage(notice)
+    Task { @MainActor in
+      let center = UNUserNotificationCenter.current()
+      let status = await center.notificationSettings().authorizationStatus
+      if status == .notDetermined {
+        let granted = (try? await center.requestAuthorization(options: [.alert])) ?? false
+        guard granted else { return }
+      } else if status != .authorized && status != .provisional {
+        return
+      }
+      let content = UNMutableNotificationContent()
+      content.title = formatted.title
+      content.body = formatted.body
+      let request = UNNotificationRequest(
+        identifier: formatted.identifier,
+        content: content,
+        trigger: nil
+      )
+      try? await center.add(request)
+    }
+  }
+
+  nonisolated func userNotificationCenter(
+    _ center: UNUserNotificationCenter,
+    willPresent notification: UNNotification,
+    withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+  ) {
+    completionHandler([.banner, .list])
+  }
+}
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
@@ -32,6 +76,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   func applicationDidFinishLaunching(_ notification: Notification) {
     statusItem.autosaveName = "warmth"
     statusItem.button?.toolTip = "Warmth"
+    RampNotifier.shared.installDelegate()
     readHourCycle()
     _ = rampStartTrialIfNeeded()
     startCommandListener()
