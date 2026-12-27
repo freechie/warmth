@@ -293,6 +293,71 @@ wait "$mock_pid" 2>/dev/null || true
 rm -rf "$sock_home"
 trap - EXIT INT TERM
 
+# Live mock socket error-response tests for warmth doctor (empty close and partial non-newline bytes).
+doc_sock_home=$(mktemp -d /tmp/wcli-doc.XXXXXX)
+doc_sock_dir="$doc_sock_home/Library/Application Support/warmth"
+mkdir -p "$doc_sock_dir"
+doc_sock_path="$doc_sock_dir/warmthd.sock"
+python3 -c '
+import os, socket, sys
+sock_path = sys.argv[1]
+if os.path.exists(sock_path):
+    os.unlink(sock_path)
+s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+s.settimeout(5)
+s.bind(sock_path)
+s.listen(4)
+# Case A: accept and immediately close (0 bytes)
+conn, _ = s.accept()
+_ = conn.recv(256)
+conn.close()
+# Case B: send partial non-newline bytes and close
+conn, _ = s.accept()
+_ = conn.recv(256)
+conn.sendall(b"partial")
+conn.close()
+s.close()
+' "$doc_sock_path" &
+doc_mock_pid=$!
+trap 'kill "$doc_mock_pid" 2>/dev/null || true; wait "$doc_mock_pid" 2>/dev/null || true; rm -rf "$doc_sock_home"' EXIT INT TERM
+for _ in $(seq 1 30); do
+  [ -S "$doc_sock_path" ] && break
+  sleep 0.05
+done
+if [ ! -S "$doc_sock_path" ]; then
+  kill "$doc_mock_pid" 2>/dev/null || true
+  wait "$doc_mock_pid" 2>/dev/null || true
+  rm -rf "$doc_sock_home"
+  echo "fail doctor mock socket setup: mock socket did not bind at $doc_sock_path" >&2
+  exit 1
+fi
+doc_a_out=$(mktemp)
+doc_a_err=$(mktemp)
+CFFIXED_USER_HOME="$doc_sock_home" HOME="$doc_sock_home" "$BIN" doctor >"$doc_a_out" 2>"$doc_a_err"
+doc_a_code=$?
+if [ "$doc_a_code" -ne 0 ] || ! grep -F -q "daemon: running (error: failed)" "$doc_a_out"; then
+  echo "fail doctor empty close: exit $doc_a_code"
+  cat "$doc_a_out" >&2
+  cat "$doc_a_err" >&2
+  fail=$((fail + 1))
+fi
+rm -f "$doc_a_out" "$doc_a_err"
+
+doc_b_out=$(mktemp)
+doc_b_err=$(mktemp)
+CFFIXED_USER_HOME="$doc_sock_home" HOME="$doc_sock_home" "$BIN" doctor >"$doc_b_out" 2>"$doc_b_err"
+doc_b_code=$?
+if [ "$doc_b_code" -ne 0 ] || ! grep -F -q "daemon: running (error: failed)" "$doc_b_out" || grep -F -q "partial" "$doc_b_out"; then
+  echo "fail doctor partial reply: exit $doc_b_code"
+  cat "$doc_b_out" >&2
+  cat "$doc_b_err" >&2
+  fail=$((fail + 1))
+fi
+rm -f "$doc_b_out" "$doc_b_err"
+wait "$doc_mock_pid" 2>/dev/null || true
+rm -rf "$doc_sock_home"
+trap - EXIT INT TERM
+
 if [ "$fail" -ne 0 ]; then
   echo "$fail failed"
   exit 1

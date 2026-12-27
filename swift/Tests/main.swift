@@ -634,6 +634,7 @@ func rampTests() {
   if case .early = ramp.phase {} else { check(false, "Full at before turn-on is an early phase") }
   hw.mode = .sunsetToSunrise
   check(ramp.setFullAt(22 * 60) == .needsCustomSchedule && files.readFullAt() == 20 * 60, "Full at needs a Custom schedule")
+  ramp.tick()
   hw.mode = .custom
   hw.now = 8 * 60
   hw.enabled = true
@@ -1023,6 +1024,293 @@ do {
   check(progressMsg.identifier == "warmth.ramp.progress" && progressMsg.body.contains("40%") && progressMsg.body.contains("80%"), "progress notice includes current and max warmth")
   let doneMsg = rampNoticeMessage(.progress(80, max: 80, reaching: nil))
   check(doneMsg.identifier == "warmth.ramp.progress" && doneMsg.body == "Evening ramp reached 80%.", "completed progress notice formats cleanly")
+}
+
+// Batch 1 regression tests.
+do {
+  let root = FileManager.default.temporaryDirectory
+    .appendingPathComponent("ramp-batch1-\(UUID().uuidString)", isDirectory: true)
+  defer { try? FileManager.default.removeItem(at: root) }
+
+  func makeFiles(_ name: String) -> MenuFiles {
+    let dir = root.appendingPathComponent(name, isDirectory: true)
+    return MenuFiles(
+      maxURL: dir.appendingPathComponent("max"),
+      fullURL: dir.appendingPathComponent("full"),
+      sectionsURL: dir.appendingPathComponent("sections")
+    )
+  }
+
+  // 1a. Fresh RampEngine early ramp survives the next 60s tick.
+  do {
+    let hw = FakeHardware()
+    hw.mode = .custom
+    hw.start = 22 * 60
+    hw.end = 7 * 60
+    hw.enabled = true
+    hw.current = 10
+    hw.now = 19 * 60
+    let files = makeFiles("early-fresh")
+    _ = files.writeMax(60)
+    let engine = RampEngine(hardware: hw, files: files, notify: { _ in })
+    check(engine.setFullAt(20 * 60) == .early, "fresh engine setFullAt ahead returns .early")
+    hw.now = 19 * 60 + 1
+    engine.tick()
+    if case .early = engine.phase {} else { check(false, "fresh early ramp survives 60s tick") }
+  }
+
+  // 1b. Switching .off -> .custom then setting early Full at survives the next tick.
+  do {
+    let hw = FakeHardware()
+    hw.mode = .off
+    hw.start = 22 * 60
+    hw.end = 7 * 60
+    hw.enabled = true
+    hw.current = 10
+    hw.now = 19 * 60
+    let files = makeFiles("early-switch")
+    _ = files.writeMax(60)
+    let engine = RampEngine(hardware: hw, files: files, notify: { _ in })
+    engine.tick()
+    hw.mode = .custom
+    check(engine.setFullAt(20 * 60) == .early, "off->custom setFullAt ahead returns .early")
+    hw.now = 19 * 60 + 1
+    engine.tick()
+    if case .early = engine.phase {} else { check(false, "off->custom early ramp survives 60s tick") }
+  }
+
+  // 1c. Editing Custom start hour then setting early Full at survives the next tick.
+  do {
+    let hw = FakeHardware()
+    hw.mode = .custom
+    hw.start = 22 * 60
+    hw.end = 7 * 60
+    hw.enabled = true
+    hw.current = 10
+    hw.now = 19 * 60
+    let files = makeFiles("early-edit")
+    _ = files.writeMax(60)
+    let engine = RampEngine(hardware: hw, files: files, notify: { _ in })
+    engine.tick()
+    hw.start = 21 * 60 + 30
+    check(engine.setFullAt(20 * 60) == .early, "edited schedule setFullAt ahead returns .early")
+    hw.now = 19 * 60 + 2
+    engine.tick()
+    if case .early = engine.phase {} else { check(false, "edited schedule early ramp survives 60s tick") }
+  }
+
+  // 2a. Sub-second turn-on race (tick before enabled=true) does not poison unset max to 1%.
+  do {
+    let hw = FakeHardware()
+    hw.mode = .custom
+    hw.start = 22 * 60
+    hw.end = 7 * 60
+    hw.enabled = false
+    hw.current = 60
+    hw.now = 21 * 60 + 58
+    let files = makeFiles("arm-race-tick")
+    let engine = RampEngine(hardware: hw, files: files, notify: { _ in })
+    engine.tick()
+    check(hw.arms == 1 && hw.current == 1, "arm-race-tick arms to 1% at 21:58")
+    hw.now = 22 * 60
+    hw.enabled = false
+    engine.tick()
+    check(engine.phase == .suspended, "arm-race-tick suspends when still disabled at 22:00")
+    hw.now = 22 * 60 + 1
+    hw.enabled = true
+    engine.tick()
+    check(files.readMax() == 60, "arm-race-tick adopts preArmStrength 60 instead of armed 1%")
+  }
+
+  // 2b. handleClockOrWakeChange at turn-on before tick does not poison unset max to 1%.
+  do {
+    let hw = FakeHardware()
+    hw.mode = .custom
+    hw.start = 22 * 60
+    hw.end = 7 * 60
+    hw.enabled = false
+    hw.current = 60
+    hw.now = 21 * 60 + 58
+    let files = makeFiles("arm-race-wake")
+    let engine = RampEngine(hardware: hw, files: files, notify: { _ in })
+    engine.tick()
+    hw.now = 22 * 60
+    hw.enabled = true
+    engine.handleClockOrWakeChange()
+    engine.tick()
+    check(files.readMax() == 60, "arm-race-wake adopts preArmStrength 60 instead of armed 1%")
+  }
+
+  // 3a. Early ramp from Night Shift OFF with retained strength 60% seeds at 1% (no blast).
+  do {
+    let hw = FakeHardware()
+    hw.mode = .custom
+    hw.start = 22 * 60
+    hw.end = 7 * 60
+    hw.enabled = false
+    hw.current = 60
+    hw.now = 19 * 60
+    let files = makeFiles("early-off-retained")
+    _ = files.writeMax(60)
+    let engine = RampEngine(hardware: hw, files: files, notify: { _ in })
+    check(engine.setFullAt(20 * 60) == .early, "early-off-retained returns .early")
+    check(hw.enabled && hw.current == 1, "early-off-retained turns on at 1% instead of blasting 60%")
+    check(engine.phase.glide?.toMinute == Minute(20 * 60), "early-off-retained glides to 20:00")
+  }
+
+  // 3b. Early ramp from Night Shift OFF with current 0 and unset max adopts unsetMax 50.
+  do {
+    let hw = FakeHardware()
+    hw.mode = .custom
+    hw.start = 22 * 60
+    hw.end = 7 * 60
+    hw.enabled = false
+    hw.current = 0
+    hw.now = 19 * 60
+    let files = makeFiles("early-off-zero")
+    let engine = RampEngine(hardware: hw, files: files, notify: { _ in })
+    check(engine.setFullAt(20 * 60) == .early, "early-off-zero returns .early")
+    check(files.readMax() == 50 && hw.enabled && hw.current == 1, "early-off-zero adopts 50 and seeds at 1%")
+  }
+
+  // 3c. Inside-window future setFullAt with unset max adopts current strength 70.
+  do {
+    let hw = FakeHardware()
+    hw.mode = .custom
+    hw.start = 22 * 60
+    hw.end = 7 * 60
+    hw.enabled = true
+    hw.current = 70
+    hw.now = 23 * 60
+    let files = makeFiles("in-window-unset-full")
+    let engine = RampEngine(hardware: hw, files: files, notify: { _ in })
+    check(engine.setFullAt(2 * 60) == .retargeted, "inside-window setFullAt with unset max retargets")
+    check(files.readMax() == 70, "inside-window setFullAt adopts current 70 instead of gliding down to 50")
+  }
+
+  // 3d. Inside-window tick with unset max, enabled=true, current=0 adopts unsetMax 50.
+  do {
+    let hw = FakeHardware()
+    hw.mode = .custom
+    hw.start = 22 * 60
+    hw.end = 7 * 60
+    hw.enabled = true
+    hw.current = 0
+    hw.now = 22 * 60 + 5
+    let files = makeFiles("in-window-unset-zero")
+    let engine = RampEngine(hardware: hw, files: files, notify: { _ in })
+    engine.tick()
+    check(files.readMax() == 50, "inside-window tick with unset max and current=0 adopts 50")
+  }
+
+  // 4a. Unlicensed handleClockOrWakeChange does not write hardware or post notices.
+  do {
+    let hw = FakeHardware()
+    hw.mode = .custom
+    hw.start = 22 * 60
+    hw.end = 7 * 60
+    hw.enabled = true
+    hw.current = 30
+    hw.now = 23 * 60
+    hw.isLicensed = false
+    var notices: [RampNotice] = []
+    let files = makeFiles("wake-unlicensed")
+    _ = files.writeMax(60)
+    let engine = RampEngine(hardware: hw, files: files, notify: { notices.append($0) })
+    engine.handleClockOrWakeChange()
+    check(notices.isEmpty && hw.writes.isEmpty, "unlicensed wake inside window posts no notices or writes")
+
+    hw.isLicensed = true
+    hw.now = 19 * 60
+    _ = engine.setFullAt(20 * 60)
+    notices.removeAll()
+    hw.writes.removeAll()
+    hw.isLicensed = false
+    hw.now = 21 * 60
+    engine.handleClockOrWakeChange()
+    check(notices.isEmpty && hw.writes.isEmpty && engine.phase == .idle, "unlicensed wake after early clears without writing or notifying")
+  }
+
+  // 4b. Repeated wakes inside window do not spam duplicate progress notices.
+  do {
+    let hw = FakeHardware()
+    hw.mode = .custom
+    hw.start = 22 * 60
+    hw.end = 7 * 60
+    hw.enabled = true
+    hw.current = 60
+    hw.now = 23 * 60
+    var notices: [RampNotice] = []
+    let files = makeFiles("wake-no-spam")
+    _ = files.writeMax(60)
+    let engine = RampEngine(hardware: hw, files: files, notify: { notices.append($0) })
+    engine.tick()
+    let afterFirst = notices.count
+    engine.handleClockOrWakeChange()
+    engine.tick()
+    engine.handleClockOrWakeChange()
+    engine.tick()
+    check(notices.count == afterFirst, "repeated wakes while holding at max post no duplicate notices")
+  }
+
+  // 5a. Autumn DST fall-back during a normal beginEvening glide does not drop warmth backwards.
+  do {
+    let hw = FakeHardware()
+    hw.mode = .custom
+    hw.start = 22 * 60
+    hw.end = 7 * 60
+    hw.enabled = true
+    hw.current = 1
+    hw.now = 1 * 60 + 59
+    var notices: [RampNotice] = []
+    let files = makeFiles("dst-autumn")
+    _ = files.writeMax(80)
+    _ = files.writeFullAt(3 * 60)
+    let engine = RampEngine(hardware: hw, files: files, notify: { notices.append($0) })
+    engine.tick()
+    let beforeFallback = hw.current ?? 0
+    check(beforeFallback == 63, "autumn DST setup reaches 63% at 01:59")
+    let noticesBefore = notices.count
+    hw.now = 1 * 60
+    engine.tick()
+    check(hw.current == 63, "autumn DST fall-back to 01:00 does not drop warmth from 63% to 48%")
+    check(notices.count == noticesBefore, "autumn DST fall-back does not post duplicate notices")
+  }
+
+  // 5b. CLI setMaxFromCommand during .early retargets cleanly.
+  do {
+    let hw = FakeHardware()
+    hw.mode = .custom
+    hw.start = 22 * 60
+    hw.end = 7 * 60
+    hw.enabled = true
+    hw.current = 45
+    hw.now = 19 * 60
+    let files = makeFiles("cli-max-early")
+    _ = files.writeMax(60)
+    let engine = RampEngine(hardware: hw, files: files, notify: { _ in })
+    check(engine.setFullAt(20 * 60) == .early, "cli-max-early enters .early")
+    hw.now = 19 * 60 + 30
+    let writesBefore = hw.writes
+    check(engine.setMaxFromCommand(30) == .retargeted, "setMaxFromCommand during .early returns .retargeted")
+    check(hw.writes == writesBefore, "setMaxFromCommand during .early retargets without immediate write")
+    hw.now = 19 * 60 + 31
+    engine.tick()
+    check((hw.current ?? 0) >= 30, "setMaxFromCommand during .early does not drop below new max")
+  }
+
+  // 6. DST-free pickerDate / pickerMinute round-trip across all 1440 minutes.
+  do {
+    check(pickerCalendar().timeZone == .gmt, "pickerCalendar uses GMT")
+    var allOK = true
+    for m in 0..<1440 {
+      guard let d = pickerDate(minute: m), pickerMinute(of: d) == m else {
+        allOK = false
+        break
+      }
+    }
+    check(allOK, "pickerDate/pickerMinute round-trips all 1440 minutes including 02:00-02:59")
+  }
 }
 
 if failures > 0 {

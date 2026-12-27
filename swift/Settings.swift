@@ -469,7 +469,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     }
     let shownMinute = snapshot.fullAtMinute ?? minute(of: Date())
     fullPicker.locale = WarmthConstants.clockLocale(is24Hour: hourCycleIs24())
-    if minute(of: fullPicker.dateValue) != shownMinute, let date = date(minute: shownMinute) {
+    if pickerMinute(of: fullPicker.dateValue) != shownMinute, let date = pickerDate(minute: shownMinute) {
       fullPicker.dateValue = date
     }
     showLicense()
@@ -604,8 +604,10 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     fullPicker.datePickerElements = .hourMinute
     fullPicker.datePickerMode = .single
     fullPicker.isBezeled = true
-    fullPicker.calendar = menuCalendar()
-    fullPicker.timeZone = .autoupdatingCurrent
+    let calendar = pickerCalendar()
+    fullPicker.calendar = calendar
+    fullPicker.timeZone = calendar.timeZone
+    fullPicker.dateValue = pickerReferenceDay
     fullPicker.target = self
     fullPicker.action = #selector(fullAtChanged(_:))
     unlockButton.target = self
@@ -741,7 +743,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
 
   @objc private func fullAtChanged(_ sender: NSDatePicker) {
     guard !refreshing else { return }
-    onIntent?(.setFullAt(minute(of: sender.dateValue)))
+    onIntent?(.setFullAt(pickerMinute(of: sender.dateValue)))
   }
 
   @objc private func showLicensePage(_ sender: NSButton) {

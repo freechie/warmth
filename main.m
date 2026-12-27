@@ -100,6 +100,7 @@ static int talk(const char *line, char *reply, size_t cap) {
   if (reply == NULL || cap < 2) {
     return 1;
   }
+  reply[0] = '\0';
   NSString *sock = [warmthSupportDir() stringByAppendingPathComponent:@kWarmthSocketName];
   const char *path = sock.fileSystemRepresentation;
 
@@ -108,6 +109,7 @@ static int talk(const char *line, char *reply, size_t cap) {
     return -1;
   }
   if (strlen(path) >= sizeof(((struct sockaddr_un *)0)->sun_path)) {
+    snprintf(reply, cap, "socket path too long");
     return 1;
   }
   int fd = socket(AF_UNIX, SOCK_STREAM, 0);
@@ -170,6 +172,7 @@ static int talk(const char *line, char *reply, size_t cap) {
     long long remUs = (long long)kReplyTimeout * 1000000LL - elapsedUs;
     if (remUs <= 0) {
       close(fd);
+      reply[0] = '\0';
       return 1;
     }
     struct timeval remTv = {.tv_sec = (time_t)(remUs / 1000000LL),
@@ -181,6 +184,7 @@ static int talk(const char *line, char *reply, size_t cap) {
         continue;
       }
       close(fd);
+      reply[0] = '\0';
       return 1;
     }
     if (n == 0) {
@@ -194,13 +198,16 @@ static int talk(const char *line, char *reply, size_t cap) {
   }
   close(fd);
   if (used == 0) {
+    reply[0] = '\0';
     return 1;
   }
   reply[used] = '\0';
   if (nl == NULL) {
+    reply[0] = '\0';
     return 1;
   }
   if (memchr(reply, '\0', (size_t)(nl - reply)) != NULL) {
+    reply[0] = '\0';
     return 1;
   }
   *nl = '\0';
@@ -550,7 +557,7 @@ static int runDoctor(void) {
   NSString *bin = appBinary();
   printf("app: %s\n", bin != nil ? bin.UTF8String : "not found");
 
-  char reply[64];
+  char reply[64] = {0};
   int daemonRC = talk("status\n", reply, sizeof(reply));
   if (daemonRC == 0) {
     printf("daemon: running (%s)\n", reply);

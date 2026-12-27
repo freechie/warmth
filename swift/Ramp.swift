@@ -239,17 +239,25 @@ final class RampEngine {
     return settings.fullAtClock?.value
   }
 
-  /// Socket `max`: save always; retarget only inside an enabled Custom window.
+  /// Socket `max`: save always; retarget when inside an enabled Custom window or active early ramp.
   /// Unlike the menu Max slider, a lower max outside the evening does not cap warmth.
   @discardableResult
   func setMaxFromCommand(_ percent: Int) -> MaxOutcome {
     guard isLicensed else { return .locked }
     guard (1...100).contains(percent) else { return .invalid }
     guard rememberMax(percent) else { return .saveFailed }
-    if let scheduled = customNow(), scheduled.window.contains(scheduled.now), scheduled.status.enabled {
-      ensureFullAt(scheduled.window, now: scheduled.now)
-      retarget(scheduled.now, from: hardware.strength() ?? applied ?? percent, end: scheduled.window.end)
-      return .retargeted
+    if let scheduled = customNow(), scheduled.status.enabled {
+      if scheduled.window.contains(scheduled.now) {
+        syncSchedule(scheduled.window)
+        ensureFullAt(scheduled.window, now: scheduled.now)
+        retarget(scheduled.now, from: hardware.strength() ?? applied ?? percent, end: scheduled.window.end)
+        return .retargeted
+      }
+      if case .early = phase {
+        syncSchedule(scheduled.window)
+        retarget(scheduled.now, from: hardware.strength() ?? applied ?? percent, end: scheduled.window.end, early: true)
+        return .retargeted
+      }
     }
     return .saved
   }
@@ -300,9 +308,11 @@ final class RampEngine {
     let targetMax = peak.map { Swift.max(warmth.percent, Swift.min($0, 100)) } ?? warmth.percent
     raiseMax(targetMax)
     if let scheduled, inWindow {
+      syncSchedule(scheduled.window)
       ensureFullAt(scheduled.window, now: scheduled.now)
       retarget(scheduled.now, from: stored, end: scheduled.window.end)
     } else if case .early = phase, let scheduled {
+      syncSchedule(scheduled.window)
       retarget(scheduled.now, from: stored, end: scheduled.window.end, early: true)
     } else if phase == .suspended {
       phase = .idle
@@ -365,10 +375,6 @@ final class RampEngine {
       return
     }
 
-    let armedTonight = tonight.armedStart == window.start
-    let preArmStrength = armedTonight ? tonight.preArmStrength : nil
-    tonight.armedStart = nil
-    tonight.preArmStrength = nil
     if case .early(let glide) = phase { phase = .gliding(glide) }
     guard status.enabled else {
       phase = .suspended
@@ -377,6 +383,10 @@ final class RampEngine {
       return
     }
     guard let current = hardware.strength() else { return }
+    let armedTonight = tonight.armedStart == window.start
+    let preArmStrength = armedTonight ? tonight.preArmStrength : nil
+    tonight.armedStart = nil
+    tonight.preArmStrength = nil
     if scheduleChanged, applied != nil, phase == .idle, settings.max != nil {
       ensureFullAt(window, now: now)
       retarget(now, from: current, end: window.end)
@@ -385,10 +395,12 @@ final class RampEngine {
     }
     if phase == .suspended || (phase == .idle && settings.max == nil) {
       let adoptCandidate: Int
-      if phase == .idle, settings.max == nil, armedTonight {
-        adoptCandidate = preArmStrength.flatMap { (2...100).contains($0) ? $0 : nil } ?? Self.unsetMax
+      if settings.max == nil, armedTonight {
+        adoptCandidate = current >= 2
+          ? current
+          : (preArmStrength.flatMap { (2...100).contains($0) ? $0 : nil } ?? Self.unsetMax)
       } else {
-        adoptCandidate = current
+        adoptCandidate = (1...100).contains(current) ? current : Self.unsetMax
       }
       guard adoptCurrentMax(adoptCandidate) else {
         lastTickReading = reading(strength: current, enabled: true)
@@ -419,12 +431,14 @@ final class RampEngine {
     guard rememberMax(percent) else { return .saveFailed }
     if let scheduled = customNow(), scheduled.status.enabled {
       if scheduled.window.contains(scheduled.now) {
+        syncSchedule(scheduled.window)
         ensureFullAt(scheduled.window, now: scheduled.now)
         // Glides to a lower max instead of jumping.
         retarget(scheduled.now, from: hardware.strength() ?? applied ?? percent, end: scheduled.window.end)
         return .retargeted
       }
       if case .early = phase {
+        syncSchedule(scheduled.window)
         retarget(scheduled.now, from: hardware.strength() ?? applied ?? percent, end: scheduled.window.end, early: true)
         return .retargeted
       }
@@ -453,15 +467,20 @@ final class RampEngine {
         return .saveFailed
       }
       let current = hardware.strength() ?? applied ?? 0
-      guard adoptCurrentMax(current) else {
+      let adoptCandidate: Int
+      if !status.enabled, tonight.armedStart == window.start, current <= 1 {
+        adoptCandidate = tonight.preArmStrength.flatMap { (2...100).contains($0) ? $0 : nil } ?? Self.unsetMax
+      } else {
+        adoptCandidate = (1...100).contains(current) ? current : Self.unsetMax
+      }
+      guard adoptCurrentMax(adoptCandidate) else {
         if case .early = phase { phase = .idle }
         tonight.fullAt = nil
         return .saved
       }
       let fromValue: Int
       if !status.enabled {
-        let seed = Swift.max(current, 1)
-        guard let warmth = Warmth(seed), let stored = hardware.write(warmth) else {
+        guard let warmth = Warmth(1), let stored = hardware.write(warmth) else {
           if case .early = phase { phase = .idle }
           tonight.fullAt = nil
           return .saved
@@ -471,6 +490,9 @@ final class RampEngine {
       } else {
         fromValue = Swift.max(current, 1)
       }
+      syncSchedule(window)
+      tonight.armedStart = nil
+      tonight.preArmStrength = nil
       tonight.fullAt = clock
       retarget(now, from: fromValue, end: window.end, early: true)
       return .early
@@ -491,12 +513,21 @@ final class RampEngine {
       tonight.fullAt = nil
       return .saved
     }
-    tonight.fullAt = clock
     var current = hardware.strength() ?? applied ?? 0
+    let adoptCandidate: Int
+    if settings.max == nil, tonight.armedStart == window.start, current <= 1 {
+      adoptCandidate = tonight.preArmStrength.flatMap { (2...100).contains($0) ? $0 : nil } ?? Self.unsetMax
+    } else {
+      adoptCandidate = (1...100).contains(current) ? current : Self.unsetMax
+    }
+    guard adoptCurrentMax(adoptCandidate) else { return .saved }
+    syncSchedule(window)
+    tonight.armedStart = nil
+    tonight.preArmStrength = nil
+    tonight.fullAt = clock
     let until = Int(minutesBetween(now.c, clock.c))
     let untilEnd = Int(minutesBetween(now.c, window.end.c))
     if until == 0 || until > untilEnd {
-      guard adoptCurrentMax(current) else { return .saved }
       if let max = settings.max {
         guard let stored = hardware.write(max) else { return .saved }
         applied = stored
@@ -512,13 +543,26 @@ final class RampEngine {
 
   /// Reconciles ramp state after system wake or a wall-clock jump.
   func handleClockOrWakeChange() {
+    guard isLicensed else {
+      tonight.armedStart = nil
+      tonight.preArmStrength = nil
+      if phase != .idle { clear() }
+      return
+    }
     guard let scheduled = customNow() else {
       tonight.armedStart = nil
       tonight.preArmStrength = nil
       clear()
       return
     }
+    let scheduleChanged =
+      tonight.scheduleStart != scheduled.window.start
+      || tonight.scheduleEnd != scheduled.window.end
     if !scheduled.window.contains(scheduled.now) {
+      if scheduleChanged {
+        syncSchedule(scheduled.window)
+        clear()
+      }
       let until = scheduled.window.minutesUntilStart(from: scheduled.now)
       if tonight.armedStart != scheduled.window.start || !(1...Self.armMinutes).contains(until) {
         tonight.armedStart = nil
@@ -530,7 +574,13 @@ final class RampEngine {
       {
         if scheduled.window.isAhead(of: scheduled.now, clock: clock) {
           let current = hardware.strength() ?? applied ?? 1
-          retarget(scheduled.now, from: Swift.max(current, 1), end: scheduled.window.end, early: true)
+          retarget(
+            scheduled.now,
+            from: Swift.max(current, 1),
+            end: scheduled.window.end,
+            early: true,
+            announced: glide.announced
+          )
           return
         }
         if minutesBetween(glide.fromMinute.c, scheduled.now.c) <= minutesBetween(glide.fromMinute.c, scheduled.window.start.c) {
@@ -540,15 +590,21 @@ final class RampEngine {
             applied = stored
             current = stored
           }
-          phase = .early(Glide(from: scheduled.now, value: Swift.max(current, 1), to: scheduled.now))
+          var held = Glide(from: scheduled.now, value: Swift.max(current, 1), to: scheduled.now)
+          held.announced = glide.announced
+          phase = .early(held)
+          announce(scheduled.now)
           return
         }
       }
       clear()
       return
     }
-    tonight.armedStart = nil
-    tonight.preArmStrength = nil
+    let previousAnnounced = scheduleChanged ? 0 : (phase.glide?.announced ?? 0)
+    if scheduleChanged {
+      syncSchedule(scheduled.window)
+      phase = .idle
+    }
     if !scheduled.status.enabled {
       phase = .suspended
       applied = nil
@@ -558,8 +614,27 @@ final class RampEngine {
       return
     }
     if settings.max != nil, let current = hardware.strength() ?? applied {
+      tonight.armedStart = nil
+      tonight.preArmStrength = nil
       ensureFullAt(scheduled.window, now: scheduled.now)
-      retarget(scheduled.now, from: Swift.max(current, 1), end: scheduled.window.end)
+      retarget(
+        scheduled.now,
+        from: Swift.max(current, 1),
+        end: scheduled.window.end,
+        announced: previousAnnounced
+      )
+    }
+  }
+
+  private func syncSchedule(_ window: ScheduleWindow) {
+    if tonight.scheduleStart != window.start || tonight.scheduleEnd != window.end {
+      let keepArm = tonight.armedStart == window.start
+      tonight = Tonight(
+        scheduleStart: window.start,
+        scheduleEnd: window.end,
+        armedStart: keepArm ? tonight.armedStart : nil,
+        preArmStrength: keepArm ? tonight.preArmStrength : nil
+      )
     }
   }
 
@@ -577,13 +652,20 @@ final class RampEngine {
     return (status, window, now)
   }
 
-  private func retarget(_ now: Minute, from value: Int, end: Minute, early: Bool = false) {
+  private func retarget(
+    _ now: Minute,
+    from value: Int,
+    end: Minute,
+    early: Bool = false,
+    announced: Int = 0
+  ) {
     let from = Swift.min(Swift.max(value, 1), 100)
     let to =
       from == maxValue
       ? now
       : Minute(nsGlideEnd(now.c, end.c, Int32(tonight.fullAt?.value ?? -1), Int32(Self.glideMinutes))) ?? now
-    let glide = Glide(from: now, value: from, to: to)
+    var glide = Glide(from: now, value: from, to: to)
+    glide.announced = Swift.min(Swift.max(announced, 0), 3)
     applied = Swift.min(Swift.max(value, 0), 100)
     phase = early ? .early(glide) : .gliding(glide)
     announce(now)
@@ -594,7 +676,7 @@ final class RampEngine {
     let elapsed = Int(minutesBetween(glide.fromMinute.c, now.c))
     let maxForward = Int(minutesBetween(glide.fromMinute.c, end.c))
     if maxForward > 0, elapsed > maxForward {
-      retarget(now, from: current, end: end, early: early)
+      retarget(now, from: current, end: end, early: early, announced: glide.announced)
       guard let retargeted = phase.glide else { return }
       glide = retargeted
     }
@@ -606,6 +688,13 @@ final class RampEngine {
       glide = retargeted
     }
     let value = glide.value(at: now, max: maxValue)
+    if let applied,
+      (glide.fromValue <= maxValue && value < applied)
+        || (glide.fromValue > maxValue && value > applied)
+    {
+      retarget(now, from: current, end: end, early: early, announced: glide.announced)
+      return
+    }
     if value != applied, let warmth = Warmth(value), let stored = hardware.write(warmth) {
       applied = stored
     }

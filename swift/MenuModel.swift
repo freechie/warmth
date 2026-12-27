@@ -483,6 +483,25 @@ func minute(of date: Date, calendar: Calendar = menuCalendar()) -> Int {
   return (0..<1440).contains(value) ? value : 0
 }
 
+/// Fixed DST-free GMT calendar and reference day (2026-01-01T00:00:00Z) for
+/// abstract time-of-day NSDatePickers so 02:00-02:59 never shifts +1 hour on
+/// spring-forward DST days.
+let pickerReferenceDay = Date(timeIntervalSince1970: 1_767_225_600)
+
+func pickerCalendar() -> Calendar {
+  var calendar = Calendar(identifier: .gregorian)
+  calendar.timeZone = .gmt
+  return calendar
+}
+
+func pickerDate(minute: Int) -> Date? {
+  date(minute: minute, on: pickerReferenceDay, calendar: pickerCalendar())
+}
+
+func pickerMinute(of date: Date) -> Int {
+  minute(of: date, calendar: pickerCalendar())
+}
+
 func collapsedSections(in text: String) -> Set<MenuSection> {
   var sections = Set<MenuSection>()
   for line in text.components(separatedBy: "\n") {

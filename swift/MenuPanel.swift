@@ -1242,7 +1242,7 @@ final class MenuPanel: NSView {
     fullPicker.alphaValue = controls.fullAtEnabled ? 1 : 0.4
     fullName.textColor = controls.fullAtEnabled ? .secondaryLabelColor : .tertiaryLabelColor
     let shown = snapshot.fullAtMinute ?? minute(of: Date())
-    if minute(of: fullPicker.dateValue) != shown, let date = date(minute: shown) {
+    if pickerMinute(of: fullPicker.dateValue) != shown, let date = pickerDate(minute: shown) {
       fullPicker.dateValue = date
     }
   }
@@ -1422,8 +1422,10 @@ final class MenuPanel: NSView {
     picker.datePickerElements = .hourMinute
     picker.datePickerMode = .single
     picker.isBezeled = true
-    picker.calendar = menuCalendar()
-    picker.timeZone = .autoupdatingCurrent
+    let calendar = pickerCalendar()
+    picker.calendar = calendar
+    picker.timeZone = calendar.timeZone
+    picker.dateValue = pickerReferenceDay
     picker.font = .monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
     picker.target = self
     picker.action = action
@@ -1441,7 +1443,7 @@ final class MenuPanel: NSView {
   }
 
   private func showClock(_ picker: NSDatePicker, minute value: Int) {
-    guard minute(of: picker.dateValue) != value, let date = date(minute: value) else { return }
+    guard pickerMinute(of: picker.dateValue) != value, let date = pickerDate(minute: value) else { return }
     picker.dateValue = date
   }
 
@@ -1563,7 +1565,7 @@ final class MenuPanel: NSView {
 
   @objc private func fullAtChanged(_ sender: NSDatePicker) {
     guard !rendering else { return }
-    onIntent(.setFullAt(minute(of: sender.dateValue)))
+    onIntent(.setFullAt(pickerMinute(of: sender.dateValue)))
   }
 
   @objc private func customHoursChanged(_ sender: NSDatePicker) {
@@ -1573,7 +1575,7 @@ final class MenuPanel: NSView {
 
   private func commitCustomHours() {
     guard !rendering else { return }
-    onIntent(.setCustomHours(from: minute(of: turnOnPicker.dateValue), to: minute(of: turnOffPicker.dateValue)))
+    onIntent(.setCustomHours(from: pickerMinute(of: turnOnPicker.dateValue), to: pickerMinute(of: turnOffPicker.dateValue)))
   }
 
   @objc private func darkClicked(_ sender: NSButton) {
