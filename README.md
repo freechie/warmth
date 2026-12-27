@@ -49,6 +49,18 @@ make test     # run all checks and test suites
 open Warmth.app
 ```
 
+To build release archives (`dist/Warmth.dmg`, `dist/Warmth.zip`, and `dist/SHA256SUMS.txt`):
+
+```sh
+make package LICENSE_SERVER=https://license.example.com
+```
+
+Add `SIGN_IDENTITY="Developer ID Application: ..."` and `NOTARY_PROFILE=<profile>` when signing and notarizing with a Developer ID certificate. For ad-hoc signed GitHub Release downloads, remove quarantine once after dragging `Warmth.app` to `/Applications`:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/Warmth.app
+```
+
 ## Support
 
 For license support, include your receipt and the output of `warmth license id`. For bugs or feedback, open an issue on [GitHub](https://github.com/freechie/warmth/issues).

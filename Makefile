@@ -51,7 +51,11 @@ $(LICENSE_STAMP):
 	printf '%s\n' $(LICENSE_QUOTED) > $@
 DIST := dist
 STAGE := $(DIST)/root
+DMG_STAGE := $(DIST)/dmg
 ZIP := $(DIST)/Warmth.zip
+DMG := $(DIST)/Warmth.dmg
+CHECKSUMS := $(DIST)/SHA256SUMS.txt
+NOTARY_PROFILE ?=
 SWIFT_SRC := swift/main.swift swift/App.swift swift/NightShiftClient.swift swift/Warmth.swift swift/WarmthHold.swift swift/HotKeys.swift swift/Ramp.swift swift/MenuModel.swift swift/MenuPanel.swift swift/Settings.swift swift/CommandWire.swift swift/CommandListener.swift
 # Needs Swift 6 (Xcode 16 or later) and an Apple silicon Mac: it builds
 # for arm64 only, and swift-tests runs on the build machine.
@@ -152,19 +156,32 @@ uninstall:
 
 # A release must carry a usable license server: checked before anything is
 # built, so a bad or missing LICENSE_SERVER stops here with the reason.
+# Pass SIGN_IDENTITY="Developer ID Application: ..." and NOTARY_PROFILE=<profile>
+# to sign with a Developer ID and notarize/staple the DMG.
 package: license-server-check
 	./license-server-check package
+	@if [ -n "$(strip $(NOTARY_PROFILE))" ] && [ -z "$(TIMESTAMP_FLAG)" ]; then \
+		echo "NOTARY_PROFILE requires a Developer ID SIGN_IDENTITY" >&2; exit 1; \
+	fi
 	$(MAKE) DEBUG=0 all
-	rm -rf $(STAGE) $(ZIP)
-	mkdir -p $(STAGE)/bin
+	rm -rf $(STAGE) $(DMG_STAGE) $(ZIP) $(DMG) $(CHECKSUMS)
+	mkdir -p $(STAGE)/bin $(DMG_STAGE)
 	install -m 755 warmth $(STAGE)/bin/warmth
 	cp -R $(SWIFT_APP) $(STAGE)/
 	codesign --force --options runtime $(TIMESTAMP_FLAG) --sign "$(SIGN_IDENTITY)" $(STAGE)/$(SWIFT_APP)/Contents/MacOS/warmth-swift
 	codesign --force --options runtime $(TIMESTAMP_FLAG) --sign "$(SIGN_IDENTITY)" $(STAGE)/$(SWIFT_APP)
 	codesign --force --options runtime $(TIMESTAMP_FLAG) --sign "$(SIGN_IDENTITY)" $(STAGE)/bin/warmth
+	codesign --verify --strict --verbose=2 $(STAGE)/$(SWIFT_APP)
+	codesign --verify --strict --verbose=2 $(STAGE)/bin/warmth
 	ditto -c -k --norsrc $(STAGE) $(ZIP)
-	rm -rf $(STAGE)
-	@echo $(ZIP) $(VERSION)
+	cp -R $(STAGE)/$(SWIFT_APP) $(DMG_STAGE)/
+	ln -s /Applications $(DMG_STAGE)/Applications
+	hdiutil create -volname "Warmth" -srcfolder $(DMG_STAGE) -ov -format UDZO $(DMG)
+	$(if $(TIMESTAMP_FLAG),codesign --force $(TIMESTAMP_FLAG) --sign "$(SIGN_IDENTITY)" $(DMG))
+	$(if $(strip $(NOTARY_PROFILE)),xcrun notarytool submit $(DMG) --keychain-profile "$(NOTARY_PROFILE)" --wait && xcrun stapler staple $(DMG))
+	cd $(DIST) && shasum -a 256 Warmth.dmg Warmth.zip > SHA256SUMS.txt
+	rm -rf $(STAGE) $(DMG_STAGE)
+	@echo $(DMG) $(ZIP) $(CHECKSUMS) $(VERSION)
 
 clean:
 	rm -rf warmth nightshift warmth-tests nightshift-tests logic-tests warmth-testkey warmth-cli-test nightshift-testkey \
