@@ -471,7 +471,8 @@ static int licenseSecret(BOOL replace) {
   }
   fprintf(stderr,
           "No license came with this secret yet. Check that support has this Mac's\n"
-          "install ID (warmth license id), or try warmth license later.\n");
+          "install ID (warmth license id), or run warmth license secret --replace\n"
+          "again once support confirms.\n");
   return 1;
 }
 
@@ -739,6 +740,7 @@ int main(int argc, const char *argv[]) {
       NS_VALID_UNTIL_END_OF_SCOPE NSString *pageString = page.absoluteString;
       const char *pageText = pageString.UTF8String;
       printf("%s\n", pageText);
+      fflush(stdout);
       pid_t opened = 0;
       char *openArgv[] = {"/usr/bin/open", (char *)pageText, NULL};
       if (posix_spawn(&opened, "/usr/bin/open", NULL, NULL, openArgv, environ) != 0) {

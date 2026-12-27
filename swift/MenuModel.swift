@@ -220,10 +220,10 @@ private func menuBarSet(_ key: String, _ value: String) -> Bool {
   let url = URL(fileURLWithPath: path)
   let existing: String
   if FileManager.default.fileExists(atPath: path) {
-    guard let read = try? String(contentsOf: url, encoding: .utf8) else {
+    guard let raw = try? Data(contentsOf: url) else {
       return false
     }
-    existing = read
+    existing = String(data: raw, encoding: .utf8) ?? ""
   } else {
     existing = ""
   }
@@ -523,20 +523,23 @@ func savedNumber(in data: Data, lo: Int, hi: Int) -> Int? {
   guard data.count <= 63, !data.contains(0), let text = String(data: data, encoding: .utf8) else {
     return nil
   }
-  let scalars = Array(text)
+  let scalars = Array(text.unicodeScalars)
+  let isSpace: (Unicode.Scalar) -> Bool = { $0 == " " || $0 == "\n" || $0 == "\r" || $0 == "\t" }
   var index = 0
-  while index < scalars.count, scalars[index] == " " || scalars[index] == "\n" || scalars[index] == "\r" || scalars[index] == "\t" {
+  while index < scalars.count, isSpace(scalars[index]) {
     index += 1
   }
   let start = index
-  while index < scalars.count, scalars[index].isASCII, scalars[index].isNumber {
+  while index < scalars.count, (0x30...0x39).contains(scalars[index].value) {
     index += 1
   }
   guard index > start else { return nil }
-  guard scalars[index...].allSatisfy({ $0 == " " || $0 == "\n" || $0 == "\r" || $0 == "\t" }) else {
+  guard scalars[index...].allSatisfy(isSpace) else {
     return nil
   }
-  guard let value = Int(String(scalars[start..<index])), (lo...hi).contains(value) else { return nil }
+  guard let value = Int(String(String.UnicodeScalarView(scalars[start..<index]))), (lo...hi).contains(value) else {
+    return nil
+  }
   return value
 }
 
@@ -922,10 +925,27 @@ func trustedUpdateNotice(_ text: String) -> String? {
   }
   let prefix = "Version "
   let suffix = " is available."
-  guard text.hasPrefix(prefix), text.hasSuffix(suffix) else { return nil }
+  guard text.count > prefix.count + suffix.count,
+    text.hasPrefix(prefix), text.hasSuffix(suffix)
+  else { return nil }
   let version = String(text.dropFirst(prefix.count).dropLast(suffix.count))
-  guard updateVersion(version) == version else { return nil }
+  guard !version.isEmpty, updateVersion(version) == version else { return nil }
   return text
+}
+
+/// Validates a cached update notice against the running app version so an
+/// old "Version X is available." notice does not linger after upgrading to X.
+func resolvedSavedUpdateNotice(_ saved: String, localVersion: String) -> String? {
+  guard let trusted = trustedUpdateNotice(saved) else { return nil }
+  guard isUpdateAvailableNotice(trusted) else { return trusted }
+  let prefix = "Version "
+  let suffix = " is available."
+  let remote = String(trusted.dropFirst(prefix.count).dropLast(suffix.count))
+  let local = updateVersion(localVersion)
+  if !local.isEmpty, !updateVersionIsNewer(remote, than: local) {
+    return WarmthConstants.upToDateNotice
+  }
+  return trusted
 }
 
 // A release is 1 to 3 numbers, then an optional pre-release such as

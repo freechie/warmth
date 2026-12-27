@@ -508,10 +508,12 @@ NSString *rampPayloadDay(NSString *payload, NSString *installID) {
   return day;
 }
 
+static NSString *existingInstallID(void);
+
 static BOOL rampPayloadCurrent(NSData *payload) {
   NSString *text = [[NSString alloc] initWithData:payload
                                          encoding:NSUTF8StringEncoding];
-  NSString *day = rampPayloadDay(text, rampInstallID());
+  NSString *day = rampPayloadDay(text, existingInstallID());
   return day != nil && rampDayCurrent(day);
 }
 
@@ -880,7 +882,10 @@ long long rampServerTimeFromToken(NSString *token, NSString *installID) {
 // verification; then expiry falls back to the local clock.
 long long rampSavedServerTime(void) {
   NSString *text = readCachedSupportFile(@"server-time", &gCachedServerTimeText, &gCachedServerTimeMeta);
-  return rampServerTimeFromToken(text, rampInstallID());
+  if (text == nil) {
+    return -1;
+  }
+  return rampServerTimeFromToken(text, existingInstallID());
 }
 
 // Saves a verified server time beside the license, only when it is newer
@@ -1135,6 +1140,22 @@ void forgetInstallIdentityForTests(void) {
 
 NSString *rampInstallIDPath(void) {
   return [supportDir() stringByAppendingPathComponent:@"install-id"];
+}
+
+// Reads an existing valid install-id without creating one on disk, so
+// read-only checks (doctor, server-time, token checks) never fabricate an ID.
+static NSString *existingInstallID(void) {
+  @synchronized(identityLock()) {
+    if (gInstallID != nil) {
+      return gInstallID;
+    }
+    NSString *text = readSupportFile(@"install-id");
+    if (text != nil && text.length == 36 && [[NSUUID alloc] initWithUUIDString:text] != nil) {
+      gInstallID = text.lowercaseString;
+      return gInstallID;
+    }
+    return nil;
+  }
 }
 
 // Serialized and cached: license checks run on the main thread and on
@@ -1796,11 +1817,33 @@ int rampBeginPurchase(NSString **openURL, NSString **stdoutLine,
   NSString *checkoutError = nil;
   NSString *url = createCheckout(&checkoutStatus, &checkoutError);
   if (checkoutStatus == 409) {
-    if ([checkoutError isEqual:@"already licensed"] && rampPaidLicensed()) {
-      if (stdoutLine != NULL) {
-        *stdoutLine = unlockedLine();
+    if ([checkoutError isEqual:@"already licensed"]) {
+      if (!rampPaidLicensed()) {
+        NSString *refetched = nil;
+        NSString *refetchHeld = nil;
+        NSInteger refetchStatus = fetchLicense(&refetched, &refetchHeld);
+        if (refetchStatus == 200 && refetched != nil && rampLicenseAllows(refetched) &&
+            rampSaveNewerLicense(refetched)) {
+          if (stdoutLine != NULL) {
+            *stdoutLine = unlockedLine();
+          }
+          return 0;
+        }
       }
-      return 0;
+      if (rampPaidLicensed()) {
+        if (stdoutLine != NULL) {
+          *stdoutLine = unlockedLine();
+        }
+        return 0;
+      }
+    }
+    if (status == 410 && [checkoutError isEqual:@"contact support"]) {
+      if (stderrLine != NULL) {
+        *stderrLine = [NSString
+            stringWithFormat:@"this license was revoked; contact %@ with warmth license id",
+                             kSupportEmail];
+      }
+      return 2;
     }
     // The install ID is in use under another install secret, so the server
     // won't sell it from this Mac (patch review v5).

@@ -289,11 +289,15 @@ private final class TintChooser: NSStackView {
     return nil
   }
 
+  var isWellActive: Bool { well.isActive }
+
   func show(_ tint: BarTint) {
     syncing = true
     if case .custom = tint {
       custom = tint
-      well.color = barFillColor(tint)
+      if !well.isActive {
+        well.color = barFillColor(tint)
+      }
     }
     for swatch in swatches {
       swatch.chosen = swatch.tint == tint
@@ -340,7 +344,15 @@ private final class TintChooser: NSStackView {
       green: min(255, max(0, Int((green * 255).rounded()))),
       blue: min(255, max(0, Int((blue * 255).rounded())))
     )
-    show(tint)
+    if customChosen && custom == tint { return }
+    syncing = true
+    custom = tint
+    customChosen = true
+    for swatch in swatches {
+      swatch.chosen = false
+    }
+    updateWellBorder()
+    syncing = false
     onPick?(tint)
   }
 }
@@ -400,8 +412,12 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
   }
   // Checkout in flight. Refresh keeps "Waiting for checkout…" while unlicensed.
   private var licenseHeld: LicenseLine?
+  private var licenseNotice: LicenseLine?
+  private var licenseNoticeExpiresAt: Date?
   private var seatNotice: LicenseLine?
   private var seatNoticeExpiresAt: Date?
+  private var pendingTint: BarTint?
+  private var tintSaveWork: DispatchWorkItem?
   var isVisible: Bool { window?.isVisible == true }
   private var checkoutPollGeneration = 0
   private var addMacGeneration = 0
@@ -425,6 +441,12 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     if page == .about {
       checkForUpdates(manual: false)
     }
+  }
+
+  func deminiaturizeIfOpen() {
+    guard let window, window.isMiniaturized else { return }
+    window.deminiaturize(nil)
+    window.makeKeyAndOrderFront(nil)
   }
 
   func refresh(_ snapshot: MenuSnapshot, force: Bool = false) {
@@ -477,11 +499,15 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
   }
 
   func windowWillClose(_ notification: Notification) {
+    flushPendingTint()
     checkoutPollGeneration += 1
     addMacGeneration += 1
     addMacButton.isEnabled = true
     licenseHeld = nil
+    licenseNotice = nil
+    licenseNoticeExpiresAt = nil
     seatNotice = nil
+    seatNoticeExpiresAt = nil
     seatCode.isHidden = true
     seatCode.stringValue = ""
     buyButton.isEnabled = true
@@ -682,12 +708,37 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     return item
   }
 
-  private func saveTint(_ tint: BarTint) {
+  private func flushPendingTint() {
+    tintSaveWork?.cancel()
+    tintSaveWork = nil
+    guard let tint = pendingTint else { return }
+    pendingTint = nil
     guard menuBarSetTint(tint) else {
       tintChooser.show(barTint())
       return
     }
+    onRefresh?()
+  }
+
+  private func saveTint(_ tint: BarTint) {
     maxSlider.barFill = barFillColor(tint)
+    if tintChooser.isWellActive {
+      pendingTint = tint
+      tintSaveWork?.cancel()
+      let work = DispatchWorkItem { [weak self] in
+        self?.flushPendingTint()
+      }
+      tintSaveWork = work
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
+      return
+    }
+    tintSaveWork?.cancel()
+    tintSaveWork = nil
+    pendingTint = nil
+    guard menuBarSetTint(tint) else {
+      tintChooser.show(barTint())
+      return
+    }
     onRefresh?()
   }
 
@@ -771,7 +822,10 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     let generation = checkoutPollGeneration
     checkoutInitialUntil = rampPaidLicensed() ? (rampLicenseUntil() as String?) : nil
     licenseHeld = .waitingForCheckout
+    licenseNotice = nil
+    licenseNoticeExpiresAt = nil
     seatNotice = nil
+    seatNoticeExpiresAt = nil
     applyLicenseLine(.waitingForCheckout)
     WarmthConstants.licenseQueue.async { [weak self] in
       var openURL: NSString?
@@ -934,6 +988,8 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     var openFailed = false
     if code == 0 {
       licenseHeld = nil
+      licenseNotice = nil
+      licenseNoticeExpiresAt = nil
       checkoutInitialUntil = nil
       if let onRefresh {
         onRefresh()
@@ -953,13 +1009,18 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
       licenseHeld = nil
       checkoutInitialUntil = nil
     }
+    if openFailed {
+      licenseNotice = .notice("Couldn't open checkout.", .orange)
+      licenseNoticeExpiresAt = Date().addingTimeInterval(30)
+    } else if code == 2, let message, !message.isEmpty {
+      licenseNotice = .notice(message, .orange)
+      licenseNoticeExpiresAt = Date().addingTimeInterval(30)
+    }
     if let snapshot = facade?.snapshot() {
       refresh(snapshot)
     }
-    if openFailed {
-      applyLicenseLine(.notice("Couldn't open checkout.", .orange))
-    } else if code == 2, let message, !message.isEmpty {
-      applyLicenseLine(.notice(message, .orange))
+    if let licenseNotice {
+      applyLicenseLine(licenseNotice)
     }
   }
 
@@ -999,6 +1060,8 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
           guard let self, generation == self.checkoutPollGeneration else { return }
           if got == 0 || self.checkoutCompleted() {
             self.licenseHeld = nil
+            self.licenseNotice = nil
+            self.licenseNoticeExpiresAt = nil
             self.checkoutInitialUntil = nil
             if let onRefresh = self.onRefresh {
               onRefresh()
@@ -1010,11 +1073,15 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
           if got == 2 {
             self.licenseHeld = nil
             self.checkoutInitialUntil = nil
+            if let err, !err.isEmpty {
+              self.licenseNotice = .notice(err, .orange)
+              self.licenseNoticeExpiresAt = Date().addingTimeInterval(30)
+            }
             if let snapshot = self.facade?.snapshot() {
               self.refresh(snapshot)
             }
-            if let err, !err.isEmpty {
-              self.applyLicenseLine(.notice(err, .orange))
+            if let notice = self.licenseNotice {
+              self.applyLicenseLine(notice)
             }
             return
           }
@@ -1042,6 +1109,10 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
   }
 
   private func showLicense() {
+    if let exp = licenseNoticeExpiresAt, Date() >= exp {
+      licenseNotice = nil
+      licenseNoticeExpiresAt = nil
+    }
     if let exp = seatNoticeExpiresAt, Date() >= exp {
       seatNotice = nil
       seatNoticeExpiresAt = nil
@@ -1056,11 +1127,15 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     let trialEnded = !paid && trialDays == 0 && rampTrialStarted()
     if paid && checkoutCompleted() {
       licenseHeld = nil
+      licenseNotice = nil
+      licenseNoticeExpiresAt = nil
       checkoutInitialUntil = nil
     }
     let line: LicenseLine
     if licenseHeld == .waitingForCheckout {
       line = .waitingForCheckout
+    } else if !paid, let licenseNotice {
+      line = licenseNotice
     } else if paid, let seatNotice {
       line = seatNotice
     } else {
@@ -1315,7 +1390,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     }
     seatCode.stringValue = ""
     seatCode.isHidden = true
-    seatNoticeExpiresAt = nil
+    seatNoticeExpiresAt = Date().addingTimeInterval(30)
     let text = (message?.isEmpty == false ? message! : "Couldn't create a join code.")
     let notice = LicenseLine.notice(text, .orange)
     seatNotice = notice
@@ -1505,10 +1580,14 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     } else {
       updateLast.stringValue = "Last check: Never"
     }
+    let local = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
     if let saved = UserDefaults.standard.string(forKey: Self.updateMessageKey),
-      let trusted = trustedUpdateNotice(saved)
+      let resolved = resolvedSavedUpdateNotice(saved, localVersion: local)
     {
-      updateStanding = .notice(trusted)
+      if resolved != saved {
+        UserDefaults.standard.set(resolved, forKey: Self.updateMessageKey)
+      }
+      updateStanding = .notice(resolved)
     } else {
       if UserDefaults.standard.object(forKey: Self.updateMessageKey) != nil {
         UserDefaults.standard.removeObject(forKey: Self.updateMessageKey)
@@ -1605,8 +1684,6 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     let popover = variantPopover ?? NSPopover()
     if variantPopover == nil {
       popover.behavior = .transient
-    popover.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-      popover.animates = true
       popover.contentSize = NSSize(width: 280, height: 120)
       let controller = NSViewController()
       let view = variantInfoView()
@@ -1615,6 +1692,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
       popover.contentViewController = controller
       variantPopover = popover
     }
+    popover.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     popover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .maxX)
   }
 

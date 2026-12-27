@@ -199,6 +199,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     WarmthHotKeys.shared.stop()
   }
 
+  func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+    if !flag {
+      settings.deminiaturizeIfOpen()
+    }
+    return true
+  }
+
   func application(_ application: NSApplication, open urls: [URL]) {
     var tokens: [String] = []
     for url in urls {
@@ -324,7 +331,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   }
 
   @objc private func clockOrWakeChanged(_ notification: Notification) {
-    guard !warmthDragging else { return }
+    guard !warmthDragging, !WarmthHotKeys.shared.isHolding else { return }
     menuFacade?.handleClockOrWakeChange()
     rampTick()
   }
@@ -332,6 +339,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   // The menu is closed: this timer does not fire while it is tracking.
   // Update the bar. menuWillOpen reads the menu.
   private func rampTick() {
+    guard !warmthDragging, !WarmthHotKeys.shared.isHolding else { return }
     guard let menuFacade else { return }
     if menuOpen {
       show(menuFacade.snapshotAfterTick())

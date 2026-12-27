@@ -1311,6 +1311,24 @@ do {
     }
     check(allOK, "pickerDate/pickerMinute round-trips all 1440 minutes including 02:00-02:59")
   }
+
+  // 7. Batch 3: CRLF savedNumber, empty update notice rejection, and post-upgrade stale update resolution.
+  check(savedNumber(in: Data("40\r\n".utf8), lo: 1, hi: 100) == 40, "savedNumber accepts CRLF line endings")
+  check(savedNumber(in: Data("  99 \r\n".utf8), lo: 1, hi: 100) == 99, "savedNumber trims spaces and CRLF")
+  check(trustedUpdateNotice("Version is available.") == nil, "trustedUpdateNotice rejects overlapping empty version")
+  check(trustedUpdateNotice("Version  is available.") == nil, "trustedUpdateNotice rejects blank version")
+  check(
+    resolvedSavedUpdateNotice("Version 0.5.0 is available.", localVersion: "0.5.0") == "You're up to date.",
+    "cached update notice clears once upgraded to that version"
+  )
+  check(
+    resolvedSavedUpdateNotice("Version 0.5.0 is available.", localVersion: "0.5.1") == "You're up to date.",
+    "cached update notice clears once running a newer version"
+  )
+  check(
+    resolvedSavedUpdateNotice("Version 0.5.0 is available.", localVersion: "0.4.0-alpha.1") == "Version 0.5.0 is available.",
+    "cached update notice stays shown when local version is older"
+  )
 }
 
 if failures > 0 {

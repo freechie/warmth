@@ -654,6 +654,16 @@ static void checkServerTime(void) {
 
   [[NSFileManager defaultManager] removeItemAtPath:timeFile error:NULL];
   useRampPublicKeyForTests(NULL);
+
+  // Read-only checks must not fabricate an install-id when the file is missing.
+  NSString *idFile = [dir stringByAppendingPathComponent:@"install-id"];
+  [[NSFileManager defaultManager] removeItemAtPath:idFile error:NULL];
+  forgetInstallIdentityForTests();
+  expectBool(@"missing install-id: rampSavedServerTime stays -1", rampSavedServerTime() == -1, YES);
+  expectBool(@"missing install-id: rampPaidLicensed stays NO", rampPaidLicensed(), NO);
+  expectBool(@"missing install-id: rampTrialActive stays NO", rampTrialActive(), NO);
+  expectBool(@"read-only checks do not create install-id",
+             [[NSFileManager defaultManager] fileExistsAtPath:idFile], NO);
 }
 
 static void checkTrial(void) {

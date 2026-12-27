@@ -46,6 +46,8 @@ final class WarmthHotKeys {
   private var paused = false
   private var started = false
 
+  var isHolding: Bool { hold.direction != 0 }
+
   private init() {}
 
   private func shortcut(at index: Int) -> NSShortcut {
@@ -191,6 +193,10 @@ final class WarmthHotKeys {
     DispatchQueue.main.asyncAfter(deadline: .now() + gap) { [weak self] in
       guard let self else { return }
       guard generation == self.hold.generation, self.hold.direction != 0 else { return }
+      if self.isSliderTracking?() == true {
+        _ = self.hold.release()
+        return
+      }
       if self.hold.keyReadable {
         let down = CGEventSource.keyState(.hidSystemState, key: CGKeyCode(self.hold.keyCode))
         if !down {

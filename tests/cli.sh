@@ -94,7 +94,8 @@ if [ "$doc_code" -ne 0 ] || [ -s "$doc_err" ] || \
    ! grep -F -q "CBBlueLightClient: ok" "$doc_out" || \
    ! grep -F -q "SkyLight: ok" "$doc_out" || \
    ! grep -F -q "daemon:" "$doc_out" || \
-   ! grep -F -q "license:" "$doc_out"; then
+   ! grep -F -q "license:" "$doc_out" || \
+   [ -e "$doc_home/Library/Application Support/warmth/install-id" ]; then
   echo "fail doctor: exit $doc_code"
   cat "$doc_out" >&2
   cat "$doc_err" >&2

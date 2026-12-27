@@ -23,9 +23,11 @@ private let log = Logger(subsystem: WarmthConstants.bundleID, category: "command
 /// can talk to this app. Accept on a serial queue; handle on the main queue.
 final class CommandListener: @unchecked Sendable {
   private static let maxClients = 8
+  private static let acceptQueueKey = DispatchSpecificKey<Bool>()
   private var lockFD: Int32 = -1
   private var listenFD: Int32 = -1
   private var acceptSource: DispatchSourceRead?
+  private var acceptSuspended = false
   private let acceptQueue = DispatchQueue(label: "io.github.freechie.warmth.command")
   private let clientQueue = DispatchQueue(
     label: "io.github.freechie.warmth.command.client",
@@ -36,6 +38,10 @@ final class CommandListener: @unchecked Sendable {
   private var running = false
   private var sockPath: String?
   private var onLine: (@MainActor (String) -> String)?
+
+  init() {
+    acceptQueue.setSpecific(key: Self.acceptQueueKey, value: true)
+  }
 
   deinit {
     stop()
@@ -63,13 +69,16 @@ final class CommandListener: @unchecked Sendable {
       log.error("command socket bind failed")
       return false
     }
+    let source = makeAcceptSource(fd: fd)
     state.lock()
     listenFD = fd
     sockPath = path
     onLine = handler
     running = true
+    acceptSource = source
+    acceptSuspended = false
     state.unlock()
-    acceptLoop(fd: fd)
+    source.resume()
     log.info("listening on warmthd.sock")
     return true
   }
@@ -80,6 +89,8 @@ final class CommandListener: @unchecked Sendable {
     onLine = nil
     let source = acceptSource
     acceptSource = nil
+    let wasSuspended = acceptSuspended
+    acceptSuspended = false
     let fd = listenFD
     listenFD = -1
     let path = sockPath
@@ -88,6 +99,8 @@ final class CommandListener: @unchecked Sendable {
     lockFD = -1
     state.unlock()
     if let source {
+      let onAcceptQueue = DispatchQueue.getSpecific(key: Self.acceptQueueKey) == true
+      let done = onAcceptQueue ? nil : DispatchSemaphore(value: 0)
       source.setCancelHandler {
         shutdown(fd, SHUT_RDWR)
         close(fd)
@@ -97,8 +110,13 @@ final class CommandListener: @unchecked Sendable {
         if heldLockFD >= 0 {
           close(heldLockFD)
         }
+        done?.signal()
+      }
+      if wasSuspended {
+        source.resume()
       }
       source.cancel()
+      done?.wait()
       return
     }
     if fd >= 0 {
@@ -173,7 +191,11 @@ final class CommandListener: @unchecked Sendable {
         bind(fd, $0, len)
       }
     }
-    if bound < 0 || chmod(path, S_IRUSR | S_IWUSR) < 0 || listen(fd, 4) < 0 {
+    if bound < 0 {
+      close(fd)
+      return nil
+    }
+    if chmod(path, S_IRUSR | S_IWUSR) < 0 || listen(fd, 4) < 0 {
       close(fd)
       unlink(path)
       return nil
@@ -195,7 +217,7 @@ final class CommandListener: @unchecked Sendable {
     }
   }
 
-  private func acceptLoop(fd: Int32) {
+  private func makeAcceptSource(fd: Int32) -> DispatchSourceRead {
     let source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: acceptQueue)
     source.setEventHandler { [weak self] in
       guard let self else { return }
@@ -212,6 +234,28 @@ final class CommandListener: @unchecked Sendable {
           log.error("accept failed: errno \(err, privacy: .public)")
           if err == EBADF || err == EINVAL {
             self.stop()
+          } else if err == EMFILE || err == ENFILE {
+            self.state.lock()
+            let shouldSuspend = self.running && self.acceptSource === source && !self.acceptSuspended
+            if shouldSuspend {
+              self.acceptSuspended = true
+            }
+            self.state.unlock()
+            if shouldSuspend {
+              source.suspend()
+              self.acceptQueue.asyncAfter(deadline: .now() + .milliseconds(250)) { [weak self] in
+                guard let self else { return }
+                self.state.lock()
+                let shouldResume = self.running && self.acceptSource === source && self.acceptSuspended
+                if shouldResume {
+                  self.acceptSuspended = false
+                }
+                self.state.unlock()
+                if shouldResume {
+                  source.resume()
+                }
+              }
+            }
           }
           return
         }
@@ -246,10 +290,7 @@ final class CommandListener: @unchecked Sendable {
       shutdown(fd, SHUT_RDWR)
       close(fd)
     }
-    state.lock()
-    acceptSource = source
-    state.unlock()
-    source.resume()
+    return source
   }
 
   private func serve(client: Int32) {

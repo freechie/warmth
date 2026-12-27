@@ -387,6 +387,7 @@ final class ProBadge: NSView {
 final class MenuActionButton: NSButton {
   private var hoverArea: NSTrackingArea?
   private var isHovered = false
+  private var deliveredDown = false
   private var restingTitle: NSAttributedString?
   private var restingTint: NSColor?
 
@@ -394,6 +395,16 @@ final class MenuActionButton: NSButton {
 
   override func mouseDown(with event: NSEvent) {
     guard isEnabled else { return }
+    deliveredDown = true
+    sendAction(action, to: target)
+  }
+
+  override func mouseUp(with event: NSEvent) {
+    if deliveredDown {
+      deliveredDown = false
+      return
+    }
+    guard isEnabled, bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
     sendAction(action, to: target)
   }
 
@@ -435,6 +446,7 @@ final class MenuActionButton: NSButton {
   override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
     if window == nil {
+      deliveredDown = false
       clearHover()
     }
   }
