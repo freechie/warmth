@@ -12,7 +12,11 @@ CFLAGS := -fobjc-arc -Wall -Wextra -g $(OPT_CFLAGS) -F$(SDK)/System/Library/Priv
 LDLIBS := -framework Foundation -framework CoreBrightness -framework Security
 PREFIX ?= /usr/local
 SIGN_IDENTITY ?= -
-TIMESTAMP_FLAG = $(if $(filter -,$(SIGN_IDENTITY)),,--timestamp)
+ifeq ($(strip $(SIGN_IDENTITY)),-)
+TIMESTAMP_FLAG :=
+else
+TIMESTAMP_FLAG := --timestamp
+endif
 VERSION := $(shell /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' swift/Info.plist)
 SHARED := Warmth.m Warmth.h CBBlueLightClient.h
 LOGIC := WarmthLogic.m WarmthLogic.h
@@ -43,6 +47,8 @@ ifeq ($(SKIP_STAMPS),)
 $(shell printf '%s\n' $(LICENSE_QUOTED) | cmp -s - $(LICENSE_STAMP) || { rm -f warmth warmth-swift build/swift/Warmth-app.o $(SWIFT_APP)/Contents/MacOS/warmth-swift; printf '%s\n' $(LICENSE_QUOTED) > $(LICENSE_STAMP); })
 $(shell printf '%s\n' $(DEBUG_QUOTED) | cmp -s - $(DEBUG_STAMP) || { rm -f warmth warmth-swift build/swift/*.o $(SWIFT_APP)/Contents/MacOS/warmth-swift warmth-tests logic-tests swift-tests warmth-testkey warmth-cli-test license-server-check; printf '%s\n' $(DEBUG_QUOTED) > $(DEBUG_STAMP); })
 endif
+$(LICENSE_STAMP):
+	printf '%s\n' $(LICENSE_QUOTED) > $@
 DIST := dist
 STAGE := $(DIST)/root
 ZIP := $(DIST)/Warmth.zip

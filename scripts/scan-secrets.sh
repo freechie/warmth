@@ -26,27 +26,39 @@ fi
 scan_repo() {
   cached=$1
   pat_file=$(mktemp)
-  trap 'rm -f "$pat_file"' EXIT INT TERM
+  rc_file=$(mktemp)
+  trap 'rm -f "$pat_file" "$rc_file"' EXIT INT TERM
   if ! grep -v -e '^#' -e '^$' "$patterns" >"$pat_file" || [ ! -s "$pat_file" ]; then
-    rm -f "$pat_file"
+    rm -f "$pat_file" "$rc_file"
     trap - EXIT INT TERM
     printf 'secret scan: no patterns loaded from %s\n' "$patterns" >&2
     return 2
   fi
-  status=0
+  awk_status=0
   # shellcheck disable=SC2086
-  out=$(git -C "$repo" -c color.ui=false grep $cached -I -n -E -f "$pat_file" -- . | awk -f "$awk_file") || status=$?
-  rm -f "$pat_file"
+  out=$(
+    {
+      g=0
+      git -C "$repo" -c color.ui=false grep $cached -I -n -E -f "$pat_file" -- . || g=$?
+      printf '%s\n' "$g" >"$rc_file"
+    } | awk -f "$awk_file"
+  ) || awk_status=$?
+  grep_status=$(cat "$rc_file" 2>/dev/null || printf '2')
+  rm -f "$pat_file" "$rc_file"
   trap - EXIT INT TERM
+  if [ "$grep_status" -ne 0 ] && [ "$grep_status" -ne 1 ]; then
+    printf 'secret scan: git grep failed (%s)\n' "$grep_status" >&2
+    return "$grep_status"
+  fi
+  if [ "$awk_status" -ne 0 ]; then
+    printf 'secret scan: awk failed (%s)\n' "$awk_status" >&2
+    return "$awk_status"
+  fi
   if [ -n "$out" ]; then
     printf '%s\n' "$out"
     return 1
   fi
-  if [ "$status" -eq 0 ] || [ "$status" -eq 1 ]; then
-    return 0
-  fi
-  printf 'secret scan: git grep failed (%s)\n' "$status" >&2
-  return "$status"
+  return 0
 }
 
 report() {
@@ -161,6 +173,16 @@ self_test() {
     printf 'secret scan self-test: clean tree did not report 0 hits\n' >&2
     exit 1
   }
+  no_git=$(mktemp -d)
+  set +e
+  err_out=$(sh "$script_dir/scan-secrets.sh" tree "$no_git" 2>&1)
+  err_code=$?
+  set -e
+  rm -rf "$no_git"
+  if [ "$err_code" -eq 0 ] || ! printf '%s\n' "$err_out" | grep -F -q 'git grep failed'; then
+    printf 'secret scan self-test: git grep failure should fail closed, exit %s\n' "$err_code" >&2
+    exit 1
+  fi
   printf 'secret scan self-test: ok\n'
 }
 

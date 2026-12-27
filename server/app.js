@@ -1,5 +1,6 @@
 import { createHash, createPrivateKey, randomBytes, sign, timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
+import { isIP } from "node:net";
 import {
   accessSync,
   appendFileSync,
@@ -546,11 +547,21 @@ function liveLicense(row, installId) {
 // out), and its install id can't be bought from another Mac.
 function liveSubscriptions(row) {
   const canceled = Array.isArray(row.canceled) ? row.canceled : [];
-  return [...new Set([...Object.keys(row.periods || {}), row.subscription])].filter(
-    (subscription) =>
-      (subscription || (subscription === "" && Object.hasOwn(row.periods || {}, ""))) &&
-      !canceled.includes(subscription),
-  );
+  const periods = periodsOf(row);
+  const today = utcToday();
+  return [...new Set([...Object.keys(periods), row.subscription])].filter((subscription) => {
+    if (!(subscription || (subscription === "" && Object.hasOwn(periods, "")))) {
+      return false;
+    }
+    if (canceled.includes(subscription)) {
+      return false;
+    }
+    const until = periods[subscription];
+    if (typeof until === "string" && until < today) {
+      return false;
+    }
+    return true;
+  });
 }
 function rowInUse(row, installId) {
   return Boolean(
@@ -823,6 +834,10 @@ export function unrevokeLicense(installId) {
       return null;
     }
     row.revoked = false;
+    if (!row.seat) {
+      row.periods = periodsOf(row);
+      settleRow(row, id);
+    }
     refreshSeats(store, row.seat || row.customer);
     return row;
   });
@@ -1017,6 +1032,9 @@ function redeemSeatInStore(store, installId, presentedHash, hash) {
   }
   seat.customer = entry.customer;
   seat.seat = entry.customer;
+  delete seat.periods;
+  delete seat.subscription;
+  delete seat.canceled;
   seat.until = payer.row.until;
   seat.token = signRamp(id, payer.row.until);
   seat.active = true;
@@ -1794,36 +1812,14 @@ function parseProxyHops(value) {
   return 0;
 }
 
-function isPrivateOrLoopback(address) {
-  if (typeof address !== "string" || !address) {
-    return false;
-  }
-  const normalized = address.startsWith("::ffff:") ? address.slice(7) : address;
-  if (normalized === "::1" || normalized.startsWith("127.")) {
-    return true;
-  }
-  if (normalized.startsWith("10.") || normalized.startsWith("192.168.")) {
-    return true;
-  }
-  const m172 = /^172\.(\d+)\./.exec(normalized);
-  if (m172) {
-    const second = Number(m172[1]);
-    if (second >= 16 && second <= 31) {
-      return true;
-    }
-  }
-  const lower = normalized.toLowerCase();
-  return lower.startsWith("fc") || lower.startsWith("fd") || lower.startsWith("fe80:");
-}
-
 function clientAddress(req, proxyHops) {
-  if (
-    process.env.WARMTH_TRUST_CF_IP === "1" &&
-    (proxyHops > 0 || isPrivateOrLoopback(req.socket?.remoteAddress))
-  ) {
+  if (process.env.WARMTH_TRUST_CF_IP === "1") {
     const cf = req.headers["cf-connecting-ip"];
-    if (typeof cf === "string" && cf.trim()) {
-      return cf.trim();
+    if (typeof cf === "string") {
+      const trimmed = cf.trim();
+      if (trimmed && isIP(trimmed) !== 0) {
+        return trimmed;
+      }
     }
   }
   if (proxyHops > 0) {
@@ -2007,7 +2003,7 @@ export function createApp(
           // told; anyone else still gets a plain 204.
           const heldItems = Array.isArray(store.held) ? store.held : [];
           const held = presented
-            ? heldItems.find(
+            ? heldItems.findLast(
                 (entry) => entry.install === installId && sameHash(presented, entry.secret_hash),
               ) || null
             : null;

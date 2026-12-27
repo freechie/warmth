@@ -1774,5 +1774,111 @@ await check("duplicate checkout on already-licensed install refunds second payme
   assert.equal((await license(DCS, dcsSecret)).status, 200);
 });
 
+await check("unrevokeLicense restores active on a manually revoked payer and its seats", async () => {
+  const UP = "d0000000-0000-4000-8000-000000000010";
+  const US = "d0000000-0000-4000-8000-000000000011";
+  const upSecret = secretFor(UP);
+  const usSecret = secretFor(US);
+  await buyPayment(UP, upSecret, "cs_up1", "pi_up1", "cus_up1");
+  const code = await seats("/seats/code", UP, upSecret);
+  await seats("/seats", US, usSecret, { code: code.body.code });
+  app.revokeLicense(UP);
+  assert.equal((await license(UP, upSecret)).status, 410);
+  assert.equal((await license(US, usSecret)).status, 410);
+  const restored = app.unrevokeLicense(UP);
+  assert.equal(restored.revoked, false);
+  assert.equal(restored.active, true);
+  assert.equal((await license(UP, upSecret)).status, 200);
+  assert.equal((await license(US, usSecret)).status, 200);
+});
+
+await check("expired dated grant does not block seat join or refund revocation", async () => {
+  const EP = "d0000000-0000-4000-8000-000000000012";
+  const EG = "d0000000-0000-4000-8000-000000000013";
+  const epSecret = secretFor(EP);
+  await buyPayment(EP, epSecret, "cs_ep1", "pi_ep1", "cus_ep1");
+  const granted = app.grantLicense(EG, "2026-01-01");
+  assert.equal((await license(EG, granted.secret)).status, 204);
+  const minted = await seats("/seats/code", EP, epSecret);
+  const joined = await seats("/seats", EG, granted.secret, { code: minted.body.code });
+  assert.equal(joined.status, 200);
+  assert.equal((await license(EG, granted.secret)).status, 200);
+
+  const ER = "d0000000-0000-4000-8000-000000000014";
+  const erGranted = app.grantLicense(ER, "2026-01-01");
+  await buyPayment(ER, erGranted.secret, "cs_er1", "pi_er1", "cus_er1");
+  assert.equal((await license(ER, erGranted.secret)).status, 200);
+  await webhook(refundedEvent("pi_er1", ER));
+  assert.equal(storeOf().installs[ER].revoked, true);
+  assert.equal((await license(ER, erGranted.secret)).status, 410);
+  assert.equal((await checkout(ER, erGranted.secret)).status, 409);
+});
+
+await check("POST /license returns newest held purchase entry when multiple exist", async () => {
+  const MH = "d0000000-0000-4000-8000-000000000015";
+  const mhSecret = secretFor(MH);
+  editStore((store) => {
+    store.held = Array.isArray(store.held) ? store.held : [];
+    store.held.push(
+      {
+        subscription: "pi_mh_old",
+        install: MH,
+        session: "cs_mh_old",
+        secret_hash: sha(mhSecret),
+        customer: "cus_mh",
+        at: Math.floor(Date.now() / 1000) - 60,
+        status: "refunded",
+      },
+      {
+        subscription: "pi_mh_new",
+        install: MH,
+        session: "cs_mh_new",
+        secret_hash: sha(mhSecret),
+        customer: "cus_mh",
+        at: Math.floor(Date.now() / 1000),
+        status: "pending",
+      },
+    );
+  });
+  const got = await license(MH, mhSecret);
+  assert.equal(got.status, 409);
+  assert.equal(got.body?.error, "pending");
+});
+
+await check("WARMTH_TRUST_CF_IP=1 isolates valid CF-Connecting-IP independently of trustProxy", async () => {
+  const prev = process.env.WARMTH_TRUST_CF_IP;
+  process.env.WARMTH_TRUST_CF_IP = "1";
+  const limited = app.listen(0, fake, {
+    rateLimit: { max: 1, windowMs: 60_000 },
+    trustProxy: 0,
+  });
+  await new Promise((resolve) => limited.once("listening", resolve));
+  const limitedBase = `http://127.0.0.1:${limited.address().port}`;
+  try {
+    const reqFor = (cfIp) =>
+      fetch(`${limitedBase}/checkout`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "CF-Connecting-IP": cfIp,
+          "X-Warmth-Secret": "1".repeat(64),
+        },
+        body: JSON.stringify({ install_id: "d0000000-0000-4000-8000-000000000016" }),
+      });
+    assert.notEqual((await reqFor("203.0.113.10")).status, 429);
+    assert.equal((await reqFor("203.0.113.10")).status, 429);
+    assert.notEqual((await reqFor("203.0.113.11")).status, 429);
+    assert.notEqual((await reqFor("not-an-ip-1")).status, 429);
+    assert.equal((await reqFor("not-an-ip-2")).status, 429);
+  } finally {
+    limited.close();
+    if (prev === undefined) {
+      delete process.env.WARMTH_TRUST_CF_IP;
+    } else {
+      process.env.WARMTH_TRUST_CF_IP = prev;
+    }
+  }
+});
+
 server.close();
 console.log(`server ok (${passed} checks)`);
