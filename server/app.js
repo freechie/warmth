@@ -137,8 +137,32 @@ export function signRamp(installId, day) {
   return signPayload(`ramp:${installId.toLowerCase()}:${day}`);
 }
 
+function inlineSigningKeyPem() {
+  const explicit = process.env.WARMTH_LICENSE_KEY_PEM;
+  if (explicit !== undefined && explicit !== "") {
+    return explicit.replace(/(?:\\r)?\\n/g, "\n").trim();
+  }
+  const fallback = process.env.WARMTH_LICENSE_KEY;
+  if (typeof fallback === "string" && fallback.trimStart().startsWith("-----BEGIN")) {
+    return fallback.replace(/(?:\\r)?\\n/g, "\n").trim();
+  }
+  return null;
+}
+
 let cachedSigningKey = null;
 function loadSigningKey() {
+  const inlinePem = inlineSigningKeyPem();
+  if (inlinePem !== null) {
+    if (cachedSigningKey && cachedSigningKey.inlinePem === inlinePem) {
+      return cachedSigningKey.key;
+    }
+    const key = createPrivateKey(inlinePem);
+    if (key.asymmetricKeyType !== "ed25519") {
+      throw new Error("license key is not Ed25519");
+    }
+    cachedSigningKey = { inlinePem, key };
+    return key;
+  }
   const path = licenseKeyPath();
   const st = statSync(path);
   if (

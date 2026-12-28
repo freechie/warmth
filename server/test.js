@@ -1604,6 +1604,46 @@ await check("GET /health reports 200 when healthy and 503 when key is missing", 
   }
 });
 
+await check("inline Ed25519 PEM works via WARMTH_LICENSE_KEY_PEM and WARMTH_LICENSE_KEY", async () => {
+  const prevKey = process.env.WARMTH_LICENSE_KEY;
+  const prevPem = process.env.WARMTH_LICENSE_KEY_PEM;
+  const pem = privateKey.export({ type: "pkcs8", format: "pem" });
+  const escapedPem = pem.replace(/\n/g, "\\n");
+  try {
+    process.env.WARMTH_LICENSE_KEY = "/nonexistent/ignored-when-pem-set.pem";
+    process.env.WARMTH_LICENSE_KEY_PEM = escapedPem;
+    assert.equal((await fetch(`${base}/health`)).status, 200);
+    const token = signRamp(A, "2026-12-31");
+    const [payloadB64, sigB64] = token.split(".");
+    assert.equal(
+      verify(null, Buffer.from(payloadB64, "base64"), publicKey, Buffer.from(sigB64, "base64")),
+      true,
+    );
+
+    process.env.WARMTH_LICENSE_KEY_PEM = "not-a-valid-pem";
+    let bad;
+    await capturingErrors(async () => {
+      bad = await fetch(`${base}/health`);
+    });
+    assert.equal(bad.status, 503);
+
+    delete process.env.WARMTH_LICENSE_KEY_PEM;
+    process.env.WARMTH_LICENSE_KEY = pem;
+    assert.equal((await fetch(`${base}/health`)).status, 200);
+  } finally {
+    if (prevKey === undefined) {
+      delete process.env.WARMTH_LICENSE_KEY;
+    } else {
+      process.env.WARMTH_LICENSE_KEY = prevKey;
+    }
+    if (prevPem === undefined) {
+      delete process.env.WARMTH_LICENSE_KEY_PEM;
+    } else {
+      process.env.WARMTH_LICENSE_KEY_PEM = prevPem;
+    }
+  }
+});
+
 await check("revoked install is refused checkout and in-flight payment is held and refunded", async () => {
   const RV = "96666666-6666-4666-8666-666666666666";
   const rvSecret = secretFor(RV);
