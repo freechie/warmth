@@ -387,6 +387,10 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
   private var licensePitch: NSTextField?
   private let buyButton = NSButton(title: "Buy", target: nil, action: nil)
   private var licenseCheckout: NSTextField?
+  private let redeemField = NSTextField()
+  private let redeemButton = NSButton(title: "Activate", target: nil, action: nil)
+  private var redeemRow: NSView?
+  private var redeemGeneration = 0
   private let addMacButton = NSButton(title: "Add a Mac", target: nil, action: nil)
   private let seatCode = NSTextField(labelWithString: "")
   private var addSection: NSView?
@@ -502,7 +506,10 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     flushPendingTint()
     checkoutPollGeneration += 1
     addMacGeneration += 1
+    redeemGeneration += 1
     addMacButton.isEnabled = true
+    redeemButton.isEnabled = true
+    redeemField.stringValue = ""
     licenseHeld = nil
     licenseNotice = nil
     licenseNoticeExpiresAt = nil
@@ -644,6 +651,15 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     buyButton.target = self
     buyButton.action = #selector(buy(_:))
     buyButton.bezelStyle = .rounded
+    redeemField.placeholderString = "Activation or join code"
+    redeemField.font = .monospacedSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
+    redeemField.usesSingleLineMode = true
+    redeemField.target = self
+    redeemField.action = #selector(redeemCode(_:))
+    redeemField.setAccessibilityLabel("Activation or join code")
+    redeemButton.target = self
+    redeemButton.action = #selector(redeemCode(_:))
+    redeemButton.bezelStyle = .rounded
     addMacButton.target = self
     addMacButton.action = #selector(addMac(_:))
     addMacButton.bezelStyle = .rounded
@@ -1153,6 +1169,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     let showBuy = !paid || soon
     buyButton.isHidden = !showBuy
     licenseCheckout?.isHidden = !showBuy
+    redeemRow?.isHidden = paid
     buyButton.title = (paid && soon) ? "Renew" : "Buy"
     let macs = otherMacsShown(licensed: paid)
     addSection?.isHidden = !macs.addAnother
@@ -1305,6 +1322,14 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     checkout.textColor = .secondaryLabelColor
     checkout.alignment = .left
     licenseCheckout = checkout
+    redeemField.translatesAutoresizingMaskIntoConstraints = false
+    redeemField.widthAnchor.constraint(equalToConstant: 170).isActive = true
+    redeemButton.setContentHuggingPriority(.required, for: .horizontal)
+    let redeem = NSStackView(views: [redeemField, redeemButton])
+    redeem.orientation = .horizontal
+    redeem.alignment = .centerY
+    redeem.spacing = 8
+    redeemRow = redeem
     let summary = aboutFinePrint("""
       Change your screen warmth from the menu bar or the command line. \
       Set a max intensity value that ramps up to your warmth climax in Pro.
@@ -1313,14 +1338,15 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     summary.preferredMaxLayoutWidth = textWidth
     summary.widthAnchor.constraint(equalToConstant: textWidth).isActive = true
     let tail = aboutTail()
-    let copy = NSStackView(views: [name, about, state, summary, buyButton, checkout, tail.report, tail.legal, tail.meta])
+    let copy = NSStackView(views: [name, about, state, summary, buyButton, checkout, redeem, tail.report, tail.legal, tail.meta])
     copy.orientation = .vertical
     copy.alignment = .leading
     copy.spacing = 6
     copy.setCustomSpacing(4, after: name)
     copy.setCustomSpacing(10, after: summary)
     copy.setCustomSpacing(4, after: buyButton)
-    copy.setCustomSpacing(16, after: checkout)
+    copy.setCustomSpacing(10, after: checkout)
+    copy.setCustomSpacing(16, after: redeem)
     copy.setCustomSpacing(16, after: tail.legal)
     copy.widthAnchor.constraint(equalToConstant: textWidth).isActive = true
     let identity = NSStackView(views: [icon, copy])
@@ -1343,7 +1369,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     addControls.spacing = 6
     let add = row(
       "Another Mac",
-      caption: "Run warmth license <code> on the other Mac. Lasts 15 minutes.",
+      caption: "Enter this code in Settings › About on the other Mac (or warmth license <code>). Lasts 15 minutes.",
       control: addControls,
       width: cardWidth
     )
@@ -1356,6 +1382,54 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
       top,
       adding,
     ]
+  }
+
+  @objc private func redeemCode(_ sender: Any?) {
+    let raw = redeemField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard rampSeatCodeWellFormed(raw) else {
+      let notice = LicenseLine.notice("Enter a 10-character code.", .orange)
+      licenseNotice = notice
+      licenseNoticeExpiresAt = Date().addingTimeInterval(30)
+      applyLicenseLine(notice)
+      return
+    }
+    redeemButton.isEnabled = false
+    redeemGeneration += 1
+    let generation = redeemGeneration
+    WarmthConstants.licenseQueue.async { [weak self] in
+      var stdoutLine: NSString?
+      var stderrLine: NSString?
+      let result = rampRedeemSeatCode(raw, &stdoutLine, &stderrLine)
+      let message = stderrLine as String?
+      DispatchQueue.main.async { [weak self] in
+        MainActor.assumeIsolated {
+          self?.finishRedeem(generation: generation, ok: result == 0, message: message)
+        }
+      }
+    }
+  }
+
+  private func finishRedeem(generation: Int, ok: Bool, message: String?) {
+    guard generation == redeemGeneration else { return }
+    redeemButton.isEnabled = true
+    if ok {
+      redeemField.stringValue = ""
+      licenseHeld = nil
+      licenseNotice = nil
+      licenseNoticeExpiresAt = nil
+      checkoutInitialUntil = nil
+      if let onRefresh {
+        onRefresh()
+      } else if let snapshot = facade?.snapshot() {
+        refresh(snapshot)
+      }
+      return
+    }
+    let text = (message?.isEmpty == false ? message! : "That code wasn't accepted.")
+    let notice = LicenseLine.notice(text, .orange)
+    licenseNotice = notice
+    licenseNoticeExpiresAt = Date().addingTimeInterval(30)
+    applyLicenseLine(notice)
   }
 
   @objc private func addMac(_ sender: NSButton) {

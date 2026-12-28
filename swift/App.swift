@@ -208,18 +208,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
   func application(_ application: NSApplication, open urls: [URL]) {
     var tokens: [String] = []
+    var codes: [String] = []
     for url in urls {
       guard let scheme = url.scheme?.lowercased(),
         scheme == "warmth",
         url.host?.lowercased() == "license",
-        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
-        let token = items.first(where: { $0.name == "token" })?.value,
-        !token.isEmpty
+        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
       else { continue }
-      tokens.append(token)
+      if let token = items.first(where: { $0.name == "token" })?.value, !token.isEmpty {
+        tokens.append(token)
+      }
+      if let code = items.first(where: { $0.name == "code" })?.value?
+        .trimmingCharacters(in: .whitespacesAndNewlines),
+        rampSeatCodeWellFormed(code)
+      {
+        codes.append(code)
+      }
     }
-    guard !tokens.isEmpty else { return }
+    guard !tokens.isEmpty || !codes.isEmpty else { return }
     let tokensToInstall = tokens
+    let codesToRedeem = codes
     WarmthConstants.licenseQueue.async { [weak self] in
       var installed = false
       for token in tokensToInstall {
@@ -231,12 +239,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
           appLog.error("URL license install failed: \(reason, privacy: .public)")
         }
       }
+      for code in codesToRedeem {
+        var stderrLine: NSString?
+        if rampRedeemSeatCode(code, nil, &stderrLine) == 0 {
+          installed = true
+        } else {
+          let reason = (stderrLine as String?) ?? "unknown error"
+          appLog.error("URL activation code failed: \(reason, privacy: .public)")
+        }
+      }
       if installed {
         DispatchQueue.main.async {
           MainActor.assumeIsolated {
             guard let self else { return }
             let snap = self.menuFacade?.snapshot() ?? .unavailable
             self.show(snap)
+            self.settings.refresh(snap)
           }
         }
       }

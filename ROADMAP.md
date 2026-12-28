@@ -22,7 +22,7 @@ Assuming a `Developer ID Application` certificate and server hosting are ready.
 
 - [x] **Add notarization & release packaging.** `make package` in `Makefile` now builds and verifies `dist/Warmth.dmg` (with `Applications` symlink), `dist/Warmth.zip`, and `dist/SHA256SUMS.txt`, with `SIGN_IDENTITY` + `NOTARY_PROFILE` ready for `notarytool`/`stapler` once a Developer ID cert is enrolled.
 - [ ] **Deploy and verify the license server.** Host `server/Dockerfile` with persistent `/data`, configure live Stripe webhook + `WARMTH_TRUST_PROXY`, add daily encrypted backup of `/data/licenses.json`, and run `scripts/prove-test-purchase.sh` against staging.
-- [ ] **Wire production site & links.** Set `NEXT_PUBLIC_PRO_PRICE` and custom domain (if replacing `warmth.jrmolina.workers.dev` in `README.md` and `web/lib/links.ts`), then deploy with `npm run deploy`.
+- [x] **Wire production site & links.** Deployed `web/` to `https://warmth.jrmolina.workers.dev` with `NEXT_PUBLIC_PRO_PRICE="$20"` (swap in a custom domain later if desired).
 - [ ] **Cut `1.0.0` release.** Bump `CFBundleShortVersionString` and `CFBundleVersion` in `swift/Info.plist`, build with `make package LICENSE_SERVER=... SIGN_IDENTITY="Developer ID Application: ..."`, publish the GitHub Release, and smoke-test install on a clean Mac.
 - [ ] **Publish Homebrew cask/formula.** Add a `brew install --cask warmth` tap pointing to the notarized GitHub Release archive and SHA-256.
 

@@ -1,7 +1,13 @@
 import Link from "next/link";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { WarmthDemo } from "@/components/WarmthDemo";
-import { DOWNLOAD_URL, REPO_URL, SUPPORT_EMAIL, SUPPORT_MAILTO } from "@/lib/links";
+import {
+  DOWNLOAD_URL,
+  REPO_URL,
+  SUPPORT_EMAIL,
+  SUPPORT_MAILTO,
+  WEB_CHECKOUT_URL,
+} from "@/lib/links";
 
 const PRO_PRICE = process.env.NEXT_PUBLIC_PRO_PRICE?.trim() || "One-time purchase";
 
@@ -244,26 +250,47 @@ export default function Home() {
                 </ul>
               </div>
 
-              <div className="mt-7 rounded-xl border border-amber-500/20 bg-amber-500/5 p-3.5 text-xs">
-                <p className="font-semibold text-amber-700 dark:text-amber-300">
-                  Buy directly inside Warmth
-                </p>
-                <p className="mt-1 text-black/65 dark:text-white/65">
-                  Download the app, open{" "}
-                  <span className="font-medium text-[#1d1d1f] dark:text-white">
-                    Settings → About
-                  </span>
-                  , and click{" "}
-                  <span className="font-medium text-[#1d1d1f] dark:text-white">
-                    Buy
-                  </span>{" "}
-                  (or run{" "}
-                  <code className="rounded bg-black/5 px-1 py-0.5 font-mono dark:bg-white/10">
-                    warmth buy
-                  </code>
-                  ).
-                </p>
-              </div>
+              {WEB_CHECKOUT_URL ? (
+                <div className="mt-7 space-y-2.5">
+                  <form
+                    method="POST"
+                    action={WEB_CHECKOUT_URL}
+                    target="_blank"
+                  >
+                    <button
+                      type="submit"
+                      className="block w-full cursor-pointer rounded-full bg-amber-500 px-4 py-2.5 text-center text-sm font-medium text-white shadow-sm transition hover:bg-amber-600 dark:bg-amber-500 dark:hover:bg-amber-400 dark:text-[#1c1c1e]"
+                    >
+                      Buy Warmth Pro ({PRO_PRICE})
+                    </button>
+                  </form>
+                  <p className="text-center text-xs text-black/55 dark:text-white/55">
+                    Opens Stripe Checkout in a new tab. You can also buy inside
+                    Warmth (Settings → About).
+                  </p>
+                </div>
+              ) : (
+                <div className="mt-7 rounded-xl border border-amber-500/20 bg-amber-500/5 p-3.5 text-xs">
+                  <p className="font-semibold text-amber-700 dark:text-amber-300">
+                    Buy directly inside Warmth
+                  </p>
+                  <p className="mt-1 text-black/65 dark:text-white/65">
+                    Download the app, open{" "}
+                    <span className="font-medium text-[#1d1d1f] dark:text-white">
+                      Settings → About
+                    </span>
+                    , and click{" "}
+                    <span className="font-medium text-[#1d1d1f] dark:text-white">
+                      Buy
+                    </span>{" "}
+                    (or run{" "}
+                    <code className="rounded bg-black/5 px-1 py-0.5 font-mono dark:bg-white/10">
+                      warmth buy
+                    </code>
+                    ).
+                  </p>
+                </div>
+              )}
             </div>
           </div>
         </section>

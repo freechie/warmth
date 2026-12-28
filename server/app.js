@@ -69,6 +69,17 @@ export function publicBase() {
   );
 }
 
+export function webOrigin() {
+  const raw = (process.env.WEB_ORIGIN || "https://warmth.jrmolina.workers.dev").trim();
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+      return parsed.origin;
+    }
+  } catch {}
+  return "https://warmth.jrmolina.workers.dev";
+}
+
 // v8: every Stripe client is pinned to the API version this server was
 // checked against in a Stripe sandbox (the shapes of invoices, payments
 // and events differ between versions; test fixtures are captured from it).
@@ -849,6 +860,102 @@ export function unrevokeLicense(installId) {
 // token signed for its own install id, riding the paying row's day.
 const seatCap = 3;
 const seatCodeMs = 15 * 60 * 1000;
+const webClaimWindowSeconds = 24 * 60 * 60;
+
+function webClaims(store) {
+  if (!store.web_claims || typeof store.web_claims !== "object" || Array.isArray(store.web_claims)) {
+    store.web_claims = {};
+  }
+  return store.web_claims;
+}
+
+function pruneWebClaims(store) {
+  const claims = webClaims(store);
+  const cutoff = Math.floor(Date.now() / 1000) - kEventDays * 86400;
+  for (const [key, entry] of Object.entries(claims)) {
+    if (
+      !entry ||
+      typeof entry !== "object" ||
+      (entry.claimed_by && typeof entry.claimed_at === "number" && entry.claimed_at < cutoff)
+    ) {
+      delete claims[key];
+    }
+  }
+  return claims;
+}
+
+function rememberWebPaidInStore(store, session) {
+  if (!session || session.payment_status !== "paid" || session.metadata?.source !== "web") {
+    return null;
+  }
+  const sessionId = idOf(session.id);
+  if (!sessionId) {
+    return null;
+  }
+  const claims = pruneWebClaims(store);
+  const paymentIntent = idOf(session.payment_intent);
+  const customer = idOf(session.customer);
+  const refunded = Boolean(
+    paymentIntent && Object.hasOwn(store.refunded_intents || {}, paymentIntent),
+  );
+  const existing = claims[sessionId];
+  if (existing) {
+    if (paymentIntent && !existing.payment_intent) {
+      existing.payment_intent = paymentIntent;
+    }
+    if (customer && !existing.customer) {
+      existing.customer = customer;
+    }
+    if (refunded) {
+      existing.revoked = true;
+      existing.code_hash = null;
+    }
+    return existing;
+  }
+  const entry = {
+    session: sessionId,
+    payment_intent: paymentIntent || null,
+    customer: customer || null,
+    code_hash: null,
+    created_at: Math.floor(Date.now() / 1000),
+    claimed_by: null,
+    claimed_at: null,
+    revoked: refunded,
+  };
+  claims[sessionId] = entry;
+  return entry;
+}
+
+async function rememberWebPaid(session) {
+  return withStoreAsync((store) => rememberWebPaidInStore(store, session));
+}
+
+async function issueWebClaimCodeAsync(session) {
+  await onSessionCompleted(session, null, null);
+  const sessionId = idOf(session.id);
+  if (!sessionId) {
+    return { status: "pending" };
+  }
+  return withStoreAsync((store) => {
+    const claim = webClaims(store)[sessionId];
+    if (!claim) {
+      return { status: "pending" };
+    }
+    if (claim.revoked) {
+      return { status: "revoked" };
+    }
+    if (claim.claimed_by) {
+      return { status: "claimed" };
+    }
+    const now = Math.floor(Date.now() / 1000);
+    if (typeof claim.created_at !== "number" || now - claim.created_at > webClaimWindowSeconds) {
+      return { status: "expired" };
+    }
+    const code = randomBytes(5).toString("hex");
+    claim.code_hash = codeHash(code);
+    return { status: "ok", code };
+  });
+}
 
 function seatCodeList(store) {
   if (!Array.isArray(store.seat_codes)) {
@@ -986,13 +1093,64 @@ async function mintSeatCodeAsync(installId, presentedHash) {
   return withStoreAsync((store) => mintSeatCodeInStore(store, installId, presentedHash));
 }
 
+function redeemWebClaimInStore(store, installId, presentedHash, hash) {
+  const id = installId.toLowerCase();
+  const claims = webClaims(store);
+  const claim = Object.values(claims).find(
+    (entry) =>
+      entry &&
+      !entry.revoked &&
+      !entry.claimed_by &&
+      typeof entry.code_hash === "string" &&
+      sameHash(entry.code_hash, hash),
+  );
+  if (!claim) {
+    return { error: "code" };
+  }
+  const row = store.installs[id];
+  if (row && row.revoked) {
+    return { error: "claimed" };
+  }
+  if (row && row.secret_hash && !sameHash(presentedHash, row.secret_hash)) {
+    return { error: "claimed" };
+  }
+  if (row && (liveLicense(row, id) || liveSubscriptions(row).length > 0)) {
+    return { error: "licensed" };
+  }
+  const payKey = claim.payment_intent || claim.session;
+  const payer = row || {};
+  if (!payer.secret_hash) {
+    payer.secret_hash = presentedHash;
+    payer.secret_source = "web";
+    payer.secret_at = new Date().toISOString();
+  }
+  delete payer.seat;
+  if (claim.customer) {
+    payer.customer = claim.customer;
+  }
+  payer.subscription = payKey;
+  const periods = periodsOf(payer);
+  periods[payKey] = LIFETIME_UNTIL;
+  payer.periods = periods;
+  payer.until = LIFETIME_UNTIL;
+  payer.token = signRamp(id, LIFETIME_UNTIL);
+  payer.active = true;
+  payer.revoked = false;
+  store.installs[id] = payer;
+  subscriptionIndex(store)[payKey] = id;
+  claim.claimed_by = id;
+  claim.claimed_at = Math.floor(Date.now() / 1000);
+  claim.code_hash = null;
+  return { token: payer.token, until: payer.until };
+}
+
 function redeemSeatInStore(store, installId, presentedHash, hash) {
   const id = installId.toLowerCase();
   pruneSeatCodes(store);
   const list = seatCodeList(store);
   const index = list.findIndex((entry) => sameHash(entry.hash, hash));
   if (index < 0) {
-    return { error: "code" };
+    return redeemWebClaimInStore(store, installId, presentedHash, hash);
   }
   const entry = list[index];
   const payer = bestPayer(store, entry.customer);
@@ -1054,7 +1212,22 @@ async function redeemSeatAsync(installId, presentedHash, code) {
   const snap = readStoreReadonly();
   const now = Date.now();
   const list = Array.isArray(snap.seat_codes) ? snap.seat_codes : [];
-  if (!list.some((entry) => entry && typeof entry.exp === "number" && entry.exp > now && sameHash(entry.hash, hash))) {
+  const hasSeatCode = list.some(
+    (entry) => entry && typeof entry.exp === "number" && entry.exp > now && sameHash(entry.hash, hash),
+  );
+  const claims =
+    snap.web_claims && typeof snap.web_claims === "object" && !Array.isArray(snap.web_claims)
+      ? Object.values(snap.web_claims)
+      : [];
+  const hasWebClaim = claims.some(
+    (entry) =>
+      entry &&
+      !entry.revoked &&
+      !entry.claimed_by &&
+      typeof entry.code_hash === "string" &&
+      sameHash(entry.code_hash, hash),
+  );
+  if (!hasSeatCode && !hasWebClaim) {
     return { error: "code" };
   }
   return withStoreAsync((store) => redeemSeatInStore(store, installId, presentedHash, hash));
@@ -1460,11 +1633,15 @@ export async function onSessionCompleted(session, stripe, hooks = null) {
     return null;
   }
   const installId = session.client_reference_id || session.metadata?.install_id;
-  if (!idPattern.test(installId || "")) {
+  const isWeb = !installId && session.metadata?.source === "web";
+  if (!isWeb && !idPattern.test(installId || "")) {
     return null;
   }
   const sessionKey = idOf(session.id);
   const run = async () => {
+    if (isWeb) {
+      return rememberWebPaid(session);
+    }
     const purchaseKey = idOf(session.payment_intent) || idOf(session.id);
     const result = await rememberPaid(installId, LIFETIME_UNIX, {
       subscription: purchaseKey,
@@ -1551,6 +1728,19 @@ export async function onChargeRefunded(charge) {
     }
     const row = id ? store.installs[id] : null;
     if (!row) {
+      const claims =
+        store.web_claims && typeof store.web_claims === "object" && !Array.isArray(store.web_claims)
+          ? store.web_claims
+          : null;
+      if (claims && paymentIntent) {
+        for (const claim of Object.values(claims)) {
+          if (claim && claim.payment_intent === paymentIntent) {
+            claim.revoked = true;
+            claim.code_hash = null;
+            return claim;
+          }
+        }
+      }
       return null;
     }
     if (cancelKey) {
@@ -1901,20 +2091,46 @@ export function createApp(
       if (
         (req.method === "POST" &&
           (url.pathname === "/checkout" ||
+            url.pathname === "/web-checkout" ||
             url.pathname === "/seats/code" ||
             url.pathname === "/seats")) ||
-        (req.method === "GET" && url.pathname === "/success")
+        (req.method === "GET" && (url.pathname === "/success" || url.pathname === "/web-success"))
       ) {
         const limit = checkRate(`${clientIp}:${url.pathname}`);
         if (!limit.ok) {
           const headers = { "Retry-After": String(limit.retryAfter) };
-          if (req.method === "GET" && url.pathname === "/success") {
+          if (req.method === "GET" && (url.pathname === "/success" || url.pathname === "/web-success")) {
             send(res, 429, "rate limited", undefined, headers);
           } else {
             send(res, 429, { error: "rate limited" }, undefined, headers);
           }
           return;
         }
+      }
+      if (req.method === "POST" && url.pathname === "/web-checkout") {
+        await collect(req, 4096);
+        if (!stripe || !process.env.STRIPE_PRICE_ID) {
+          send(res, 503, "checkout is not configured");
+          return;
+        }
+        const session = await stripe.checkout.sessions.create({
+          mode: "payment",
+          customer_creation: "always",
+          line_items: [{ price: process.env.STRIPE_PRICE_ID, quantity: 1 }],
+          success_url: `${publicBase()}/web-success?session_id={CHECKOUT_SESSION_ID}`,
+          cancel_url: `${webOrigin()}/#pro`,
+          metadata: { source: "web" },
+          payment_intent_data: {
+            metadata: { source: "web" },
+          },
+        });
+        res.writeHead(303, {
+          Location: session.url,
+          "Cache-Control": "no-store",
+          "X-Content-Type-Options": "nosniff",
+        });
+        res.end();
+        return;
       }
       if (req.method === "POST" && url.pathname === "/checkout") {
         const body = parseJsonObject((await collect(req)).toString("utf8"));
@@ -2079,6 +2295,44 @@ export function createApp(
           "X-Content-Type-Options": "nosniff",
         });
         res.end();
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/web-success") {
+        if (!stripe) {
+          send(res, 503, "checkout is not configured");
+          return;
+        }
+        const sessionId = url.searchParams.get("session_id") || "";
+        if (!/^[A-Za-z0-9_-]{1,255}$/.test(sessionId) || !sessionId.startsWith("cs_")) {
+          send(res, 400, "invalid session_id");
+          return;
+        }
+        const session = await stripe.checkout.sessions.retrieve(sessionId);
+        if (!session || session.metadata?.source !== "web") {
+          send(res, 400, "invalid session_id");
+          return;
+        }
+        const destBase = `${webOrigin()}/activated`;
+        const redirect = (fragment) => {
+          res.writeHead(303, {
+            Location: `${destBase}#${fragment}`,
+            "Cache-Control": "no-store",
+            "Referrer-Policy": "no-referrer",
+            "X-Content-Type-Options": "nosniff",
+          });
+          res.end();
+        };
+        if (session.payment_status !== "paid") {
+          redirect("status=pending");
+          return;
+        }
+        const result = await issueWebClaimCodeAsync(session);
+        if (result.status === "ok") {
+          redirect(`code=${result.code}`);
+          return;
+        }
+        redirect(`status=${result.status}`);
         return;
       }
 

@@ -1880,5 +1880,81 @@ await check("WARMTH_TRUST_CF_IP=1 isolates valid CF-Connecting-IP independently 
   }
 });
 
+await check("POST /web-checkout opens Stripe Checkout and /web-success mints a single-use claim code", async () => {
+  const W1 = "d0000000-0000-4000-8000-000000000020";
+  const W2 = "d0000000-0000-4000-8000-000000000021";
+  const w1Secret = secretFor(W1);
+  const w2Secret = secretFor(W2);
+  const started = await fetch(`${base}/web-checkout`, { method: "POST", redirect: "manual" });
+  assert.equal(started.status, 303);
+  assert.ok(started.headers.get("location").startsWith("https://checkout.stripe.com/"));
+  const params = created.at(-1);
+  assert.equal(params.mode, "payment");
+  assert.equal(params.metadata.source, "web");
+  assert.ok(params.success_url.includes("/web-success?session_id={CHECKOUT_SESSION_ID}"));
+
+  checkoutSessions.cs_web1 = {
+    id: "cs_web1",
+    mode: "payment",
+    status: "complete",
+    payment_status: "paid",
+    payment_intent: "pi_web1",
+    customer: "cus_web1",
+    metadata: { source: "web" },
+  };
+  const landed = await fetch(`${base}/web-success?session_id=cs_web1`, { redirect: "manual" });
+  assert.equal(landed.status, 303);
+  assert.equal(landed.headers.get("referrer-policy"), "no-referrer");
+  const loc = landed.headers.get("location");
+  const match = /^https:\/\/warmth\.jrmolina\.workers\.dev\/activated#code=([0-9a-f]{10})$/.exec(loc);
+  assert.ok(match, `unexpected web-success location: ${loc}`);
+  const code = match[1];
+  assert.ok(!JSON.stringify(storeOf()).includes(code));
+
+  const redeemed = await seats("/seats", W1, w1Secret, { code });
+  assert.equal(redeemed.status, 200);
+  assert.equal(redeemed.body.until, LIFETIME_UNTIL);
+  assert.ok(verifies(redeemed.body.token, `ramp:${W1}:${LIFETIME_UNTIL}`));
+  assert.equal((await license(W1, w1Secret)).status, 200);
+
+  // Claimed Mac is the paying Mac and can add a 2nd Mac.
+  const secondCode = await seats("/seats/code", W1, w1Secret);
+  assert.equal(secondCode.status, 200);
+  const secondMac = await seats("/seats", W2, w2Secret, { code: secondCode.body.code });
+  assert.equal(secondMac.status, 200);
+
+  // Code is single-use and /web-success reports already claimed.
+  const reuse = await seats("/seats", "d0000000-0000-4000-8000-000000000022", secretFor("d0000000-0000-4000-8000-000000000022"), { code });
+  assert.equal(reuse.status, 404);
+  const again = await fetch(`${base}/web-success?session_id=cs_web1`, { redirect: "manual" });
+  assert.equal(again.status, 303);
+  assert.equal(again.headers.get("location"), "https://warmth.jrmolina.workers.dev/activated#status=claimed");
+
+  // Refunding after claim revokes both the paying Mac and its linked seat.
+  await webhook(refundedEvent("pi_web1", null));
+  assert.equal((await license(W1, w1Secret)).status, 410);
+  assert.equal((await license(W2, w2Secret)).status, 410);
+});
+
+await check("refunding an unclaimed web purchase revokes the claim code", async () => {
+  const W3 = "d0000000-0000-4000-8000-000000000023";
+  checkoutSessions.cs_web2 = {
+    id: "cs_web2",
+    mode: "payment",
+    status: "complete",
+    payment_status: "paid",
+    payment_intent: "pi_web2",
+    customer: "cus_web2",
+    metadata: { source: "web" },
+  };
+  const landed = await fetch(`${base}/web-success?session_id=cs_web2`, { redirect: "manual" });
+  const code = landed.headers.get("location").split("#code=")[1];
+  await webhook(refundedEvent("pi_web2", null));
+  const afterRefund = await seats("/seats", W3, secretFor(W3), { code });
+  assert.equal(afterRefund.status, 404);
+  const retry = await fetch(`${base}/web-success?session_id=cs_web2`, { redirect: "manual" });
+  assert.equal(retry.headers.get("location"), "https://warmth.jrmolina.workers.dev/activated#status=revoked");
+});
+
 server.close();
 console.log(`server ok (${passed} checks)`);
