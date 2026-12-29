@@ -1,5 +1,5 @@
 #!/bin/sh
-# Drive Nightshift for verification. One system Night Shift display is
+# Drive Warmth for verification. One system Night Shift display is
 # shared by every copy of the app, so this refuses a second process and never
 # kills a process it did not start.
 set -eu
@@ -7,13 +7,13 @@ set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
 APP="$ROOT/Warmth.app"
 BIN="$APP/Contents/MacOS/warmth-swift"
-UI="$ROOT/scripts/verify-nightshift-ui.applescript"
+UI="$ROOT/scripts/verify-warmth-ui.applescript"
 VERIFY_TMP="${TMPDIR:-/tmp}/warmth-verify-$(id -u)"
 RUN="${WARMTH_VERIFY_RUN:-${NIGHTSHIFT_VERIFY_RUN:-$VERIFY_TMP/run}}"
 EVIDENCE="${WARMTH_VERIFY_EVIDENCE:-${NIGHTSHIFT_VERIFY_EVIDENCE:-$VERIFY_TMP/evidence}}"
 
 usage() {
-  echo "usage: scripts/verify-nightshift launch|doctor|drive|cleanup" >&2
+  echo "usage: scripts/verify-warmth launch|doctor|drive|cleanup" >&2
   exit 2
 }
 
@@ -145,7 +145,7 @@ case "$cmd" in
   drive)
     feature=${2:-settings}
     if [ "$feature" != "settings" ]; then
-      echo "drive: only settings is scripted. Other features are in .cursor/skills/verify-nightshift/features/. A screenshot is not proof of Night Shift tint." >&2
+      echo "drive: only settings is scripted. A screenshot is not proof of Night Shift tint." >&2
       exit 1
     fi
     pid=$(require_one)

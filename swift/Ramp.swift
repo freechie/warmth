@@ -1,4 +1,4 @@
-import CNightshift
+import CWarmth
 import os
 
 private let log = Logger(subsystem: WarmthConstants.bundleID, category: "ramp")
@@ -38,7 +38,7 @@ struct NightShiftStatus: Equatable {
   let enabled: Bool
 }
 
-/// What the ramp reads and writes outside itself: NightShiftClient in the app,
+/// What the ramp reads and writes outside itself: WarmthClient in the app,
 /// a fake in the tests.
 @MainActor
 protocol RampHardware: AnyObject {

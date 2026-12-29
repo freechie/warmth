@@ -1,10 +1,10 @@
-import CNightshift
+import CWarmth
 import os
 
 private let log = Logger(subsystem: WarmthConstants.bundleID, category: "warmth")
 
 @MainActor
-final class NightShiftClient: WarmthSource {
+final class WarmthClient: WarmthSource {
   private let client: CBBlueLightClient
   // Last known enabled state. Lets stage skip getStatus (~1ms with setStrength) while on.
   private var liveOn = false
@@ -146,7 +146,7 @@ final class NightShiftClient: WarmthSource {
 }
 
 // Thin C wrappers. The ramp reads schedule and license fresh on every call.
-extension NightShiftClient: RampHardware {
+extension WarmthClient: RampHardware {
   func nightShift() -> NightShiftStatus? {
     var status = BLStatus()
     guard readStatus(client, &status), let mode = ScheduleMode(rawValue: Int(status.mode)) else {

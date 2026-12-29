@@ -56,7 +56,7 @@ ZIP := $(DIST)/Warmth.zip
 DMG := $(DIST)/Warmth.dmg
 CHECKSUMS := $(DIST)/SHA256SUMS.txt
 NOTARY_PROFILE ?=
-SWIFT_SRC := swift/main.swift swift/App.swift swift/NightShiftClient.swift swift/Warmth.swift swift/WarmthHold.swift swift/HotKeys.swift swift/Ramp.swift swift/MenuModel.swift swift/MenuPanel.swift swift/Settings.swift swift/CommandWire.swift swift/CommandListener.swift
+SWIFT_SRC := swift/main.swift swift/App.swift swift/WarmthClient.swift swift/Warmth.swift swift/WarmthHold.swift swift/HotKeys.swift swift/Ramp.swift swift/MenuModel.swift swift/MenuPanel.swift swift/Settings.swift swift/CommandWire.swift swift/CommandListener.swift
 # Needs Swift 6 (Xcode 16 or later) and an Apple silicon Mac: it builds
 # for arm64 only, and swift-tests runs on the build machine.
 SWIFT_TARGET := -target arm64-apple-macos15.0
@@ -125,16 +125,16 @@ $(SWIFT_BUILD)/Warmth-app.o: Warmth.m $(SHARED) $(LOGIC) $(LICENSE_STAMP)
 	mkdir -p $(SWIFT_BUILD)
 	clang $(CFLAGS) $(SERVER_FLAGS) $(SWIFT_TARGET) -c -o $@ Warmth.m
 
-$(SWIFT_BUILD)/menu_bridge.o: swift/menu_bridge.m swift/CNightshift/MenuBridge.h $(SHARED)
+$(SWIFT_BUILD)/menu_bridge.o: swift/menu_bridge.m swift/CWarmth/MenuBridge.h $(SHARED)
 	mkdir -p $(SWIFT_BUILD)
 	clang $(CFLAGS) $(SWIFT_TARGET) -c -o $@ swift/menu_bridge.m
 
-warmth-swift: $(SWIFT_SRC) swift/CNightshift/module.modulemap swift/CNightshift/MenuBridge.h $(SWIFT_BUILD)/Warmth-app.o $(SWIFT_BUILD)/WarmthLogic.o $(SWIFT_BUILD)/menu_bridge.o
-	swiftc $(SWIFTFLAGS) -F$(SDK)/System/Library/PrivateFrameworks -I swift/CNightshift $(LDLIBS) -framework AppKit -framework Carbon -framework SkyLight -framework ServiceManagement -framework UserNotifications -Xlinker -dead_strip -o $@ $(SWIFT_SRC) $(SWIFT_BUILD)/Warmth-app.o $(SWIFT_BUILD)/WarmthLogic.o $(SWIFT_BUILD)/menu_bridge.o
+warmth-swift: $(SWIFT_SRC) swift/CWarmth/module.modulemap swift/CWarmth/MenuBridge.h $(SWIFT_BUILD)/Warmth-app.o $(SWIFT_BUILD)/WarmthLogic.o $(SWIFT_BUILD)/menu_bridge.o
+	swiftc $(SWIFTFLAGS) -F$(SDK)/System/Library/PrivateFrameworks -I swift/CWarmth $(LDLIBS) -framework AppKit -framework Carbon -framework SkyLight -framework ServiceManagement -framework UserNotifications -Xlinker -dead_strip -o $@ $(SWIFT_SRC) $(SWIFT_BUILD)/Warmth-app.o $(SWIFT_BUILD)/WarmthLogic.o $(SWIFT_BUILD)/menu_bridge.o
 
 # Links the C ramp math the app uses, so the tests check the same glide.
-swift-tests: swift/Tests/main.swift swift/Warmth.swift swift/WarmthHold.swift swift/Ramp.swift swift/MenuModel.swift swift/CommandWire.swift swift/CNightshift/module.modulemap swift/CNightshift/MenuBridge.h Warmth.h WarmthLogic.h $(SWIFT_BUILD)/Warmth.o $(SWIFT_BUILD)/WarmthLogic.o
-	swiftc $(SWIFTFLAGS) -F$(SDK)/System/Library/PrivateFrameworks -I swift/CNightshift $(LDLIBS) -o $@ swift/Tests/main.swift swift/Warmth.swift swift/WarmthHold.swift swift/Ramp.swift swift/MenuModel.swift swift/CommandWire.swift $(SWIFT_BUILD)/Warmth.o $(SWIFT_BUILD)/WarmthLogic.o
+swift-tests: swift/Tests/main.swift swift/Warmth.swift swift/WarmthHold.swift swift/Ramp.swift swift/MenuModel.swift swift/CommandWire.swift swift/CWarmth/module.modulemap swift/CWarmth/MenuBridge.h Warmth.h WarmthLogic.h $(SWIFT_BUILD)/Warmth.o $(SWIFT_BUILD)/WarmthLogic.o
+	swiftc $(SWIFTFLAGS) -F$(SDK)/System/Library/PrivateFrameworks -I swift/CWarmth $(LDLIBS) -o $@ swift/Tests/main.swift swift/Warmth.swift swift/WarmthHold.swift swift/Ramp.swift swift/MenuModel.swift swift/CommandWire.swift $(SWIFT_BUILD)/Warmth.o $(SWIFT_BUILD)/WarmthLogic.o
 
 $(SWIFT_APP)/Contents/MacOS/warmth-swift: warmth-swift swift/Info.plist swift/Warmth.icns scripts/dev-sign.sh
 	mkdir -p $(dir $@) $(SWIFT_APP)/Contents/Resources

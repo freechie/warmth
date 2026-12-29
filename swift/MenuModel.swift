@@ -1,4 +1,4 @@
-import CNightshift
+import CWarmth
 import Foundation
 
 // Off, Sunset to Sunrise, Custom. The menu shows them as Off, Custom, Sunset.

@@ -1,8 +1,8 @@
 -- Drive the Warmth status item. Printed lines are the contract
--- scripts/verify-nightshift parses. The status item's title is the warmth
+-- scripts/verify-warmth parses. The status item's title is the warmth
 -- percent, so the stable handle is the description "Warmth".
 on run argv
-	if (count of argv) < 1 then error "usage: verify-nightshift-ui <command> [pane]"
+	if (count of argv) < 1 then error "usage: verify-warmth-ui <command> [pane]"
 	set cmd to item 1 of argv
 	if cmd is "window" then
 		return windowLine()

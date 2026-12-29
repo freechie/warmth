@@ -14,7 +14,7 @@
 
 import AppKit
 import Carbon
-import CNightshift
+import CWarmth
 import os
 
 private let hotKeyLog = Logger(subsystem: WarmthConstants.bundleID, category: "hotkeys")

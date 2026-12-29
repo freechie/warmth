@@ -46,7 +46,7 @@ func reading(strength: Int?, enabled: Bool?) -> WarmthReading {
   return .on(warmth)
 }
 
-// Where readings come from: NightShiftClient in the app, a fake in the tests.
+// Where readings come from: WarmthClient in the app, a fake in the tests.
 // Committing warmth goes through RampEngine.applyWarmth, never here.
 @MainActor
 protocol WarmthSource {

@@ -14,7 +14,7 @@
 // limitations under the License.
 
 #import "../Warmth.h"
-#import "CNightshift/MenuBridge.h"
+#import "CWarmth/MenuBridge.h"
 
 #import <dlfcn.h>
 #import <objc/runtime.h>

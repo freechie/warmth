@@ -1,4 +1,4 @@
-module CNightshift {
+module CWarmth {
   header "../../Warmth.h"
   header "MenuBridge.h"
   header "../../WarmthLogic.h"

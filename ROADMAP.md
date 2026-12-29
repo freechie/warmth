@@ -34,7 +34,7 @@ Assuming a `Developer ID Application` certificate and server hosting are ready.
 - [ ] **In-app diagnostics.** Add a "Copy Diagnostics" button in `swift/Settings.swift` (mirroring `warmth doctor`) so support emails include install ID, schedule mode, and CoreBrightness state without terminal commands.
 - [ ] **In-app updates.** Replace manual GitHub Release browser downloads with Sparkle 2 (EdDSA-signed appcast) or a verified self-updater.
 - [ ] **Split the 4 monoliths.** Break `server/app.js` into `store.js`/`stripe.js`/`tokens.js`/`routes.js`, split `swift/Settings.swift` by tab, and separate hardware vs. licensing in `Warmth.m`.
-- [ ] **Clean legacy artifacts.** Rename `CNightshift`, `NightShiftClient.swift`, and `scripts/verify-nightshift*` to Warmth, and remove unused `docs/` and stale `Warmth.xcodeproj` clutter if unused.
+- [x] **Clean legacy artifacts.** Renamed `CNightshift` → `CWarmth`, `NightShiftClient.swift` → `WarmthClient.swift`, and `scripts/verify-nightshift*` → `scripts/verify-warmth*`, and removed unused `docs/` and stale `Warmth.xcodeproj`.
 
 ---
 

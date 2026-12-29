@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import CNightshift
+import CWarmth
 import Foundation
 
 // Wire tokens for warmthd.sock. English stays in the CLI (warmthSentence).

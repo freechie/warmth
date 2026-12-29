@@ -33,7 +33,7 @@ check(sliderState(for: .off) == SliderState(isEnabled: true, value: 0), "off mov
 check(sliderState(for: .unreadable) == SliderState(isEnabled: false, value: nil), "a failed read disables the slider and leaves it")
 check(sliderState(for: .unavailable) == SliderState(isEnabled: false, value: nil), "a missing client disables the slider and leaves it")
 
-// Stands in for NightShiftClient on the menu side: one object that the menu
+// Stands in for WarmthClient on the menu side: one object that the menu
 // reads and stages through and the ramp writes through, as in the app. A write
 // that fails leaves it unchanged, as a failed applyStrength does. Schedule and
 // license come from FakeControls so the menu and the ramp agree. The Custom
@@ -482,7 +482,7 @@ check(WarmthHold.stepped(from: 98, direction: 1) == 100, "98 + 5 clamps to 100")
 check(WarmthHold.stepped(from: 100, direction: 1) == 100, "100 raise stays 100")
 check(WarmthHold.stepped(from: 2, direction: -1) == 0, "2 - 5 clamps to 0")
 
-// Stands in for NightShiftClient. A failed write leaves strength and enabled
+// Stands in for WarmthClient. A failed write leaves strength and enabled
 // as they were, as a failed applyStrength does.
 @MainActor
 final class FakeHardware: RampHardware {

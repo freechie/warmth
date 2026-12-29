@@ -15,7 +15,7 @@
 
 import AppKit
 import Carbon
-import CNightshift
+import CWarmth
 import os
 import ServiceManagement
 

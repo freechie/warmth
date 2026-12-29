@@ -16,7 +16,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-CLIENT = ROOT / "swift" / "NightShiftClient.swift"
+CLIENT = ROOT / "swift" / "WarmthClient.swift"
 PANEL = ROOT / "swift" / "MenuPanel.swift"
 APP = ROOT / "swift" / "App.swift"
 NIGHTSHIFT = ROOT / "Warmth.m"
@@ -135,7 +135,7 @@ def require_call(text: str, signature: str, call: str) -> None:
 
 
 def stage_result(live_on: bool, enabled: bool, percent: int, live_kind: str) -> tuple[str, bool]:
-    """Return the write kind and the liveOn flag after NightShiftClient.stage."""
+    """Return the write kind and the liveOn flag after WarmthClient.stage."""
     if percent >= 1 and not live_on and not enabled:
         # write() calls applyStrength (commit YES) and sets liveOn from percent.
         return "commit-yes", True

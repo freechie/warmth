@@ -17,7 +17,7 @@
 
 @class CBBlueLightClient;
 
-// Linked into nightshift-swift only. Night Shift schedule, True Tone, and
+// Linked into warmth-swift only. Night Shift schedule, True Tone, and
 // Dark mode for the menu. No ramp glide.
 BOOL nsSwiftSetMode(CBBlueLightClient *client, int mode);
 // Writes Turn On and Turn Off. Minutes are from midnight, 0..<1440.
