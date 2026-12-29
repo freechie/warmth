@@ -44,7 +44,6 @@ jobs:
         run: make test
 
       - name: Import Developer ID signing identity (optional)
-        if: secrets.DEVELOPER_ID_CERT_P12_B64 != ''
         env:
           CERT_P12_B64: ${{ secrets.DEVELOPER_ID_CERT_P12_B64 }}
           CERT_PASSWORD: ${{ secrets.DEVELOPER_ID_CERT_PASSWORD }}
@@ -54,6 +53,10 @@ jobs:
           APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
         run: |
           set -eu
+          if [ -z "${CERT_P12_B64:-}" ]; then
+            echo "No Developer ID certificate configured; using ad-hoc signing."
+            exit 0
+          fi
           keychain_path="${RUNNER_TEMP}/warmth-build.keychain-db"
           keychain_pass=$(openssl rand -hex 24)
           cert_path="${RUNNER_TEMP}/developer-id.p12"
