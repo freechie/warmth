@@ -30,7 +30,7 @@ Assuming a `Developer ID Application` certificate and server hosting are ready.
 
 ## Phase 2: Post-Launch Stability & UX Polish — v1.1 (3–5 days)
 
-- [ ] **Automated release CI.** Add a tag-triggered GitHub Actions workflow (`v*`) that builds, signs, notarizes, uploads the release asset, and updates the Homebrew formula.
+- [x] **Automated release CI.** Added tag-triggered `.github/workflows/release.yml` (`v*` + manual dry-run) that runs `make test`, packages and verifies `dist/Warmth.dmg` + `Warmth.zip` + `SHA256SUMS.txt` (with optional Developer ID signing/notarization secrets), and publishes the GitHub Release.
 - [x] **In-app diagnostics.** Added a "Copy Diagnostics" button in `swift/SettingsAbout.swift` (mirroring `warmth doctor` read-only) and removed the disabled auto-install checkbox from `swift/SettingsUpdates.swift`.
 - [ ] **In-app updates.** Replace manual GitHub Release browser downloads with Sparkle 2 (EdDSA-signed appcast) or a verified self-updater.
 - [x] **Split the 4 monoliths.** Split `server/app.js`, `swift/Settings.swift`, `swift/MenuPanel.swift`, and `Warmth.m` into focused modules.

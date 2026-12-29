@@ -1,0 +1,150 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Verify tag matches swift/Info.plist
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          plist_version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' swift/Info.plist)
+          expected="v${plist_version}"
+          if [ "$GITHUB_REF_NAME" != "$expected" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match swift/Info.plist CFBundleShortVersionString ($plist_version)" >&2
+            exit 1
+          fi
+          echo "Release tag matches Info.plist: $GITHUB_REF_NAME"
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+
+      - name: Install server dependencies
+        run: npm --prefix server ci
+
+      - name: Run full test suite
+        run: make test
+
+      - name: Import Developer ID signing identity (optional)
+        if: secrets.DEVELOPER_ID_CERT_P12_B64 != ''
+        env:
+          CERT_P12_B64: ${{ secrets.DEVELOPER_ID_CERT_P12_B64 }}
+          CERT_PASSWORD: ${{ secrets.DEVELOPER_ID_CERT_PASSWORD }}
+          SIGN_IDENTITY_SECRET: ${{ secrets.DEVELOPER_ID_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          set -eu
+          keychain_path="${RUNNER_TEMP}/warmth-build.keychain-db"
+          keychain_pass=$(openssl rand -hex 24)
+          cert_path="${RUNNER_TEMP}/developer-id.p12"
+
+          printf '%s' "$CERT_P12_B64" | base64 --decode > "$cert_path"
+          security create-keychain -p "$keychain_pass" "$keychain_path"
+          security set-keychain-settings -lut 21600 "$keychain_path"
+          security unlock-keychain -p "$keychain_pass" "$keychain_path"
+          security import "$cert_path" -P "$CERT_PASSWORD" -A -t cert -f pkcs12 -k "$keychain_path"
+          security set-key-partition-list -S apple-tool:,apple: -k "$keychain_pass" "$keychain_path"
+          security list-keychains -d user -s "$keychain_path" login.keychain-db
+
+          {
+            echo "KEYCHAIN_PATH=$keychain_path"
+            echo "CERT_PATH=$cert_path"
+            echo "SIGN_IDENTITY=$SIGN_IDENTITY_SECRET"
+          } >> "$GITHUB_ENV"
+
+          if [ -n "$APPLE_ID" ] && [ -n "$APPLE_TEAM_ID" ] && [ -n "$APPLE_APP_PASSWORD" ]; then
+            xcrun notarytool store-credentials "warmth-notary" \
+              --apple-id "$APPLE_ID" \
+              --team-id "$APPLE_TEAM_ID" \
+              --password "$APPLE_APP_PASSWORD" \
+              --keychain "$keychain_path"
+            echo "NOTARY_PROFILE=warmth-notary" >> "$GITHUB_ENV"
+          fi
+
+      - name: Package and verify release archives
+        env:
+          LICENSE_SERVER: ${{ vars.LICENSE_SERVER || 'https://warmth-license-production.up.railway.app' }}
+        run: |
+          set -eu
+          make package \
+            LICENSE_SERVER="$LICENSE_SERVER" \
+            SIGN_IDENTITY="${SIGN_IDENTITY:--}" \
+            NOTARY_PROFILE="${NOTARY_PROFILE:-}"
+          hdiutil verify dist/Warmth.dmg
+          (cd dist && shasum -a 256 -c SHA256SUMS.txt)
+
+      - name: Clean up temporary keychain
+        if: always() && env.KEYCHAIN_PATH != ''
+        run: |
+          security delete-keychain "$KEYCHAIN_PATH" || true
+          rm -f "${CERT_PATH:-}"
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: warmth-dist-${{ github.ref_name }}
+          path: dist/*
+          retention-days: 14
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -eu
+          notes_file="${RUNNER_TEMP}/release-notes.md"
+          {
+            echo "## Install"
+            echo ""
+            echo "1. Download \`Warmth.dmg\` (macOS 15.0+, Apple Silicon) and drag **Warmth.app** into \`/Applications\`."
+            if [ -z "${NOTARY_PROFILE:-}" ]; then
+              echo "2. This build is ad-hoc signed. Remove quarantine once in Terminal before first launch:"
+              echo ""
+              echo '```sh'
+              echo "xattr -dr com.apple.quarantine /Applications/Warmth.app"
+              echo '```'
+            fi
+            echo ""
+            echo "## SHA-256 Checksums"
+            echo ""
+            echo '```text'
+            cat dist/SHA256SUMS.txt
+            echo '```'
+          } > "$notes_file"
+
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" --clobber \
+              dist/Warmth.dmg dist/Warmth.zip dist/SHA256SUMS.txt
+          else
+            prerelease_flag=""
+            case "$GITHUB_REF_NAME" in
+              *-*) prerelease_flag="--prerelease" ;;
+            esac
+            # shellcheck disable=SC2086
+            gh release create "$GITHUB_REF_NAME" \
+              dist/Warmth.dmg dist/Warmth.zip dist/SHA256SUMS.txt \
+              --title "Warmth $GITHUB_REF_NAME" \
+              --notes-file "$notes_file" \
+              --generate-notes \
+              $prerelease_flag
+          fi
