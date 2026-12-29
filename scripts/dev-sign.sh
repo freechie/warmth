@@ -15,6 +15,10 @@ if [[ -z "$identity" ]]; then
   identity="-"
 fi
 
+if [[ -f "$app/Contents/Helpers/warmth" ]]; then
+  codesign --force --options runtime --sign "$identity" "$app/Contents/Helpers/warmth"
+fi
+
 if [[ "${DEBUG:-0}" == "1" ]]; then
   entitlements="$(mktemp -t warmth-entitlements.XXXXXX)"
   trap 'rm -f "$entitlements"' EXIT

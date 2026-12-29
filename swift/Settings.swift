@@ -26,6 +26,8 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
   var facade: MenuFacade?
   private var onIntent: ((MenuIntent) -> Void)?
   var onRefresh: (() -> Void)?
+  var onShowWelcome: (() -> Void)?
+  var onCLIChanged: (() -> Void)?
   private var page: SettingsPage = .settings
   private let pages = NSView()
   private var pageViews: [SettingsPage: NSView] = [:]
@@ -91,6 +93,11 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
   var buttonLinks: [ObjectIdentifier: String] = [:]
   var copyDiagnosticsButton: NSButton?
   var copyDiagnosticsResetWork: DispatchWorkItem?
+  let cliStatusCaption = SettingsFormCaption(wrappingLabelWithString: "")
+  let cliInstallButton = NSButton(title: "Install", target: nil, action: nil)
+  var cliPathHintBox: NSView?
+  var cliCommandButtons: [ObjectIdentifier: String] = [:]
+  var cliCopyResetWork: [ObjectIdentifier: DispatchWorkItem] = [:]
   var checkoutInitialUntil: String?
   private let rampProBadge = ProBadge(frame: .zero)
   // Setting the Full at picker to the ramp's minute must not save it.
@@ -144,8 +151,10 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
         maxSlider.integerValue = snapshot.maxPercent
       }
       maxValue.stringValue = "\(snapshot.maxPercent)%"
+      maxSlider.setAccessibilityValueDescription("\(snapshot.maxPercent)%")
     } else {
       maxValue.stringValue = "—"
+      maxSlider.setAccessibilityValueDescription("Not set")
     }
     unlockButton.isHidden = paid
     rampProBadge.isHidden = paid
@@ -165,6 +174,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     }
     showLicense()
     showShortcuts()
+    showCLIStatus()
   }
 
   func windowWillClose(_ notification: Notification) {
@@ -172,6 +182,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     copyDiagnosticsResetWork?.cancel()
     copyDiagnosticsResetWork = nil
     copyDiagnosticsButton?.title = "Copy Diagnostics"
+    resetCLICopyButtons()
     checkoutPollGeneration += 1
     addMacGeneration += 1
     redeemGeneration += 1
@@ -207,7 +218,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
 
     let window = NSWindow(
       contentRect: NSRect(x: 0, y: 0, width: 680, height: 600),
-      styleMask: [.titled, .closable, .miniaturizable, .resizable],
+      styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
       backing: .buffered,
       defer: false
     )
@@ -218,7 +229,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     window.title = "Warmth Settings"
     window.titlebarAppearsTransparent = false
     window.toolbarStyle = .preference
-    window.titlebarSeparatorStyle = .line
+    window.titlebarSeparatorStyle = .automatic
     let toolbar = NSToolbar(identifier: "WarmthSettingsToolbar")
     toolbar.delegate = self
     toolbar.displayMode = .iconAndLabel
@@ -248,7 +259,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     maxValue.widthAnchor.constraint(equalToConstant: 40).isActive = true
     maxSlider.commitsOnRelease = true
     maxSlider.isContinuous = true
-    let sliderWidth = max(80, floor(480 - 20 - less.fittingSize.width - more.fittingSize.width - 40 - 24))
+    let sliderWidth = max(80, floor(480 - 28 - less.fittingSize.width - more.fittingSize.width - 40 - 24))
     maxSlider.widthAnchor.constraint(equalToConstant: sliderWidth).isActive = true
     let maxLine = NSStackView(views: [less, maxSlider, more, maxValue])
     maxLine.orientation = .horizontal
@@ -257,6 +268,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     pageViews[.settings] = scroll(sections: [
       section("Startup", rows: [
         row("Open at login", caption: "Starts when you log in.", control: loginSwitch),
+        row("Welcome guide", caption: "Quick tour of the menu bar and CLI.", control: push("Show…", #selector(showWelcomeGuide(_:)), "Show welcome guide")),
       ]),
       section("Menu bar", rows: [
         row("Show percent", caption: "Warmth percent next to the icon. Hides after a few seconds.", control: warmthSwitch),
@@ -279,6 +291,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
         row("Full at", captionView: fullCaption, control: fullPicker),
       ], footer: "Glides to Max throughout the day and reaches it at the time you set."),
       keyboardSection(),
+      cliSection(),
     ])
     pageViews[.about] = aboutPage()
   }
@@ -297,6 +310,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
       schedulePopup.addItem(withTitle: modeTitle(mode))
       schedulePopup.lastItem?.tag = mode.rawValue
     }
+    schedulePopup.isBordered = false
     schedulePopup.target = self
     schedulePopup.action = #selector(scheduleChanged(_:))
     maxSlider.target = self
@@ -319,6 +333,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     buyButton.target = self
     buyButton.action = #selector(buy(_:))
     buyButton.bezelStyle = .rounded
+    buyButton.bezelColor = .controlAccentColor
     redeemField.placeholderString = "Activation or join code"
     redeemField.font = .monospacedSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
     redeemField.usesSingleLineMode = true
@@ -472,6 +487,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
   @objc private func maxChanged(_ sender: ReleaseSlider) {
     let value = sender.snapToMid()
     maxValue.stringValue = "\(value)%"
+    maxSlider.setAccessibilityValueDescription("\(value)%")
     guard sender.shouldCommit else { return }
     onIntent?(.setMax(value))
   }
@@ -483,6 +499,10 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
 
   @objc private func showLicensePage(_ sender: NSButton) {
     show(page: .about)
+  }
+
+  @objc private func showWelcomeGuide(_ sender: NSButton) {
+    onShowWelcome?()
   }
 
   @objc private func openNotifications(_ sender: NSButton) {

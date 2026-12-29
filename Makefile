@@ -57,7 +57,7 @@ ZIP := $(DIST)/Warmth.zip
 DMG := $(DIST)/Warmth.dmg
 CHECKSUMS := $(DIST)/SHA256SUMS.txt
 NOTARY_PROFILE ?=
-SWIFT_SRC := swift/main.swift swift/App.swift swift/WarmthClient.swift swift/Warmth.swift swift/WarmthHold.swift swift/HotKeys.swift swift/Ramp.swift swift/MenuModel.swift swift/MenuControls.swift swift/MenuSections.swift swift/MenuPanel.swift swift/Settings.swift swift/SettingsViews.swift swift/SettingsShortcuts.swift swift/SettingsAbout.swift swift/SettingsUpdates.swift swift/CommandWire.swift swift/CommandListener.swift
+SWIFT_SRC := swift/main.swift swift/App.swift swift/WarmthClient.swift swift/Warmth.swift swift/WarmthHold.swift swift/HotKeys.swift swift/Ramp.swift swift/MenuModel.swift swift/MenuControls.swift swift/MenuSections.swift swift/MenuPanel.swift swift/CLIInstaller.swift swift/Settings.swift swift/SettingsViews.swift swift/SettingsShortcuts.swift swift/SettingsCLI.swift swift/SettingsAbout.swift swift/SettingsUpdates.swift swift/WelcomeSheet.swift swift/CommandWire.swift swift/CommandListener.swift
 # Needs Swift 6 (Xcode 16 or later) and an Apple silicon Mac: it builds
 # for arm64 only, and swift-tests runs on the build machine.
 SWIFT_TARGET := -target arm64-apple-macos15.0
@@ -134,15 +134,16 @@ warmth-swift: $(SWIFT_SRC) swift/CWarmth/module.modulemap swift/CWarmth/MenuBrid
 	swiftc $(SWIFTFLAGS) -F$(SDK)/System/Library/PrivateFrameworks -I swift/CWarmth $(LDLIBS) -framework AppKit -framework Carbon -framework SkyLight -framework ServiceManagement -framework UserNotifications -Xlinker -dead_strip -o $@ $(SWIFT_SRC) $(SWIFT_BUILD)/Warmth-app.o $(SWIFT_BUILD)/WarmthLicense.o $(SWIFT_BUILD)/WarmthNetwork.o $(SWIFT_BUILD)/WarmthLogic.o $(SWIFT_BUILD)/menu_bridge.o
 
 # Links the C ramp math the app uses, so the tests check the same glide.
-swift-tests: swift/Tests/main.swift swift/Warmth.swift swift/WarmthHold.swift swift/Ramp.swift swift/MenuModel.swift swift/CommandWire.swift swift/CWarmth/module.modulemap swift/CWarmth/MenuBridge.h Warmth.h WarmthLogic.h $(SWIFT_BUILD)/Warmth.o $(SWIFT_BUILD)/WarmthLicense.o $(SWIFT_BUILD)/WarmthNetwork.o $(SWIFT_BUILD)/WarmthLogic.o
-	swiftc $(SWIFTFLAGS) -F$(SDK)/System/Library/PrivateFrameworks -I swift/CWarmth $(LDLIBS) -o $@ swift/Tests/main.swift swift/Warmth.swift swift/WarmthHold.swift swift/Ramp.swift swift/MenuModel.swift swift/CommandWire.swift $(SWIFT_BUILD)/Warmth.o $(SWIFT_BUILD)/WarmthLicense.o $(SWIFT_BUILD)/WarmthNetwork.o $(SWIFT_BUILD)/WarmthLogic.o
+swift-tests: swift/Tests/main.swift swift/Warmth.swift swift/WarmthHold.swift swift/Ramp.swift swift/MenuModel.swift swift/CLIInstaller.swift swift/CommandWire.swift swift/CWarmth/module.modulemap swift/CWarmth/MenuBridge.h Warmth.h WarmthLogic.h $(SWIFT_BUILD)/Warmth.o $(SWIFT_BUILD)/WarmthLicense.o $(SWIFT_BUILD)/WarmthNetwork.o $(SWIFT_BUILD)/WarmthLogic.o
+	swiftc $(SWIFTFLAGS) -F$(SDK)/System/Library/PrivateFrameworks -I swift/CWarmth $(LDLIBS) -o $@ swift/Tests/main.swift swift/Warmth.swift swift/WarmthHold.swift swift/Ramp.swift swift/MenuModel.swift swift/CLIInstaller.swift swift/CommandWire.swift $(SWIFT_BUILD)/Warmth.o $(SWIFT_BUILD)/WarmthLicense.o $(SWIFT_BUILD)/WarmthNetwork.o $(SWIFT_BUILD)/WarmthLogic.o
 
-$(SWIFT_APP)/Contents/MacOS/warmth-swift: warmth-swift swift/Info.plist swift/Warmth.icns scripts/dev-sign.sh
-	mkdir -p $(dir $@) $(SWIFT_APP)/Contents/Resources
+$(SWIFT_APP)/Contents/MacOS/warmth-swift: warmth-swift warmth swift/Info.plist swift/Warmth.icns scripts/dev-sign.sh
+	mkdir -p $(dir $@) $(SWIFT_APP)/Contents/Resources $(SWIFT_APP)/Contents/Helpers
 	rm -rf Nightshift.app NightshiftSwift.app
 	cp swift/Info.plist $(SWIFT_APP)/Contents/
 	cp swift/Warmth.icns $(SWIFT_APP)/Contents/Resources/Warmth.icns
 	cp warmth-swift $@
+	install -m 755 warmth $(SWIFT_APP)/Contents/Helpers/warmth
 	sh scripts/dev-sign.sh $(SWIFT_APP)
 
 install: all license-server-check
@@ -169,9 +170,11 @@ package: license-server-check
 	mkdir -p $(STAGE)/bin $(DMG_STAGE)
 	install -m 755 warmth $(STAGE)/bin/warmth
 	cp -R $(SWIFT_APP) $(STAGE)/
+	codesign --force --options runtime $(TIMESTAMP_FLAG) --sign "$(SIGN_IDENTITY)" $(STAGE)/$(SWIFT_APP)/Contents/Helpers/warmth
 	codesign --force --options runtime $(TIMESTAMP_FLAG) --sign "$(SIGN_IDENTITY)" $(STAGE)/$(SWIFT_APP)/Contents/MacOS/warmth-swift
 	codesign --force --options runtime $(TIMESTAMP_FLAG) --sign "$(SIGN_IDENTITY)" $(STAGE)/$(SWIFT_APP)
 	codesign --force --options runtime $(TIMESTAMP_FLAG) --sign "$(SIGN_IDENTITY)" $(STAGE)/bin/warmth
+	codesign --verify --strict --verbose=2 $(STAGE)/$(SWIFT_APP)/Contents/Helpers/warmth
 	codesign --verify --strict --verbose=2 $(STAGE)/$(SWIFT_APP)
 	codesign --verify --strict --verbose=2 $(STAGE)/bin/warmth
 	ditto -c -k --norsrc $(STAGE) $(ZIP)

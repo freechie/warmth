@@ -3,6 +3,8 @@ import CWarmth
 
 final class ReleaseSlider: NSSlider {
   var commitsOnRelease = false
+  var onVisualStateChanged: (@MainActor () -> Void)?
+  var onTrackingChanged: (@MainActor (Bool) -> Void)?
   private var releasing = false
   private var snapped = false
   private static let mid = 50
@@ -18,7 +20,22 @@ final class ReleaseSlider: NSSlider {
   }
 
   override var minValue: Double {
-    didSet { syncNeutral() }
+    didSet {
+      syncNeutral()
+      onVisualStateChanged?()
+    }
+  }
+
+  override var maxValue: Double {
+    didSet { onVisualStateChanged?() }
+  }
+
+  override var doubleValue: Double {
+    didSet { onVisualStateChanged?() }
+  }
+
+  override var integerValue: Int {
+    didSet { onVisualStateChanged?() }
   }
 
   // Tick marks would leave the track untinted. Primary prominence keeps the accent fill.
@@ -67,6 +84,7 @@ final class ReleaseSlider: NSSlider {
       accent.fillColor = barFill
     }
     needsDisplay = true
+    onVisualStateChanged?()
   }
 
   private func syncNeutral() {
@@ -128,8 +146,11 @@ final class ReleaseSlider: NSSlider {
     guard isEnabled else { return }
     snapped = false
     trackingMouse = true
+    onTrackingChanged?(true)
     super.mouseDown(with: event)
     trackingMouse = false
+    onVisualStateChanged?()
+    onTrackingChanged?(false)
     defer { snapped = false }
     if !commitsOnRelease && NSApp.currentEvent?.type == .leftMouseUp {
       return
@@ -137,11 +158,12 @@ final class ReleaseSlider: NSSlider {
     releasing = true
     sendAction(action, to: target)
     releasing = false
+    onVisualStateChanged?()
   }
 }
 
 // Renders a MenuSnapshot and emits intents. Title and warmth slider, then
-// Schedule, Max, and Appearance, each of which opens and closes.
+// Max, Schedule, and Appearance, each of which opens and closes.
 @MainActor
 final class MenuPanel: NSView {
   var onIntent: @MainActor (MenuIntent) -> Void = { _ in }
@@ -156,6 +178,8 @@ final class MenuPanel: NSView {
   private let turnOnPicker = NSDatePicker()
   private let turnOffPicker = NSDatePicker()
   private let maxSlider = ReleaseSlider(value: Double(WarmthConstants.sliderMidpoint), minValue: 1, maxValue: 100, target: nil, action: nil)
+  private lazy var maxSliderHost = HoverSliderContainer(slider: maxSlider)
+  private var maxBarRow: NSView?
   private let maxValue = NSTextField(labelWithString: "—")
   private let proBadge = ProBadge(frame: .zero)
   private let scheduleHeader: SectionHeader
@@ -310,14 +334,25 @@ final class MenuPanel: NSView {
     let turnOff = clockRow(title: "Turn Off", picker: turnOffPicker)
     fillStack(customHoursBody, views: [turnOn, turnOff], spacing: 4)
     customHoursBody.edgeInsets = NSEdgeInsets(top: 2, left: 36, bottom: 4, right: 0)
-    let night = verticalStack(
-      [titleRow, message, currentRow, scheduleHeader, scheduleDisclosure],
-      spacing: 8
-    )
-    night.setCustomSpacing(10, after: currentRow)
-    night.setCustomSpacing(0, after: scheduleHeader)
+    let night = verticalStack([titleRow, message, currentRow], spacing: 8)
+    let schedule = verticalStack([scheduleHeader, scheduleDisclosure], spacing: 0)
 
-    maxSlider.widthAnchor.constraint(equalToConstant: MenuLayout.content).isActive = true
+    let maxLessIcon = symbolIcon("sun.max")
+    let maxMoreIcon = symbolIcon("sun.horizon.fill")
+    maxLessIcon.setContentHuggingPriority(.required, for: .horizontal)
+    maxMoreIcon.setContentHuggingPriority(.required, for: .horizontal)
+    maxSlider.setContentHuggingPriority(.defaultLow, for: .horizontal)
+    maxSlider.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    maxSliderHost.setContentHuggingPriority(.defaultLow, for: .horizontal)
+    maxSliderHost.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    let maxRow = NSStackView(views: [maxLessIcon, maxSliderHost, maxMoreIcon])
+    maxRow.orientation = .horizontal
+    maxRow.alignment = .centerY
+    maxRow.distribution = .fill
+    maxRow.spacing = 8
+    maxRow.translatesAutoresizingMaskIntoConstraints = false
+    maxRow.widthAnchor.constraint(equalToConstant: MenuLayout.content).isActive = true
+    maxBarRow = maxRow
     fullName.font = .systemFont(ofSize: NSFont.systemFontSize, weight: .semibold)
     fullName.setContentHuggingPriority(.required, for: .horizontal)
     let fullRow = NSStackView(views: [fullName, fullPicker])
@@ -326,9 +361,9 @@ final class MenuPanel: NSView {
     fullRow.spacing = 8
     fullRow.translatesAutoresizingMaskIntoConstraints = false
     fullRow.widthAnchor.constraint(equalToConstant: MenuLayout.content).isActive = true
-    fillStack(rampBody, views: [maxSlider, fullRow], spacing: 8)
+    fillStack(rampBody, views: [maxRow, fullRow], spacing: 8)
     rampBody.edgeInsets = NSEdgeInsets(top: 8, left: 0, bottom: 2, right: 0)
-    rampBody.setCustomSpacing(10, after: maxSlider)
+    rampBody.setCustomSpacing(10, after: maxRow)
     let ramp = verticalStack([rampHeader, rampDisclosure], spacing: 0)
 
     fillStack(appearanceBody, views: [darkButton, toneButton], spacing: 6)
@@ -337,11 +372,12 @@ final class MenuPanel: NSView {
 
     let hairlineA = MenuHairline(frame: .zero)
     let hairlineB = MenuHairline(frame: .zero)
-    for line in [hairlineA, hairlineB] {
+    let hairlineC = MenuHairline(frame: .zero)
+    for line in [hairlineA, hairlineB, hairlineC] {
       line.widthAnchor.constraint(equalToConstant: MenuLayout.content).isActive = true
       line.heightAnchor.constraint(equalToConstant: 1).isActive = true
     }
-    let stack = verticalStack([night, hairlineA, ramp, hairlineB, appearance], spacing: 10)
+    let stack = verticalStack([night, hairlineA, ramp, hairlineB, schedule, hairlineC, appearance], spacing: 10)
     stack.edgeInsets = NSEdgeInsets(top: 10, left: MenuLayout.margin, bottom: 4, right: MenuLayout.margin)
     self.stack = stack
     addSubview(stack)
@@ -364,12 +400,15 @@ final class MenuPanel: NSView {
     switch reading {
     case .on(let warmth):
       currentValue.stringValue = "\(warmth.percent)%"
+      currentSlider.setAccessibilityValueDescription("\(warmth.percent)%")
       message.isHidden = true
     case .off:
       currentValue.stringValue = "Off"
+      currentSlider.setAccessibilityValueDescription("Off")
       message.isHidden = true
     case .unreadable, .unavailable:
       currentValue.stringValue = "—"
+      currentSlider.setAccessibilityValueDescription("Unavailable")
       message.stringValue = menuTitle(for: reading)
       message.isHidden = false
     }
@@ -400,12 +439,13 @@ final class MenuPanel: NSView {
     proBadge.isHidden = !controls.showsPro
     let display = maxSliderDisplay(saved: snapshot.maxPercent, warmth: snapshot.warmth)
     maxSlider.isEnabled = controls.maxEnabled
-    maxSlider.alphaValue = controls.maxEnabled ? 1 : 0.4
+    maxBarRow?.alphaValue = controls.maxEnabled ? 1 : 0.4
     if dragPeak == nil {
       if maxSlider.integerValue != display.value {
         maxSlider.integerValue = display.value
       }
       maxValue.stringValue = display.text
+      maxSlider.setAccessibilityValueDescription(display.text)
     }
     maxValue.textColor = controls.maxEnabled ? .labelColor : .tertiaryLabelColor
 
@@ -513,14 +553,17 @@ final class MenuPanel: NSView {
 
   // Less Warm and More Warm sit under the system slider. The icons are the
   // day sun and the sun on the horizon. The knob stays the system slider.
-  private func colorTemperatureRow(slider: NSSlider) -> NSView {
+  private func colorTemperatureRow(slider: ReleaseSlider) -> NSView {
     let lessIcon = symbolIcon("sun.max")
     let moreIcon = symbolIcon("sun.horizon.fill")
     lessIcon.setContentHuggingPriority(.required, for: .horizontal)
     moreIcon.setContentHuggingPriority(.required, for: .horizontal)
     slider.setContentHuggingPriority(.defaultLow, for: .horizontal)
     slider.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-    let track = NSStackView(views: [lessIcon, slider, moreIcon])
+    let sliderHost = HoverSliderContainer(slider: slider)
+    sliderHost.setContentHuggingPriority(.defaultLow, for: .horizontal)
+    sliderHost.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    let track = NSStackView(views: [lessIcon, sliderHost, moreIcon])
     track.orientation = .horizontal
     track.alignment = .centerY
     track.distribution = .fill
@@ -650,7 +693,9 @@ final class MenuPanel: NSView {
   @objc private func currentChanged(_ sender: NSSlider) {
     guard let slider = sender as? ReleaseSlider else { return }
     let value = slider.snapToMid()
-    currentValue.stringValue = value == 0 ? "Off" : "\(value)%"
+    let label = value == 0 ? "Off" : "\(value)%"
+    currentValue.stringValue = label
+    currentSlider.setAccessibilityValueDescription(label)
     guard !rendering, slider.shouldCommit, let warmth = Warmth(value) else { return }
     let enabled = rampControls(licensed: snapshot.rampLicensed, schedule: snapshot.schedule).maxEnabled
     if slider.isSettling {
@@ -675,7 +720,9 @@ final class MenuPanel: NSView {
   func previewWarmth(_ percent: Int) {
     rendering = true
     currentSlider.integerValue = percent
-    currentValue.stringValue = percent == 0 ? "Off" : "\(percent)%"
+    let label = percent == 0 ? "Off" : "\(percent)%"
+    currentValue.stringValue = label
+    currentSlider.setAccessibilityValueDescription(label)
     rendering = false
   }
 
@@ -695,6 +742,7 @@ final class MenuPanel: NSView {
     maxSlider.integerValue = peak
     rendering = false
     maxValue.stringValue = "\(peak)%"
+    maxSlider.setAccessibilityValueDescription("\(peak)%")
     maxValue.textColor = .labelColor
   }
 
@@ -728,6 +776,7 @@ final class MenuPanel: NSView {
     guard let slider = sender as? ReleaseSlider else { return }
     let value = slider.snapToMid()
     maxValue.stringValue = "\(value)%"
+    maxSlider.setAccessibilityValueDescription("\(value)%")
     guard !rendering, slider.shouldCommit else { return }
     let controls = rampControls(licensed: snapshot.rampLicensed, schedule: snapshot.schedule)
     guard controls.maxEnabled else { return }

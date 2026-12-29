@@ -2,6 +2,7 @@ import Foundation
 
 enum WarmthConstants {
   static let bundleID = "io.github.freechie.warmth"
+  static let welcomeShownKey = "\(bundleID).welcomeShown"
   static let noReleasePublishedNotice = "No release published."
   static let updateCheckFailedNotice = "Couldn't check for updates."
   static let upToDateNotice = "You're up to date."

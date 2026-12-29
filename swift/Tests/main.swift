@@ -1388,6 +1388,165 @@ do {
     check(fallback.contains("Full at: —\n"), "diagnostics reports unset full at")
     check(fallback.contains("True Tone: unavailable\n"), "diagnostics reports unavailable True Tone")
   }
+
+  do {
+    let fm = FileManager.default
+    let root = URL(fileURLWithPath: NSTemporaryDirectory())
+      .appendingPathComponent("warmth-cli-installer-test-\(UUID().uuidString)")
+    try! fm.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? fm.removeItem(at: root) }
+
+    func makeExecutable(_ url: URL) {
+      try! fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+      try! "#!/bin/sh\necho ok\n".write(to: url, atomically: true, encoding: .utf8)
+      try! fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+    }
+
+    // 1. Missing bundled binary returns .bundledMissing and install() fails.
+    do {
+      let home = root.appendingPathComponent("case1-home").path
+      let sys = root.appendingPathComponent("case1-sys").path
+      let missing = root.appendingPathComponent("case1-missing/warmth").path
+      let installer = CLIInstaller(bundledPath: missing, homeDirectory: home, pathEnv: sys, systemBinDir: sys)
+      check(installer.status() == .bundledMissing, "missing bundled binary reports .bundledMissing")
+      check(installer.install() == .failure(.bundledMissing), "install fails with .bundledMissing when helper absent")
+    }
+
+    // 2. Fresh install into writable systemBinDir creates symlink and reports .installed(..., inPath: true).
+    do {
+      let home = root.appendingPathComponent("case2-home")
+      let sys = root.appendingPathComponent("case2-sys")
+      let bundled = root.appendingPathComponent("case2-app/Contents/Helpers/warmth")
+      try! fm.createDirectory(at: home, withIntermediateDirectories: true)
+      try! fm.createDirectory(at: sys, withIntermediateDirectories: true)
+      makeExecutable(bundled)
+
+      let installer = CLIInstaller(
+        bundledPath: bundled.path,
+        homeDirectory: home.path,
+        pathEnv: "\(sys.path):/usr/bin:/bin",
+        systemBinDir: sys.path
+      )
+      let expectedTarget = sys.appendingPathComponent("warmth").standardized.path
+      check(
+        installer.status() == .notInstalled(targetPath: expectedTarget, targetDirInPath: true),
+        "writable systemBinDir is chosen before install"
+      )
+      let installed = installer.install()
+      check(
+        installed == .success(.installed(path: expectedTarget, inPath: true)),
+        "install into writable systemBinDir succeeds and reports inPath true"
+      )
+      check(
+        installer.status() == .installed(path: expectedTarget, inPath: true),
+        "status after system install reports .installed"
+      )
+      let linkDest = try? fm.destinationOfSymbolicLink(atPath: expectedTarget)
+      check(linkDest == bundled.path, "symlink points to bundled helper")
+    }
+
+    // 3. Unwritable systemBinDir falls back to ~/.local/bin/warmth and detects PATH + ~/.zshrc.
+    do {
+      let home = root.appendingPathComponent("case3-home")
+      let missingSys = root.appendingPathComponent("case3-no-sys")
+      let bundled = root.appendingPathComponent("case3-app/Contents/Helpers/warmth")
+      try! fm.createDirectory(at: home, withIntermediateDirectories: true)
+      makeExecutable(bundled)
+
+      let installerNoPath = CLIInstaller(
+        bundledPath: bundled.path,
+        homeDirectory: home.path,
+        pathEnv: "/usr/bin:/bin",
+        systemBinDir: missingSys.path
+      )
+      let localTarget = home.appendingPathComponent(".local/bin/warmth").standardized.path
+      check(
+        installerNoPath.status() == .notInstalled(targetPath: localTarget, targetDirInPath: false),
+        "unwritable systemBinDir falls back to ~/.local/bin/warmth with inPath false"
+      )
+      let result = installerNoPath.install()
+      check(
+        result == .success(.installed(path: localTarget, inPath: false)),
+        "fallback install creates ~/.local/bin and reports inPath false"
+      )
+      check(installerNoPath.abbreviatePath(localTarget) == "~/.local/bin/warmth", "abbreviatePath uses ~ prefix")
+
+      let installerWithPath = CLIInstaller(
+        bundledPath: bundled.path,
+        homeDirectory: home.path,
+        pathEnv: "\(home.path)/.local/bin:/usr/bin:/bin",
+        systemBinDir: missingSys.path
+      )
+      check(
+        installerWithPath.status() == .installed(path: localTarget, inPath: true),
+        "status reports inPath true when ~/.local/bin is in PATH"
+      )
+
+      let zshrc = home.appendingPathComponent(".zshrc")
+      try! "export PATH=\"$HOME/.local/bin:$PATH\"\n".write(to: zshrc, atomically: true, encoding: .utf8)
+      check(
+        installerNoPath.status() == .installed(path: localTarget, inPath: true),
+        "status reports inPath true when ~/.zshrc configures .local/bin"
+      )
+    }
+
+    // 4. Existing symlink pointing elsewhere reports .externalInstall(isSymlink: true) and install() replaces it.
+    do {
+      let home = root.appendingPathComponent("case4-home")
+      let sys = root.appendingPathComponent("case4-sys")
+      let bundled = root.appendingPathComponent("case4-app/Contents/Helpers/warmth")
+      let other = root.appendingPathComponent("case4-other/warmth")
+      try! fm.createDirectory(at: home, withIntermediateDirectories: true)
+      try! fm.createDirectory(at: sys, withIntermediateDirectories: true)
+      makeExecutable(bundled)
+      makeExecutable(other)
+
+      let target = sys.appendingPathComponent("warmth").standardized.path
+      try! fm.createSymbolicLink(atPath: target, withDestinationPath: other.path)
+
+      let installer = CLIInstaller(
+        bundledPath: bundled.path,
+        homeDirectory: home.path,
+        pathEnv: sys.path,
+        systemBinDir: sys.path
+      )
+      check(
+        installer.status() == .externalInstall(path: target, isSymlink: true, inPath: true),
+        "external symlink reports .externalInstall(isSymlink: true)"
+      )
+      check(
+        installer.install() == .success(.installed(path: target, inPath: true)),
+        "install replaces external symlink with bundled binary"
+      )
+    }
+
+    // 5. Existing regular file at target is never overwritten.
+    do {
+      let home = root.appendingPathComponent("case5-home")
+      let missingSys = root.appendingPathComponent("case5-no-sys")
+      let bundled = root.appendingPathComponent("case5-app/Contents/Helpers/warmth")
+      let localTarget = home.appendingPathComponent(".local/bin/warmth")
+      makeExecutable(bundled)
+      makeExecutable(localTarget)
+
+      let installer = CLIInstaller(
+        bundledPath: bundled.path,
+        homeDirectory: home.path,
+        pathEnv: "/usr/bin:/bin",
+        systemBinDir: missingSys.path
+      )
+      check(
+        installer.status() == .externalInstall(path: localTarget.standardized.path, isSymlink: false, inPath: false),
+        "existing regular file reports .externalInstall(isSymlink: false)"
+      )
+      check(
+        installer.install() == .failure(.existingFile(localTarget.standardized.path)),
+        "install refuses to overwrite an existing regular file"
+      )
+      let stillContents = try? String(contentsOf: localTarget, encoding: .utf8)
+      check(stillContents == "#!/bin/sh\necho ok\n", "existing regular file contents remain intact")
+    }
+  }
 }
 
 if failures > 0 {

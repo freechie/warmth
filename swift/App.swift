@@ -79,6 +79,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   // True while Color temp is mid-drag (stageWarmth). Blocks hotkey holds.
   private var warmthDragging = false
   private let settings = SettingsController()
+  private let welcome = WelcomeController()
+  private let menuBarPointer = MenuBarPointer()
   private let commands = CommandListener()
 
   init(menu: MenuFacade?) {
@@ -177,6 +179,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
       guard let self else { return }
       self.show(self.menuFacade?.snapshot() ?? .unavailable)
     }
+    settings.onShowWelcome = { [weak self] in
+      self?.welcome.show()
+    }
+    settings.onCLIChanged = { [weak self] in
+      self?.welcome.refreshCLIStatus()
+    }
+    welcome.isSettingsVisible = { [weak self] in
+      self?.settings.isVisible == true
+    }
+    welcome.onOpenSettings = { [weak self] in
+      self?.showSettings(nil)
+    }
+    welcome.onGetStarted = { [weak self] in
+      guard let self, let button = self.statusItem.button else { return }
+      self.barTitleTimer?.invalidate()
+      self.barTitleTimer = nil
+      self.barTitleVisible = false
+      self.clearBarTitle(on: button)
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+        guard let self, let button = self.statusItem.button else { return }
+        self.menuBarPointer.show(relativeTo: button)
+      }
+    }
+    welcome.onCLIChanged = { [weak self] in
+      guard let self, self.settings.isVisible else { return }
+      self.settings.showCLIStatus()
+    }
     statusItem.menu = menu
     if let menuFacade {
       menuFacade.showWarmthInBar = menuBarWarmthShown()
@@ -186,6 +215,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     WarmthHotKeys.shared.start()
     startRampTimer()
     startLicenseRefreshTimer()
+    welcome.showIfFirstRun()
   }
 
   func applicationWillTerminate(_ notification: Notification) {
@@ -195,6 +225,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     rampTimer?.invalidate()
     barTitleTimer?.invalidate()
     licenseTimer?.invalidate()
+    menuBarPointer.close()
     commands.stop()
     WarmthHotKeys.shared.stop()
   }
@@ -373,6 +404,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   }
 
   func menuWillOpen(_ menu: NSMenu) {
+    menuBarPointer.close()
     NSApp.activate(ignoringOtherApps: true)
     menuOpen = true
     show(menuFacade?.snapshot() ?? .unavailable)

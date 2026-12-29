@@ -1,4 +1,5 @@
 import AppKit
+import QuartzCore
 
 enum MenuLayout {
   static let width: CGFloat = 300
@@ -171,6 +172,7 @@ final class MenuHairline: NSView {
     super.init(frame: frameRect)
     wantsLayer = true
     translatesAutoresizingMaskIntoConstraints = false
+    setAccessibilityElement(false)
   }
 
   required init?(coder: NSCoder) {
@@ -402,4 +404,198 @@ class MenuHitControl: NSControl {
   }
 
   func menuClick() {}
+}
+
+// Resting capsule track matching the macOS 27 Control Center sound slider when
+// not hovered (no knob). Drawn at the exact NSSlider barRect so cross-fading to
+// the native NSSlider on hover leaves the track rock-steady while only the knob
+// fades in and out.
+@MainActor
+private final class RestSliderTrackView: NSView {
+  weak var slider: ReleaseSlider?
+
+  override init(frame frameRect: NSRect) {
+    super.init(frame: frameRect)
+    wantsLayer = true
+    translatesAutoresizingMaskIntoConstraints = false
+    setAccessibilityElement(false)
+  }
+
+  required init?(coder: NSCoder) {
+    super.init(coder: coder)
+    wantsLayer = true
+    translatesAutoresizingMaskIntoConstraints = false
+    setAccessibilityElement(false)
+  }
+
+  override var isOpaque: Bool { false }
+
+  override func viewDidChangeEffectiveAppearance() {
+    super.viewDidChangeEffectiveAppearance()
+    needsDisplay = true
+  }
+
+  override func draw(_ dirtyRect: NSRect) {
+    guard let slider, bounds.width > 0 else { return }
+    let rawBar = (slider.cell as? NSSliderCell)?.barRect(flipped: isFlipped) ?? .zero
+    let track: NSRect
+    if rawBar.width > 0, rawBar.height >= 4 {
+      track = rawBar
+    } else {
+      let height: CGFloat = 6
+      track = NSRect(x: bounds.minX, y: bounds.midY - height / 2, width: bounds.width, height: height)
+    }
+
+    let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+    let radius = track.height / 2
+    let capsule = NSBezierPath(roundedRect: track, xRadius: radius, yRadius: radius)
+
+    let unfilled = dark ? NSColor(white: 1, alpha: 0.14) : NSColor(white: 0, alpha: 0.11)
+    unfilled.setFill()
+    capsule.fill()
+
+    let span = slider.maxValue - slider.minValue
+    let fraction = span > 0 ? max(0, min(1, (slider.doubleValue - slider.minValue) / span)) : 0
+    if fraction > 0 {
+      let fillWidth = min(track.width, max(track.height, track.width * CGFloat(fraction)))
+      let filledRect = NSRect(x: track.minX, y: track.minY, width: fillWidth, height: track.height)
+      let filledPath = NSBezierPath(roundedRect: filledRect, xRadius: radius, yRadius: radius)
+      NSGraphicsContext.saveGraphicsState()
+      capsule.addClip()
+      (slider.isEnabled ? slider.barFill : .tertiaryLabelColor).setFill()
+      filledPath.fill()
+      NSGraphicsContext.restoreGraphicsState()
+    }
+
+    let rim = NSBezierPath(
+      roundedRect: track.insetBy(dx: 0.25, dy: 0.25),
+      xRadius: max(0, radius - 0.25),
+      yRadius: max(0, radius - 0.25)
+    )
+    rim.lineWidth = 0.5
+    (dark ? NSColor(white: 1, alpha: 0.08) : NSColor(white: 0, alpha: 0.05)).setStroke()
+    rim.stroke()
+  }
+}
+
+// Wraps ReleaseSlider so it renders as a clean knobless bar at rest and smoothly
+// fades the native macOS Liquid Glass slider knob in on hover or drag, keeping
+// click-to-jump, press/bounce physics, and live Night Shift drag intact.
+@MainActor
+final class HoverSliderContainer: NSView {
+  let slider: ReleaseSlider
+  private let restTrack = RestSliderTrackView(frame: .zero)
+  private var hoverArea: NSTrackingArea?
+  private var isHovered = false
+  private var isTracking = false
+  private var showingKnob = false
+
+  init(slider: ReleaseSlider) {
+    self.slider = slider
+    super.init(frame: .zero)
+    wantsLayer = true
+    translatesAutoresizingMaskIntoConstraints = false
+
+    slider.wantsLayer = true
+    slider.translatesAutoresizingMaskIntoConstraints = false
+    restTrack.slider = slider
+
+    addSubview(restTrack)
+    addSubview(slider)
+    NSLayoutConstraint.activate([
+      restTrack.leadingAnchor.constraint(equalTo: leadingAnchor),
+      restTrack.trailingAnchor.constraint(equalTo: trailingAnchor),
+      restTrack.topAnchor.constraint(equalTo: topAnchor),
+      restTrack.bottomAnchor.constraint(equalTo: bottomAnchor),
+      slider.leadingAnchor.constraint(equalTo: leadingAnchor),
+      slider.trailingAnchor.constraint(equalTo: trailingAnchor),
+      slider.topAnchor.constraint(equalTo: topAnchor),
+      slider.bottomAnchor.constraint(equalTo: bottomAnchor),
+    ])
+
+    slider.onVisualStateChanged = { [weak self] in
+      guard let self else { return }
+      self.restTrack.needsDisplay = true
+      if !self.slider.isEnabled {
+        self.syncKnobVisibility(animated: false)
+      }
+    }
+    slider.onTrackingChanged = { [weak self] active in
+      guard let self else { return }
+      self.isTracking = active
+      if !active, let window = self.window {
+        let point = self.convert(window.mouseLocationOutsideOfEventStream, from: nil)
+        self.isHovered = self.bounds.contains(point)
+      }
+      self.syncKnobVisibility(animated: !active)
+    }
+
+    syncKnobVisibility(animated: false)
+  }
+
+  required init?(coder: NSCoder) {
+    return nil
+  }
+
+  override var intrinsicContentSize: NSSize {
+    slider.intrinsicContentSize
+  }
+
+  override func updateTrackingAreas() {
+    super.updateTrackingAreas()
+    if let hoverArea {
+      removeTrackingArea(hoverArea)
+    }
+    let area = NSTrackingArea(
+      rect: bounds,
+      options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+      owner: self,
+      userInfo: nil
+    )
+    addTrackingArea(area)
+    hoverArea = area
+  }
+
+  override func mouseEntered(with event: NSEvent) {
+    isHovered = true
+    syncKnobVisibility(animated: true)
+  }
+
+  override func mouseExited(with event: NSEvent) {
+    isHovered = false
+    syncKnobVisibility(animated: true)
+  }
+
+  override func viewDidMoveToWindow() {
+    super.viewDidMoveToWindow()
+    if window == nil {
+      isHovered = false
+      isTracking = false
+      syncKnobVisibility(animated: false)
+    } else {
+      restTrack.needsDisplay = true
+    }
+  }
+
+  private func syncKnobVisibility(animated: Bool) {
+    let shouldShow = slider.isEnabled && (isHovered || isTracking)
+    if animated, shouldShow == showingKnob {
+      return
+    }
+    showingKnob = shouldShow
+    restTrack.needsDisplay = true
+    let sliderAlpha: CGFloat = shouldShow ? 1 : 0
+    let trackAlpha: CGFloat = shouldShow ? 0 : 1
+    if !animated || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+      slider.alphaValue = sliderAlpha
+      restTrack.alphaValue = trackAlpha
+      return
+    }
+    NSAnimationContext.runAnimationGroup { context in
+      context.duration = 0.26
+      context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+      slider.animator().alphaValue = sliderAlpha
+      restTrack.animator().alphaValue = trackAlpha
+    }
+  }
 }

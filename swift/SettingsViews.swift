@@ -67,16 +67,32 @@ final class SettingsDot: NSView {
   }
 }
 
+final class SettingsRowSeparator: NSView {
+  override var wantsUpdateLayer: Bool { true }
+
+  override func updateLayer() {
+    let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+    let color = dark ? NSColor(white: 1, alpha: 0.08) : NSColor(white: 0, alpha: 0.06)
+    layer?.backgroundColor = color.cgColor
+  }
+
+  override func viewDidChangeEffectiveAppearance() {
+    super.viewDidChangeEffectiveAppearance()
+    needsDisplay = true
+  }
+}
+
 final class SettingsGroupView: NSView {
   override var wantsUpdateLayer: Bool { true }
 
   override func updateLayer() {
     let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
     let scale = window?.backingScaleFactor ?? 2
-    layer?.cornerRadius = 10
+    layer?.cornerCurve = .continuous
+    layer?.cornerRadius = 12
     layer?.borderWidth = 1 / max(scale, 1)
-    let fill = dark ? NSColor(white: 1, alpha: 0.05) : NSColor(white: 0, alpha: 0.035)
-    let border = dark ? NSColor(white: 1, alpha: 0.08) : NSColor(white: 0, alpha: 0.07)
+    let fill = dark ? NSColor(white: 1, alpha: 0.045) : NSColor(white: 0, alpha: 0.025)
+    let border = dark ? NSColor(white: 1, alpha: 0.08) : NSColor(white: 0, alpha: 0.06)
     layer?.backgroundColor = fill.cgColor
     layer?.borderColor = border.cgColor
   }
@@ -369,7 +385,7 @@ extension SettingsController {
     stack.orientation = .vertical
     stack.alignment = .centerX
     stack.spacing = 20
-    stack.edgeInsets = NSEdgeInsets(top: 14, left: 20, bottom: 20, right: 20)
+    stack.edgeInsets = NSEdgeInsets(top: 16, left: 20, bottom: 24, right: 20)
     stack.translatesAutoresizingMaskIntoConstraints = false
     let document = SettingsFlippedView()
     document.translatesAutoresizingMaskIntoConstraints = false
@@ -385,7 +401,7 @@ extension SettingsController {
     scroll.drawsBackground = false
     scroll.hasVerticalScroller = true
     scroll.autohidesScrollers = true
-    scroll.automaticallyAdjustsContentInsets = false
+    scroll.automaticallyAdjustsContentInsets = true
     scroll.documentView = document
     let clip = scroll.contentView
     NSLayoutConstraint.activate([
@@ -402,6 +418,7 @@ extension SettingsController {
     if let title {
       let label = NSTextField(labelWithString: title)
       label.font = .systemFont(ofSize: NSFont.systemFontSize, weight: .semibold)
+      label.textColor = .labelColor
       label.lineBreakMode = .byTruncatingTail
       var headParts: [NSView] = [label]
       if let accessory {
@@ -411,6 +428,7 @@ extension SettingsController {
       head.orientation = .horizontal
       head.alignment = .centerY
       head.spacing = 6
+      head.edgeInsets = NSEdgeInsets(top: 0, left: 10, bottom: 0, right: 10)
       parts.append(head)
       header = head
     }
@@ -419,8 +437,9 @@ extension SettingsController {
       let foot = NSTextField(wrappingLabelWithString: footer)
       foot.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
       foot.textColor = .secondaryLabelColor
-      foot.preferredMaxLayoutWidth = width
+      foot.preferredMaxLayoutWidth = width - 20
       let footBox = NSStackView(views: [foot])
+      footBox.edgeInsets = NSEdgeInsets(top: 0, left: 10, bottom: 0, right: 10)
       parts.append(footBox)
     }
     let stack = NSStackView(views: parts)
@@ -438,9 +457,10 @@ extension SettingsController {
     let scale = NSScreen.main?.backingScaleFactor ?? 2
     for row in rows {
       if !parts.isEmpty {
-        let line = MenuHairline(frame: .zero)
+        let line = SettingsRowSeparator(frame: .zero)
+        line.wantsLayer = true
         line.translatesAutoresizingMaskIntoConstraints = false
-        line.widthAnchor.constraint(equalToConstant: width - 20).isActive = true
+        line.widthAnchor.constraint(equalToConstant: width - 28).isActive = true
         line.heightAnchor.constraint(equalToConstant: 1 / max(scale, 1)).isActive = true
         parts.append(line)
       }
@@ -473,7 +493,8 @@ extension SettingsController {
 
   func row(_ title: String, captionView: NSTextField, control: NSView?, below: Bool = false, verticalPadding: CGFloat = 10, width: CGFloat = 480) -> NSView {
     let name = NSTextField(labelWithString: title)
-    name.font = .systemFont(ofSize: NSFont.systemFontSize)
+    name.font = .systemFont(ofSize: NSFont.systemFontSize, weight: .medium)
+    name.textColor = .labelColor
     name.lineBreakMode = .byTruncatingTail
     name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
     captionView.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
@@ -491,10 +512,10 @@ extension SettingsController {
     if texts.contains(captionView) {
       captionView.widthAnchor.constraint(equalTo: words.widthAnchor).isActive = true
     }
-    let controlWidth = below || control == nil ? 0 : (control?.fittingSize.width ?? 0) + 12
-    captionView.preferredMaxLayoutWidth = width - 20 - controlWidth
+    let controlWidth = below || control == nil ? 0 : (control?.fittingSize.width ?? 0) + 16
+    captionView.preferredMaxLayoutWidth = width - 28 - controlWidth
     if below {
-      words.widthAnchor.constraint(equalToConstant: width - 20).isActive = true
+      words.widthAnchor.constraint(equalToConstant: width - 28).isActive = true
     }
     var parts: [NSView] = [words]
     if let control {
@@ -507,7 +528,7 @@ extension SettingsController {
     let line = NSStackView(views: parts)
     line.orientation = below ? .vertical : .horizontal
     line.alignment = below ? .leading : .centerY
-    line.spacing = below ? 8 : 12
+    line.spacing = below ? 8 : 16
     if !below {
       line.distribution = .fill
       line.setHuggingPriority(.defaultLow, for: .horizontal)
@@ -515,7 +536,7 @@ extension SettingsController {
     if below, let control {
       control.widthAnchor.constraint(equalTo: words.widthAnchor).isActive = true
     }
-    line.edgeInsets = NSEdgeInsets(top: verticalPadding, left: 10, bottom: verticalPadding, right: 10)
+    line.edgeInsets = NSEdgeInsets(top: verticalPadding, left: 14, bottom: verticalPadding, right: 14)
     line.translatesAutoresizingMaskIntoConstraints = false
     let row = NSView()
     row.translatesAutoresizingMaskIntoConstraints = false
@@ -547,28 +568,7 @@ extension SettingsController {
   }
 
   func settingsTile(size: CGFloat) -> NSImage {
-    let colors = [
-      NSColor(srgbRed: 0.16, green: 0.17, blue: 0.42, alpha: 1),
-      NSColor(srgbRed: 0.49, green: 0.25, blue: 0.53, alpha: 1),
-      NSColor(srgbRed: 1.00, green: 0.62, blue: 0.34, alpha: 1),
-    ]
-    return NSImage(size: NSSize(width: size, height: size), flipped: false) { rect in
-      let tileRect = rect.insetBy(dx: rect.width * 0.1, dy: rect.width * 0.1)
-      let tile = NSBezierPath(roundedRect: tileRect, xRadius: tileRect.width * 0.225, yRadius: tileRect.width * 0.225)
-      NSGradient(colors: colors)?.draw(in: tile, angle: -90)
-      let config = NSImage.SymbolConfiguration(pointSize: tileRect.width * 0.36, weight: .semibold)
-        .applying(NSImage.SymbolConfiguration(paletteColors: [.white]))
-      if let symbol = NSImage(systemSymbolName: "sun.horizon", accessibilityDescription: "Warmth")?.withSymbolConfiguration(config) {
-        let target = NSRect(
-          x: tileRect.midX - symbol.size.width / 2,
-          y: tileRect.midY - symbol.size.height / 2,
-          width: symbol.size.width,
-          height: symbol.size.height
-        )
-        symbol.draw(in: target)
-      }
-      return true
-    }
+    warmthAppTileImage(size: size)
   }
 
   func push(_ title: String, _ action: Selector, _ label: String) -> NSButton {
@@ -576,5 +576,30 @@ extension SettingsController {
     button.bezelStyle = .rounded
     button.setAccessibilityLabel(label)
     return button
+  }
+}
+
+func warmthAppTileImage(size: CGFloat) -> NSImage {
+  let colors = [
+    NSColor(srgbRed: 0.16, green: 0.17, blue: 0.42, alpha: 1),
+    NSColor(srgbRed: 0.49, green: 0.25, blue: 0.53, alpha: 1),
+    NSColor(srgbRed: 1.00, green: 0.62, blue: 0.34, alpha: 1),
+  ]
+  return NSImage(size: NSSize(width: size, height: size), flipped: false) { rect in
+    let tileRect = rect.insetBy(dx: rect.width * 0.1, dy: rect.width * 0.1)
+    let tile = NSBezierPath(roundedRect: tileRect, xRadius: tileRect.width * 0.225, yRadius: tileRect.width * 0.225)
+    NSGradient(colors: colors)?.draw(in: tile, angle: -90)
+    let config = NSImage.SymbolConfiguration(pointSize: tileRect.width * 0.36, weight: .semibold)
+      .applying(NSImage.SymbolConfiguration(paletteColors: [.white]))
+    if let symbol = NSImage(systemSymbolName: "sun.horizon", accessibilityDescription: "Warmth")?.withSymbolConfiguration(config) {
+      let target = NSRect(
+        x: tileRect.midX - symbol.size.width / 2,
+        y: tileRect.midY - symbol.size.height / 2,
+        width: symbol.size.width,
+        height: symbol.size.height
+      )
+      symbol.draw(in: target)
+    }
+    return true
   }
 }

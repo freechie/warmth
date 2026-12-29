@@ -30,10 +30,10 @@ Assuming a `Developer ID Application` certificate and server hosting are ready.
 
 ## Phase 2: Post-Launch Stability & UX Polish — v1.1 (3–5 days)
 
-- [ ] **First-launch & CLI onboarding.** Guide new users past ad-hoc Gatekeeper approval before launch and onboard them onto both the menu bar app and the `warmth` CLI:
+- [x] **First-launch & CLI onboarding.** Guide new users past ad-hoc Gatekeeper approval before launch and onboard them onto both the menu bar app and the `warmth` CLI:
   - **Pre-launch Gatekeeper guide (done):** Added `FirstLaunchGuide` (`web/` `#install` section + `/activated` drawer) with a direct `x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension` button and copyable `xattr` fallback, and updated `.github/workflows/release.yml` and `README.md` to lead with **System Settings → Privacy & Security → Open Anyway**.
-  - **Bundle `warmth` CLI inside `Warmth.app` (`Makefile`):** Embed and sign the `warmth` binary inside `Warmth.app/Contents/Helpers/warmth` so DMG drag-installs include the CLI without needing `Warmth.zip` or Homebrew.
-  - **In-app first-run & CLI onboarding (`swift/`):** Add a lightweight, dismissible first-run welcome sheet (re-openable from Settings) plus a **Command Line** section in Warmth Settings with a one-click **Install `warmth` CLI** action (symlinks to `~/.local/bin/warmth` or `/usr/local/bin/warmth` + `PATH` hint if needed) and copyable quick-start commands (`warmth`, `warmth 40`, `warmth 0`, `warmth max 60`, `warmth ramp 8:30pm`).
+  - **Bundle `warmth` CLI inside `Warmth.app` (done):** `Makefile` and `scripts/dev-sign.sh` embed and sign `warmth` inside `Warmth.app/Contents/Helpers/warmth` for local builds and release packages (`make package`).
+  - **In-app first-run & CLI onboarding (done):** Added `CLIInstaller` (`swift/CLIInstaller.swift`), a dismissible first-run welcome window (`swift/WelcomeSheet.swift`, re-openable from **Settings → Startup → Welcome guide**), and a **Command Line** section in Settings (`swift/SettingsCLI.swift`) with one-click **Install `warmth` CLI**, automatic `PATH` hint when needed, and copyable starter commands.
 - [x] **Automated release CI.** Added tag-triggered `.github/workflows/release.yml` (`v*` + manual dry-run) that runs `make test`, packages and verifies `dist/Warmth.dmg` + `Warmth.zip` + `SHA256SUMS.txt` (with optional Developer ID signing/notarization secrets), and publishes the GitHub Release.
 - [x] **In-app diagnostics.** Added a "Copy Diagnostics" button in `swift/SettingsAbout.swift` (mirroring `warmth doctor` read-only) and removed the disabled auto-install checkbox from `swift/SettingsUpdates.swift`.
 - [ ] **In-app updates.** Replace manual GitHub Release browser downloads with Sparkle 2 (EdDSA-signed appcast) or a verified self-updater.
@@ -50,3 +50,4 @@ Driven by user feedback after v1.0.
 - [ ] **Schedule presets & profiles.** Add weekday/weekend `Full at` times and quick manual pause ("Pause ramp for 1 hour" / "Until tomorrow") from the menu bar.
 - [ ] **Universal binary / macOS 14 decision.** Evaluate requests for Intel Macs (`x86_64` + `arm64` via `lipo`) or macOS 14 Sonoma before widening `SWIFT_TARGET` in `Makefile`.
 - [ ] **Server storage upgrade (when volume warrants).** Migrate `licenses.json` to SQLite (`node:sqlite` or `better-sqlite3`) if concurrent load or admin reporting outgrows the flat file.
+- [ ] **Opt-in anonymous product analytics (needs further investigation).** Evaluate adding a strictly opt-in, privacy-preserving analytics toggle (no install ID, no IP stored) to measure trial conversion, schedule mode split, and failure rates without compromising the no-account privacy promise.
