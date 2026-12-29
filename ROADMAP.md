@@ -1,6 +1,6 @@
 # Warmth Roadmap
 
-Last updated: 2026-12-25 (`main` @ `b34d29f`)
+Last updated: 2026-12-28 (v1.0.0)
 
 ## Current Assessment
 
@@ -10,7 +10,7 @@ Last updated: 2026-12-25 (`main` @ `b34d29f`)
   - Node/Stripe license server (`server/app.js`)
   - Static Next.js site (`web/`)
 - **Strengths:** Near-zero dependencies (no SwiftPM packages; only `stripe` on the server), macOS + Ubuntu CI (`.github/workflows/ci.yml`), and automated contract checks for live-drag (`scripts/check-live-drag.py`), URL allowlisting, secrets, and end-to-end checkout (`server/prove.js`).
-- **Launch gaps:** `swift/Info.plist` is still `0.4.0-alpha.1` (build `1`), `make package` signs but does not notarize or build a DMG, there is no tag-triggered release workflow or Homebrew tap, and production hosting/backups for `licenses.json` are not automated.
+- **Launch gaps:** Apple Developer ID signing/notarization (v1.0 ships ad-hoc signed), switching the Railway license server from Stripe Test to Live keys plus automated `/data/licenses.json` backups, and a Homebrew cask.
 - **Maintainability hotspots:** Four files hold ~38% of the codebase — `server/app.js` (2,247 LOC), `Warmth.m` (2,047 LOC), `swift/Settings.swift` (1,955 LOC), and `swift/MenuPanel.swift` (1,588 LOC).
 - **Product constraints:** Evening Ramp activates only on macOS Custom schedules (Sunset to Sunrise is untouched), and builds target `arm64` + macOS 15.0+ only (`Makefile`).
 
@@ -23,7 +23,7 @@ Assuming a `Developer ID Application` certificate and server hosting are ready.
 - [x] **Add notarization & release packaging.** `make package` in `Makefile` now builds and verifies `dist/Warmth.dmg` (with `Applications` symlink), `dist/Warmth.zip`, and `dist/SHA256SUMS.txt`, with `SIGN_IDENTITY` + `NOTARY_PROFILE` ready for `notarytool`/`stapler` once a Developer ID cert is enrolled.
 - [ ] **Deploy and verify the license server.** Host `server/Dockerfile` with persistent `/data`, configure live Stripe webhook + `WARMTH_TRUST_PROXY`, add daily encrypted backup of `/data/licenses.json`, and run `scripts/prove-test-purchase.sh` against staging.
 - [x] **Wire production site & links.** Deployed `web/` to `https://warmth.jrmolina.workers.dev` with `NEXT_PUBLIC_PRO_PRICE="$20"` (swap in a custom domain later if desired).
-- [ ] **Cut `1.0.0` release.** Bump `CFBundleShortVersionString` and `CFBundleVersion` in `swift/Info.plist`, build with `make package LICENSE_SERVER=... SIGN_IDENTITY="Developer ID Application: ..."`, publish the GitHub Release, and smoke-test install on a clean Mac.
+- [x] **Cut `1.0.0` release.** Bumped `swift/Info.plist` to `1.0.0` (build `2`); pushing tag `v1.0.0` runs `.github/workflows/release.yml` to package, verify, and publish `Warmth.dmg`, `Warmth.zip`, and `SHA256SUMS.txt`.
 - [ ] **Publish Homebrew cask/formula.** Add a `brew install --cask warmth` tap pointing to the notarized GitHub Release archive and SHA-256.
 
 ---
