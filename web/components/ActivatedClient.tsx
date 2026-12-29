@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useSyncExternalStore } from "react";
+import { FirstLaunchGuide } from "@/components/FirstLaunchGuide";
 import { DOWNLOAD_URL, SUPPORT_EMAIL, SUPPORT_MAILTO } from "@/lib/links";
 
 function subscribeHash(callback: () => void) {
@@ -115,6 +116,14 @@ export function ActivatedClient() {
             in Terminal.
           </p>
         </div>
+
+        <details className="rounded-2xl border border-black/8 bg-black/[0.02] px-5 py-4 dark:border-white/10 dark:bg-white/[0.04]">
+          <summary className="cursor-pointer select-none text-xs font-medium text-[#1d1d1f] dark:text-white">
+            Installing Warmth for the first time? Approve once in Privacy &amp;
+            Security
+          </summary>
+          <FirstLaunchGuide compact />
+        </details>
 
         <p className="text-xs text-black/50 dark:text-white/50">
           Keep your Stripe receipt email. Need help activating? Email{" "}

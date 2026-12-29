@@ -36,3 +36,7 @@ export const LICENSE_SERVER_ORIGIN = safeHttpsOrigin(
 export const WEB_CHECKOUT_URL = LICENSE_SERVER_ORIGIN
   ? `${LICENSE_SERVER_ORIGIN}/web-checkout`
   : "";
+export const PRIVACY_SECURITY_SETTINGS_URL =
+  "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension";
+export const QUARANTINE_COMMAND =
+  "xattr -dr com.apple.quarantine /Applications/Warmth.app";

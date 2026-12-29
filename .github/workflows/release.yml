@@ -121,11 +121,13 @@ jobs:
             echo ""
             echo "1. Download \`Warmth.dmg\` (macOS 15.0+, Apple Silicon) and drag **Warmth.app** into \`/Applications\`."
             if [ -z "${NOTARY_PROFILE:-}" ]; then
-              echo "2. This build is ad-hoc signed. Remove quarantine once in Terminal before first launch:"
+              echo '2. Open **Warmth.app** once and dismiss the macOS unverified-app prompt, then open **System Settings → Privacy & Security → Security** and click **Open Anyway** next to `"Warmth.app" was blocked` (confirm with your password or Touch ID). You can also jump straight to that pane from the [install guide](https://warmth.jrmolina.workers.dev/#install).'
               echo ""
-              echo '```sh'
-              echo "xattr -dr com.apple.quarantine /Applications/Warmth.app"
-              echo '```'
+              echo "   Terminal alternative:"
+              echo ""
+              echo '   ```sh'
+              echo "   xattr -dr com.apple.quarantine /Applications/Warmth.app"
+              echo '   ```'
             fi
             echo ""
             echo "## SHA-256 Checksums"

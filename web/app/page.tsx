@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { FirstLaunchGuide } from "@/components/FirstLaunchGuide";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { WarmthDemo } from "@/components/WarmthDemo";
 import {
@@ -31,6 +32,12 @@ export default function Home() {
               className="transition hover:text-[#1d1d1f] dark:hover:text-white"
             >
               Features
+            </a>
+            <a
+              href="#install"
+              className="transition hover:text-[#1d1d1f] dark:hover:text-white"
+            >
+              Install
             </a>
             <a
               href="#pro"
@@ -95,6 +102,15 @@ export default function Home() {
             <p className="mt-3 text-xs text-black/50 dark:text-white/50">
               Free forever for manual control. macOS 15+ (Apple Silicon). Zero
               account required.
+            </p>
+            <p className="mt-1.5 text-xs text-black/55 dark:text-white/55">
+              First launch on macOS?{" "}
+              <a
+                href="#install"
+                className="font-medium text-[#1d1d1f] underline underline-offset-2 transition hover:text-amber-600 dark:text-white dark:hover:text-amber-400"
+              >
+                Approve once in Privacy &amp; Security →
+              </a>
             </p>
           </div>
 
@@ -187,6 +203,24 @@ export default function Home() {
               </div>
             </div>
           </div>
+        </section>
+
+        {/* First-time macOS setup */}
+        <section
+          id="install"
+          className="border-t border-black/8 py-14 sm:py-20 dark:border-white/10"
+        >
+          <div className="mb-8">
+            <h2 className="text-2xl font-semibold tracking-tight sm:text-3xl">
+              First-time macOS setup
+            </h2>
+            <p className="mt-2 max-w-2xl text-sm text-black/60 sm:text-base dark:text-white/60">
+              Warmth is independently distributed without Apple notarization
+              yet, so macOS asks you to approve it once on first launch.
+            </p>
+          </div>
+
+          <FirstLaunchGuide />
         </section>
 
         {/* Free vs Pro */}
@@ -367,6 +401,23 @@ export default function Home() {
                 with your receipt and the output of{" "}
                 <code className="font-mono">warmth license id</code> from
                 your terminal.
+              </p>
+            </div>
+            <div className="rounded-2xl border border-black/8 bg-white p-5 dark:border-white/10 dark:bg-[#2c2c2e] md:col-span-2">
+              <h3 className="text-sm font-semibold">
+                Why does macOS say it cannot verify Warmth.app?
+              </h3>
+              <p className="mt-1.5 text-sm leading-relaxed text-black/60 dark:text-white/60">
+                Warmth is currently ad-hoc signed rather than Apple-notarized,
+                so macOS Gatekeeper blocks the first launch by default. Approve
+                it once in{" "}
+                <a
+                  href="#install"
+                  className="font-medium text-[#1d1d1f] underline underline-offset-2 dark:text-white"
+                >
+                  System Settings → Privacy &amp; Security
+                </a>{" "}
+                and Warmth opens normally from then on.
               </p>
             </div>
           </div>

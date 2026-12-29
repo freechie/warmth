@@ -4,6 +4,15 @@ Set your screen warmth from the menu bar or CLI instead of digging through Syste
 
 Website: [warmth.jrmolina.workers.dev](https://warmth.jrmolina.workers.dev/) · Downloads: [GitHub Releases](https://github.com/freechie/warmth/releases/latest)
 
+## Install
+
+1. Download `Warmth.dmg` from [GitHub Releases](https://github.com/freechie/warmth/releases/latest) (macOS 15.0+, Apple Silicon) and drag **Warmth.app** into `/Applications`.
+2. Warmth is currently ad-hoc signed. Open **Warmth.app** once and dismiss the macOS unverified-app prompt, then open **System Settings → Privacy & Security → Security** and click **Open Anyway** next to `"Warmth.app" was blocked` (confirm with your password or Touch ID). You can also open that pane directly from the [install guide](https://warmth.jrmolina.workers.dev/#install).
+3. Terminal alternative:
+   ```sh
+   xattr -dr com.apple.quarantine /Applications/Warmth.app
+   ```
+
 ## Menu bar
 
 - **Color temperature** updates display warmth live as you drag.
@@ -55,11 +64,7 @@ To build release archives (`dist/Warmth.dmg`, `dist/Warmth.zip`, and `dist/SHA25
 make package LICENSE_SERVER=https://license.example.com
 ```
 
-Add `SIGN_IDENTITY="Developer ID Application: ..."` and `NOTARY_PROFILE=<profile>` when signing and notarizing with a Developer ID certificate. For ad-hoc signed GitHub Release downloads, remove quarantine once after dragging `Warmth.app` to `/Applications`:
-
-```sh
-xattr -dr com.apple.quarantine /Applications/Warmth.app
-```
+Add `SIGN_IDENTITY="Developer ID Application: ..."` and `NOTARY_PROFILE=<profile>` when signing and notarizing with a Developer ID certificate. For ad-hoc signed GitHub Release downloads, see [Install](#install) above.
 
 ## Support
 
