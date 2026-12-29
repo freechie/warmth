@@ -1,4 +1,5 @@
 import CWarmth
+import Foundation
 import os
 
 private let log = Logger(subsystem: WarmthConstants.bundleID, category: "ramp")
@@ -14,7 +15,7 @@ struct Minute: Equatable, Comparable {
 
   fileprivate init?(_ value: Int32) { self.init(Int(value)) }
 
-  fileprivate var c: Int32 { Int32(value) }
+  var c: Int32 { Int32(value) }
 
   static func < (a: Minute, b: Minute) -> Bool { a.value < b.value }
 }
@@ -31,7 +32,7 @@ struct ScheduleWindow: Equatable {
   func minutesUntilStart(from now: Minute) -> Int { Int(minutesBetween(now.c, start.c)) }
 }
 
-/// One Night Shift status read. `window` is nil unless mode == .custom.
+/// One Night Shift status read. `window` is nil when mode == .off.
 struct NightShiftStatus: Equatable {
   let mode: ScheduleMode
   let window: ScheduleWindow?
@@ -51,6 +52,13 @@ protocol RampHardware: AnyObject {
   func arm() -> Bool
   func licensed() -> Bool
   func minuteNow() -> Minute?
+  func isWeekendNow() -> Bool
+  func nowDate() -> Date
+}
+
+extension RampHardware {
+  func isWeekendNow() -> Bool { false }
+  func nowDate() -> Date { Date() }
 }
 
 /// Warmth moves from `fromValue` at `fromMinute` to max at `toMinute`.
@@ -92,10 +100,12 @@ enum RampPhase: Equatable {
   }
 }
 
-/// The saved max and Full at. `max` nil means no max saved yet.
+/// The saved max, Full at, optional weekend Full at, and optional sunset offset.
 struct RampSettings: Equatable {
   var max: Warmth?
   var fullAtClock: Minute?
+  var weekendFullAtClock: Minute? = nil
+  var sunsetOffsetMinutes: Int? = nil
 }
 
 /// Reset together when the schedule start changes.
@@ -128,7 +138,7 @@ func rampNoticeMessage(_ notice: RampNotice) -> RampNoticeMessage {
     return RampNoticeMessage(
       identifier: "warmth.ramp.error",
       title: "Warmth",
-      body: "Full at must be inside your Custom Night Shift schedule."
+      body: "Full at must be inside your Night Shift schedule."
     )
   case .couldNotSaveTime:
     return RampNoticeMessage(
@@ -177,6 +187,7 @@ final class RampEngine {
   private(set) var phase: RampPhase = .idle
   private(set) var settings: RampSettings
   private(set) var lastTickReading: WarmthReading?
+  private(set) var pausedUntil: Date?
   /// The strength this engine last wrote. A different reading is a manual change.
   private var applied: Int?
   private var tonight = Tonight()
@@ -196,23 +207,94 @@ final class RampEngine {
     self.notify = notify
     settings = RampSettings(
       max: files.readMax().flatMap(Warmth.init),
-      fullAtClock: files.readFullAt().flatMap(Minute.init)
+      fullAtClock: files.readFullAt().flatMap(Minute.init),
+      weekendFullAtClock: files.readWeekendFullAt().flatMap(Minute.init),
+      sunsetOffsetMinutes: files.readSunsetOffset()
     )
   }
 
   var isLicensed: Bool { hardware.licensed() }
 
+  func activePauseUntil() -> Date? {
+    activePauseUntil(now: hardware.nowDate())
+  }
+
+  private func activePauseUntil(now: Date) -> Date? {
+    guard let until = pausedUntil else { return nil }
+    if now < until { return until }
+    pausedUntil = nil
+    return nil
+  }
+
+  func pause(for kind: RampPauseKind) {
+    guard isLicensed else { return }
+    let now = hardware.nowDate()
+    let window = activeSchedule(hardware.nightShift())
+    pausedUntil = nextRampUnpauseDate(kind: kind, window: window, now: now)
+    clear()
+  }
+
+  func resumePause() {
+    pausedUntil = nil
+  }
+
+  @discardableResult
+  func setWeekendFullAt(_ minute: Int?) -> Bool {
+    guard isLicensed else { return false }
+    if let minute {
+      guard let clock = Minute(minute), files.writeWeekendFullAt(minute) else { return false }
+      settings.weekendFullAtClock = clock
+    } else {
+      guard files.writeWeekendFullAt(nil) else { return false }
+      settings.weekendFullAtClock = nil
+    }
+    if hardware.isWeekendNow() {
+      tonight.fullAt = nil
+      retargetIfActive()
+    }
+    return true
+  }
+
+  @discardableResult
+  func setSunsetOffset(_ minutes: Int?) -> Bool {
+    guard isLicensed else { return false }
+    if let minutes {
+      guard (15...480).contains(minutes), files.writeSunsetOffset(minutes) else { return false }
+      settings.sunsetOffsetMinutes = minutes
+    } else {
+      guard files.writeSunsetOffset(nil) else { return false }
+      settings.sunsetOffsetMinutes = nil
+    }
+    if hardware.nightShift()?.mode == .sunsetToSunrise {
+      tonight.fullAt = nil
+      retargetIfActive()
+    }
+    return true
+  }
+
+  private func retargetIfActive() {
+    guard activePauseUntil(now: hardware.nowDate()) == nil else { return }
+    guard let scheduled = scheduledNow(), scheduled.status.enabled,
+      scheduled.window.contains(scheduled.now), phase != .idle, phase != .suspended
+    else { return }
+    syncSchedule(scheduled.window)
+    ensureFullAt(scheduled.status, window: scheduled.window, now: scheduled.now)
+    retarget(scheduled.now, from: hardware.strength() ?? applied ?? maxValue, end: scheduled.window.end)
+  }
+
   private var maxValue: Int { settings.max?.percent ?? Self.unsetMax }
 
-  /// Four-field status for nightshiftd.sock. Unset max is -1.
+  /// Four-field status for warmthd.sock. Unset max is -1.
   func statusWire() -> (now: Int, max: Int, state: String, full: Int)? {
     guard let nowStrength = hardware.strength(), let status = hardware.nightShift() else {
       return nil
     }
     let max = settings.max?.percent ?? -1
     let minute = hardware.minuteNow()
-    let state = statusWireState(enabled: status.enabled, phase: status.mode == .custom ? phase : .idle, now: minute)
-    let full = status.mode == .custom && status.window != nil
+    let hasWindow = activeSchedule(status) != nil
+    let paused = activePauseUntil(now: hardware.nowDate()) != nil
+    let state = statusWireState(enabled: status.enabled, phase: hasWindow ? phase : .idle, now: minute, paused: paused)
+    let full = hasWindow
       ? (shownFullAt(status: status, now: minute) ?? -1)
       : -1
     return (nowStrength, max, state, full)
@@ -224,32 +306,35 @@ final class RampEngine {
   /// wins. Before the evening chooses, this is 8 hours from now, or the
   /// schedule's end when that is sooner. Nothing here is written.
   func shownFullAt() -> Int? {
-    guard let now = hardware.minuteNow() else { return settings.fullAtClock?.value }
+    guard let now = hardware.minuteNow() else { return activeSavedClock()?.value }
     return shownFullAt(status: hardware.nightShift(), now: now)
   }
 
   /// Full at from a status the caller already read. Does not read Night Shift again.
   func shownFullAt(status: NightShiftStatus?, now: Minute?) -> Int? {
-    if let now, let status, status.mode == .custom, let window = status.window {
+    if let now, let status, let window = activeSchedule(status) {
+      if status.mode == .sunsetToSunrise, let offset = settings.sunsetOffsetMinutes {
+        return sunsetOffsetFullAt(window: window, offsetMinutes: offset).value
+      }
       if let chosen = tonight.fullAt { return chosen.value }
-      let saved = Int32(settings.fullAtClock?.value ?? -1)
+      let saved = Int32(savedFullAtClock(for: status, window: window)?.value ?? -1)
       let minute = Int(nsDefaultFullAt(window.start.c, window.end.c, saved, now.c))
       if minute >= 0 { return minute }
     }
-    return settings.fullAtClock?.value
+    return activeSavedClock()?.value
   }
 
-  /// Socket `max`: save always; retarget when inside an enabled Custom window or active early ramp.
+  /// Socket `max`: save always; retarget when inside an enabled schedule window or active early ramp.
   /// Unlike the menu Max slider, a lower max outside the evening does not cap warmth.
   @discardableResult
   func setMaxFromCommand(_ percent: Int) -> MaxOutcome {
     guard isLicensed else { return .locked }
     guard (1...100).contains(percent) else { return .invalid }
     guard rememberMax(percent) else { return .saveFailed }
-    if let scheduled = customNow(), scheduled.status.enabled {
+    if activePauseUntil(now: hardware.nowDate()) == nil, let scheduled = scheduledNow(), scheduled.status.enabled {
       if scheduled.window.contains(scheduled.now) {
         syncSchedule(scheduled.window)
-        ensureFullAt(scheduled.window, now: scheduled.now)
+        ensureFullAt(scheduled.status, window: scheduled.window, now: scheduled.now)
         retarget(scheduled.now, from: hardware.strength() ?? applied ?? percent, end: scheduled.window.end)
         return .retargeted
       }
@@ -262,13 +347,13 @@ final class RampEngine {
     return .saved
   }
 
-  /// Socket `ramp`: save Full at even when the schedule is Off or Sunset, and
-  /// leave strength alone then. Custom paths match setFullAt.
+  /// Socket `ramp`: save Full at even when the schedule is Off, and
+  /// leave strength alone then. Active schedule paths match setFullAt.
   @discardableResult
   func setFullAtFromCommand(_ minute: Int) -> FullAtOutcome {
     guard isLicensed else { return .locked }
     guard let clock = Minute(minute) else { return .invalid }
-    if customNow() == nil {
+    if scheduledNow() == nil {
       guard rememberFullAt(clock) else {
         notify(.couldNotSaveTime)
         return .saveFailed
@@ -290,7 +375,13 @@ final class RampEngine {
       applied = warmth.percent == 0 ? nil : stored
       return true
     }
-    let scheduled = customNow()
+    if activePauseUntil(now: hardware.nowDate()) != nil {
+      let targetMax = peak.map { Swift.max(warmth.percent, Swift.min($0, 100)) } ?? warmth.percent
+      if targetMax >= 1 { raiseMax(targetMax) }
+      applied = warmth.percent == 0 ? nil : stored
+      return true
+    }
+    let scheduled = scheduledNow()
     let inWindow = scheduled.map { $0.window.contains($0.now) } ?? false
     if warmth.percent == 0 {
       applied = nil
@@ -309,7 +400,7 @@ final class RampEngine {
     raiseMax(targetMax)
     if let scheduled, inWindow {
       syncSchedule(scheduled.window)
-      ensureFullAt(scheduled.window, now: scheduled.now)
+      ensureFullAt(scheduled.status, window: scheduled.window, now: scheduled.now)
       retarget(scheduled.now, from: stored, end: scheduled.window.end)
     } else if case .early = phase, let scheduled {
       syncSchedule(scheduled.window)
@@ -329,9 +420,13 @@ final class RampEngine {
       if phase != .idle { clear() }
       return
     }
-    guard status.mode == .custom, let window = status.window else {
+    if activePauseUntil(now: hardware.nowDate()) != nil {
+      lastTickReading = reading(strength: hardware.strength(), enabled: status.enabled)
+      return
+    }
+    guard let window = activeSchedule(status) else {
       if !loggedSchedule {
-        log.info("evening ramp needs a Custom Night Shift schedule")
+        log.info("evening ramp needs a Night Shift schedule")
         loggedSchedule = true
       }
       clear()
@@ -348,7 +443,7 @@ final class RampEngine {
     }
 
     if !window.contains(now) {
-      if case .early(let glide) = phase, settings.fullAtClock != nil {
+      if case .early(let glide) = phase, savedFullAtClock(for: status, window: window) != nil {
         guard status.enabled else {
           phase = .suspended
           applied = nil
@@ -388,7 +483,7 @@ final class RampEngine {
     tonight.armedStart = nil
     tonight.preArmStrength = nil
     if scheduleChanged, applied != nil, phase == .idle, settings.max != nil {
-      ensureFullAt(window, now: now)
+      ensureFullAt(status, window: window, now: now)
       retarget(now, from: current, end: window.end)
       lastTickReading = reading(strength: applied ?? current, enabled: true)
       return
@@ -409,12 +504,12 @@ final class RampEngine {
       if phase == .suspended {
         raiseMax(current)
       }
-      ensureFullAt(window, now: now)
+      ensureFullAt(status, window: window, now: now)
       retarget(now, from: current, end: window.end)
       lastTickReading = reading(strength: applied ?? current, enabled: true)
       return
     }
-    if phase == .idle { beginEvening(window, now: now) }
+    if phase == .idle { beginEvening(status, window: window, now: now) }
     guard let glide = phase.glide else {
       lastTickReading = reading(strength: current, enabled: true)
       return
@@ -429,10 +524,10 @@ final class RampEngine {
     guard isLicensed else { return .locked }
     guard (1...100).contains(percent) else { return .invalid }
     guard rememberMax(percent) else { return .saveFailed }
-    if let scheduled = customNow(), scheduled.status.enabled {
+    if activePauseUntil(now: hardware.nowDate()) == nil, let scheduled = scheduledNow(), scheduled.status.enabled {
       if scheduled.window.contains(scheduled.now) {
         syncSchedule(scheduled.window)
-        ensureFullAt(scheduled.window, now: scheduled.now)
+        ensureFullAt(scheduled.status, window: scheduled.window, now: scheduled.now)
         // Glides to a lower max instead of jumping.
         retarget(scheduled.now, from: hardware.strength() ?? applied ?? percent, end: scheduled.window.end)
         return .retargeted
@@ -453,18 +548,26 @@ final class RampEngine {
     return .saved
   }
 
-  /// The Full at picker. Custom only (#37), unlike the daemon.
+  /// The Full at picker. Works on Custom and Sunset to Sunrise schedules.
   @discardableResult
   func setFullAt(_ minute: Int) -> FullAtOutcome {
     guard isLicensed else { return .locked }
     guard let clock = Minute(minute) else { return .invalid }
-    guard let scheduled = customNow() else { return .needsCustomSchedule }
+    guard let scheduled = scheduledNow() else { return .needsCustomSchedule }
     let (status, window, now) = (scheduled.status, scheduled.window, scheduled.now)
+    if status.mode == .sunsetToSunrise, settings.sunsetOffsetMinutes != nil {
+      settings.sunsetOffsetMinutes = nil
+      _ = files.writeSunsetOffset(nil)
+    }
 
     if !window.contains(now), window.isAhead(of: now, clock: clock) {
       guard rememberFullAt(clock) else {
         notify(.couldNotSaveTime)
         return .saveFailed
+      }
+      guard activePauseUntil(now: hardware.nowDate()) == nil else {
+        tonight.fullAt = nil
+        return .saved
       }
       let current = hardware.strength() ?? applied ?? 0
       let adoptCandidate: Int
@@ -505,7 +608,7 @@ final class RampEngine {
       notify(.couldNotSaveTime)
       return .saveFailed
     }
-    guard window.contains(now), status.enabled else {
+    guard activePauseUntil(now: hardware.nowDate()) == nil, window.contains(now), status.enabled else {
       if case .early = phase {
         phase = .idle
         applied = nil
@@ -549,7 +652,10 @@ final class RampEngine {
       if phase != .idle { clear() }
       return
     }
-    guard let scheduled = customNow() else {
+    if activePauseUntil(now: hardware.nowDate()) != nil {
+      return
+    }
+    guard let scheduled = scheduledNow() else {
       tonight.armedStart = nil
       tonight.preArmStrength = nil
       clear()
@@ -569,7 +675,7 @@ final class RampEngine {
         tonight.preArmStrength = nil
       }
       if case .early(let glide) = phase,
-        let clock = settings.fullAtClock,
+        let clock = savedFullAtClock(for: scheduled.status, window: scheduled.window),
         scheduled.status.enabled
       {
         if scheduled.window.isAhead(of: scheduled.now, clock: clock) {
@@ -616,7 +722,7 @@ final class RampEngine {
     if settings.max != nil, let current = hardware.strength() ?? applied {
       tonight.armedStart = nil
       tonight.preArmStrength = nil
-      ensureFullAt(scheduled.window, now: scheduled.now)
+      ensureFullAt(scheduled.status, window: scheduled.window, now: scheduled.now)
       retarget(
         scheduled.now,
         from: Swift.max(current, 1),
@@ -645,11 +751,32 @@ final class RampEngine {
     tonight.fullAt = nil
   }
 
-  private func customNow() -> (status: NightShiftStatus, window: ScheduleWindow, now: Minute)? {
+  private func activeSchedule(_ status: NightShiftStatus?) -> ScheduleWindow? {
+    guard let status, status.mode == .custom || status.mode == .sunsetToSunrise else {
+      return nil
+    }
+    return status.window
+  }
+
+  private func scheduledNow() -> (status: NightShiftStatus, window: ScheduleWindow, now: Minute)? {
     guard let now = hardware.minuteNow(), let status = hardware.nightShift(),
-      status.mode == .custom, let window = status.window
+      let window = activeSchedule(status)
     else { return nil }
     return (status, window, now)
+  }
+
+  private func activeSavedClock() -> Minute? {
+    if hardware.isWeekendNow(), let weekend = settings.weekendFullAtClock {
+      return weekend
+    }
+    return settings.fullAtClock
+  }
+
+  private func savedFullAtClock(for status: NightShiftStatus, window: ScheduleWindow) -> Minute? {
+    if status.mode == .sunsetToSunrise, let offset = settings.sunsetOffsetMinutes {
+      return sunsetOffsetFullAt(window: window, offsetMinutes: offset)
+    }
+    return activeSavedClock()
   }
 
   private func retarget(
@@ -701,16 +828,16 @@ final class RampEngine {
     if applied != nil { announce(now) }
   }
 
-  private func beginEvening(_ window: ScheduleWindow, now: Minute) {
+  private func beginEvening(_ status: NightShiftStatus, window: ScheduleWindow, now: Minute) {
     guard settings.max != nil else { return }
-    ensureFullAt(window, now: now)
+    ensureFullAt(status, window: window, now: now)
     guard let fullAt = tonight.fullAt else { return }
     phase = .gliding(Glide(from: window.start, value: 1, to: fullAt))
   }
 
-  private func ensureFullAt(_ window: ScheduleWindow, now: Minute) {
+  private func ensureFullAt(_ status: NightShiftStatus, window: ScheduleWindow, now: Minute) {
     guard tonight.fullAt == nil else { return }
-    let saved = Int32(settings.fullAtClock?.value ?? -1)
+    let saved = Int32(savedFullAtClock(for: status, window: window)?.value ?? -1)
     tonight.fullAt = Minute(nsDefaultFullAt(window.start.c, window.end.c, saved, now.c))
   }
 

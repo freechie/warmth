@@ -2060,5 +2060,106 @@ await check("POST /telemetry records daily anonymous counts and rejects unknown 
   assert.equal(summary.os_major["26"], 2);
 });
 
+await check("SQLite store auto-migrates sibling licenses.json and persists ACID license operations", async () => {
+  const kept = process.env.WARMTH_LICENSE_STORE;
+  const sqDir = mkdtempSync(join(work, "sqlite-mig-"));
+  const legacyJson = join(sqDir, "licenses.json");
+  const sqPath = join(sqDir, "licenses.sqlite");
+  const SQ1 = "e0000000-0000-4000-8000-000000000001";
+  const SQ2 = "e0000000-0000-4000-8000-000000000002";
+  const sq1Secret = secretFor(SQ1);
+  writeFileSync(
+    legacyJson,
+    JSON.stringify({
+      installs: {
+        [SQ1]: {
+          until: LIFETIME_UNTIL,
+          active: true,
+          token: signRamp(SQ1, LIFETIME_UNTIL),
+          secret_hash: app.secretHash(sq1Secret),
+          secret_source: "purchase",
+        },
+      },
+      events: { evt_legacy_1: 1_800_000_000 },
+    }),
+  );
+  try {
+    process.env.WARMTH_LICENSE_STORE = sqPath;
+    assert.equal(app.isSqliteStore(sqPath), true);
+    const migrated = app.licenseFor(SQ1);
+    assert.equal(migrated?.until, LIFETIME_UNTIL);
+    assert.equal(migrated?.active, true);
+    assert.equal(app.eventSeen("evt_legacy_1"), true);
+    assert.equal(existsSync(sqPath), true);
+
+    const granted = app.grantLicense(SQ2, "2028-12-31");
+    assert.equal(granted.until, "2028-12-31");
+    assert.equal((await license(SQ2, granted.secret)).status, 200);
+    assert.equal((await license(SQ1, sq1Secret)).status, 200);
+  } finally {
+    app.closeSqliteStore(sqPath);
+    process.env.WARMTH_LICENSE_STORE = kept;
+  }
+});
+
+await check("daily encrypted backups encrypt with AES-256-GCM, reject tampering, prune old files, and restore cleanly", async () => {
+  const keptStore = process.env.WARMTH_LICENSE_STORE;
+  const keptKey = process.env.WARMTH_BACKUP_KEY;
+  const keptDir = process.env.WARMTH_BACKUP_DIR;
+  const bkWork = mkdtempSync(join(work, "backup-"));
+  const bkStore = join(bkWork, "licenses.sqlite");
+  const bkDir = join(bkWork, "backups");
+  const key = app.generateBackupKey();
+  const wrongKey = app.generateBackupKey();
+  const BK1 = "f0000000-0000-4000-8000-000000000001";
+  try {
+    process.env.WARMTH_LICENSE_STORE = bkStore;
+    process.env.WARMTH_BACKUP_KEY = key;
+    process.env.WARMTH_BACKUP_DIR = bkDir;
+
+    const granted = app.grantLicense(BK1, "2029-01-01");
+    const created1 = await app.createEncryptedBackup({ day: "2026-12-26", retentionDays: 2, pushOffsite: false });
+    const created2 = await app.createEncryptedBackup({ day: "2026-12-27", retentionDays: 2, pushOffsite: false });
+    const created3 = await app.createEncryptedBackup({ day: "2026-12-28", retentionDays: 2, pushOffsite: false });
+    assert.equal(created3.installs, 1);
+    assert.equal(created3.pruned, 1);
+    assert.equal(existsSync(created1.path), false, "oldest backup pruned beyond retention");
+    assert.equal(existsSync(created2.path), true);
+    assert.equal(existsSync(created3.path), true);
+
+    // Ciphertext must not leak plaintext install ID.
+    const cipherBuf = readFileSync(created3.path);
+    assert.equal(cipherBuf.toString("latin1").includes(BK1), false, "encrypted backup hides install ID");
+
+    // Verify succeeds with right key and fails with wrong key or tampered bytes.
+    const verified = app.verifyEncryptedBackup(created3.path, { key });
+    assert.equal(verified.installs, 1);
+    assert.equal(verified.store_kind, "sqlite");
+    assert.throws(() => app.verifyEncryptedBackup(created3.path, { key: wrongKey }), /wrong key or tampered/);
+    const tamperedPath = join(bkWork, "tampered.wmbak");
+    const tampered = Buffer.from(cipherBuf);
+    tampered[tampered.length - 1] ^= 0xff;
+    writeFileSync(tamperedPath, tampered);
+    assert.throws(() => app.verifyEncryptedBackup(tamperedPath, { key }), /wrong key or tampered/);
+
+    // Restore refuses non-empty live store without --force, succeeds with --force or fresh store.
+    assert.throws(() => app.restoreEncryptedBackup(created3.path, { key, force: false }), /--force/);
+
+    const freshStore = join(bkWork, "restored.sqlite");
+    process.env.WARMTH_LICENSE_STORE = freshStore;
+    const restored = app.restoreEncryptedBackup(created3.path, { key, force: false });
+    assert.equal(restored.installs, 1);
+    assert.equal((await license(BK1, granted.secret)).status, 200);
+    app.closeSqliteStore(freshStore);
+  } finally {
+    app.closeSqliteStore(bkStore);
+    process.env.WARMTH_LICENSE_STORE = keptStore;
+    if (keptKey === undefined) delete process.env.WARMTH_BACKUP_KEY;
+    else process.env.WARMTH_BACKUP_KEY = keptKey;
+    if (keptDir === undefined) delete process.env.WARMTH_BACKUP_DIR;
+    else process.env.WARMTH_BACKUP_DIR = keptDir;
+  }
+});
+
 server.close();
 console.log(`server ok (${passed} checks)`);

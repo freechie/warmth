@@ -192,6 +192,11 @@ final class MenuPanel: NSView {
   private let rampDisclosure: DisclosureBody
   private let fullName = NSTextField(labelWithString: "Full at")
   private let fullPicker = NSDatePicker()
+  private let pauseLabel = NSTextField(labelWithString: "Pause")
+  private let pauseHourButton = NSButton(title: "1 hr", target: nil, action: nil)
+  private let pauseTomorrowButton = NSButton(title: "Tomorrow", target: nil, action: nil)
+  private let resumeButton = NSButton(title: "Resume", target: nil, action: nil)
+  private var pauseRow: NSStackView?
   private let appearanceHeader: SectionHeader
   private let appearanceBody = NSStackView()
   private let appearanceDisclosure: DisclosureBody
@@ -296,6 +301,20 @@ final class MenuPanel: NSView {
     configureClock(turnOnPicker, label: "Turn On", action: #selector(customHoursChanged(_:)))
     configureClock(turnOffPicker, label: "Turn Off", action: #selector(customHoursChanged(_:)))
 
+    for (btn, sel, acc) in [
+      (pauseHourButton, #selector(pauseOneHourClicked(_:)), "Pause ramp for 1 hour"),
+      (pauseTomorrowButton, #selector(pauseTomorrowClicked(_:)), "Pause ramp until tomorrow"),
+      (resumeButton, #selector(resumePauseClicked(_:)), "Resume ramp"),
+    ] {
+      btn.bezelStyle = .rounded
+      btn.controlSize = .small
+      btn.target = self
+      btn.action = sel
+      btn.setAccessibilityLabel(acc)
+      btn.setContentHuggingPriority(.required, for: .horizontal)
+    }
+    resumeButton.bezelColor = .controlAccentColor
+
     darkButton.target = self
     darkButton.action = #selector(darkClicked(_:))
     toneButton.target = self
@@ -361,7 +380,22 @@ final class MenuPanel: NSView {
     fullRow.spacing = 8
     fullRow.translatesAutoresizingMaskIntoConstraints = false
     fullRow.widthAnchor.constraint(equalToConstant: MenuLayout.content).isActive = true
-    fillStack(rampBody, views: [maxRow, fullRow], spacing: 8)
+
+    pauseLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize, weight: .medium)
+    pauseLabel.textColor = .secondaryLabelColor
+    pauseLabel.lineBreakMode = .byTruncatingTail
+    pauseLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
+    pauseLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    let pauseBar = NSStackView(views: [pauseLabel, pauseHourButton, pauseTomorrowButton, resumeButton])
+    pauseBar.orientation = .horizontal
+    pauseBar.alignment = .centerY
+    pauseBar.spacing = 6
+    pauseBar.detachesHiddenViews = true
+    pauseBar.translatesAutoresizingMaskIntoConstraints = false
+    pauseBar.widthAnchor.constraint(equalToConstant: MenuLayout.content).isActive = true
+    pauseRow = pauseBar
+
+    fillStack(rampBody, views: [maxRow, fullRow, pauseBar], spacing: 8)
     rampBody.edgeInsets = NSEdgeInsets(top: 8, left: 0, bottom: 2, right: 0)
     rampBody.setCustomSpacing(10, after: maxRow)
     let ramp = verticalStack([rampHeader, rampDisclosure], spacing: 0)
@@ -428,7 +462,17 @@ final class MenuPanel: NSView {
       detail: hoursDetail(snapshot.customHours),
       hoursOpen: hoursOpen
     )
-    sunsetRow.show(selected: snapshot.schedule == .sunsetToSunrise, detail: "", hoursOpen: false)
+    let sunDetail: String
+    if let sun = snapshot.sunWindow,
+      let from = clockString(sun.start.c),
+      let to = clockString(sun.end.c),
+      !from.isEmpty, !to.isEmpty
+    {
+      sunDetail = "\(from) – \(to)"
+    } else {
+      sunDetail = ""
+    }
+    sunsetRow.show(selected: snapshot.schedule == .sunsetToSunrise, detail: sunDetail, hoursOpen: false)
     showClock(turnOnPicker, minute: snapshot.customHours?.from ?? 22 * 60)
     showClock(turnOffPicker, minute: snapshot.customHours?.to ?? 7 * 60)
     syncCustomHours(open: hoursOpen)
@@ -456,6 +500,26 @@ final class MenuPanel: NSView {
     if pickerMinute(of: fullPicker.dateValue) != shown, let date = pickerDate(minute: shown) {
       fullPicker.dateValue = date
     }
+
+    let showPause = controls.fullAtEnabled
+    pauseRow?.isHidden = !showPause
+    if showPause {
+      if let until = snapshot.pausedUntil {
+        let clock = clockString(Int32(minute(of: until))) ?? "later"
+        pauseLabel.stringValue = "Paused until \(clock)"
+        pauseLabel.textColor = .controlAccentColor
+        pauseHourButton.isHidden = true
+        pauseTomorrowButton.isHidden = true
+        resumeButton.isHidden = false
+      } else {
+        pauseLabel.stringValue = "Pause ramp"
+        pauseLabel.textColor = .secondaryLabelColor
+        pauseHourButton.isHidden = false
+        pauseTomorrowButton.isHidden = false
+        resumeButton.isHidden = true
+      }
+    }
+    rampDisclosure.fitToContent()
   }
 
   private func showAppearance(_ snapshot: MenuSnapshot) {
@@ -786,6 +850,21 @@ final class MenuPanel: NSView {
   @objc private func fullAtChanged(_ sender: NSDatePicker) {
     guard !rendering else { return }
     onIntent(.setFullAt(pickerMinute(of: sender.dateValue)))
+  }
+
+  @objc private func pauseOneHourClicked(_ sender: NSButton) {
+    guard !rendering else { return }
+    onIntent(.pauseRamp(.oneHour))
+  }
+
+  @objc private func pauseTomorrowClicked(_ sender: NSButton) {
+    guard !rendering else { return }
+    onIntent(.pauseRamp(.untilTomorrow))
+  }
+
+  @objc private func resumePauseClicked(_ sender: NSButton) {
+    guard !rendering else { return }
+    onIntent(.resumeRamp)
   }
 
   @objc private func customHoursChanged(_ sender: NSDatePicker) {

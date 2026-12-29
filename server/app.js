@@ -64,7 +64,24 @@ export {
   useClockForTests,
   utcDate,
 } from "./lib/tokens.js";
-export { alertsFile, flushAlerts, listAlerts } from "./lib/store.js";
+export {
+  alertsFile,
+  closeAllSqliteStores,
+  closeSqliteStore,
+  flushAlerts,
+  isSqliteStore,
+  listAlerts,
+} from "./lib/store.js";
+export {
+  backupDir,
+  createEncryptedBackup,
+  decryptBackupBuffer,
+  encryptBackupBuffer,
+  generateBackupKey,
+  restoreEncryptedBackup,
+  startDailyBackupScheduler,
+  verifyEncryptedBackup,
+} from "./lib/backup.js";
 export {
   readTelemetry,
   summarizeTelemetry,

@@ -21,8 +21,9 @@ func statusWireLine(now: Int, max: Int, state: String, full: Int) -> String {
   "\(now) \(max) \(state) \(full)"
 }
 
-func statusWireState(enabled: Bool, phase: RampPhase, now: Minute?) -> String {
+func statusWireState(enabled: Bool, phase: RampPhase, now: Minute?, paused: Bool = false) -> String {
   guard enabled else { return "off" }
+  if paused { return "paused" }
   guard let glide = phase.glide, let now else { return "idle" }
   return glide.stage(at: now) >= 3 ? "holding" : "ramping"
 }

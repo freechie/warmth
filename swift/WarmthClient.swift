@@ -8,6 +8,8 @@ final class WarmthClient: WarmthSource {
   private let client: CBBlueLightClient
   // Last known enabled state. Lets stage skip getStatus (~1ms with setStrength) while on.
   private var liveOn = false
+  private var cachedSunDay: Int?
+  private var cachedSunWindow: ScheduleWindow?
 
   init?() {
     guard let client = makeClient() else { return nil }
@@ -79,11 +81,13 @@ final class WarmthClient: WarmthSource {
     let read = readStatus(client, &status)
     var stored = 0
     let strength = readStrength(client, &stored) ? stored : nil
+    let sun = readSunWindow()
     guard read else {
       return NightShiftScreen(
         warmth: reading(strength: strength, enabled: nil),
         schedule: .off,
         customHours: nil,
+        sunWindow: sun,
         status: nil
       )
     }
@@ -95,6 +99,7 @@ final class WarmthClient: WarmthSource {
         warmth: reading(strength: strength, enabled: enabled),
         schedule: .off,
         customHours: customHours,
+        sunWindow: sun,
         status: nil
       )
     }
@@ -102,7 +107,8 @@ final class WarmthClient: WarmthSource {
       warmth: reading(strength: strength, enabled: enabled),
       schedule: mode,
       customHours: customHours,
-      status: nightShiftStatus(mode: mode, enabled: enabled, hours: customHours)
+      sunWindow: sun,
+      status: nightShiftStatus(mode: mode, enabled: enabled, hours: customHours, sunWindow: sun)
     )
   }
 
@@ -113,10 +119,40 @@ final class WarmthClient: WarmthSource {
     )
   }
 
-  private func nightShiftStatus(mode: ScheduleMode, enabled: Bool, hours: CustomHours?) -> NightShiftStatus {
+  private func readSunWindow() -> ScheduleWindow {
+    let now = Date()
+    let day = menuCalendar().ordinality(of: .day, in: .year, for: now)
+    if let cachedSunWindow, cachedSunDay == day {
+      return cachedSunWindow
+    }
+    var sunset: Int32 = -1
+    var sunrise: Int32 = -1
+    let resolved: ScheduleWindow
+    if nsSwiftReadSunTimes(&sunset, &sunrise),
+      let start = Minute(Int(sunset)),
+      let end = Minute(Int(sunrise)),
+      start != end
+    {
+      resolved = ScheduleWindow(start: start, end: end)
+    } else {
+      resolved = SunCalculator.sunWindow(for: now)
+    }
+    cachedSunDay = day
+    cachedSunWindow = resolved
+    return resolved
+  }
+
+  private func nightShiftStatus(
+    mode: ScheduleMode,
+    enabled: Bool,
+    hours: CustomHours?,
+    sunWindow: ScheduleWindow? = nil
+  ) -> NightShiftStatus {
     var window: ScheduleWindow?
     if mode == .custom, let hours, let start = Minute(hours.from), let end = Minute(hours.to) {
       window = ScheduleWindow(start: start, end: end)
+    } else if mode == .sunsetToSunrise {
+      window = sunWindow ?? readSunWindow()
     }
     return NightShiftStatus(mode: mode, window: window, enabled: enabled)
   }
@@ -182,4 +218,8 @@ extension WarmthClient: RampHardware {
   func licensed() -> Bool { rampLicensed() }
 
   func minuteNow() -> Minute? { Minute(minute(of: Date())) }
+
+  func isWeekendNow() -> Bool { menuCalendar().isDateInWeekend(Date()) }
+
+  func nowDate() -> Date { Date() }
 }

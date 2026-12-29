@@ -26,20 +26,33 @@ struct CustomHours: Equatable {
   }
 }
 
+enum RampPauseKind: Equatable, Sendable {
+  case oneHour
+  case untilTomorrow
+}
+
 // One Night Shift status read, plus the strength read that goes with it.
 // The menu, the hours line, and Full at share it.
 struct NightShiftScreen: Equatable {
   var warmth: WarmthReading
   var schedule: ScheduleMode
   var customHours: CustomHours?
+  var sunWindow: ScheduleWindow? = nil
   var status: NightShiftStatus?
 }
 
-func scheduleHoursText(_ mode: ScheduleMode, hours: CustomHours?) -> String {
+func scheduleHoursText(_ mode: ScheduleMode, hours: CustomHours?, sunWindow: ScheduleWindow? = nil) -> String {
   if mode == .custom, let hours {
     return "\(clockString(Int32(hours.from)) ?? "") – \(clockString(Int32(hours.to)) ?? "")"
   }
   if mode == .sunsetToSunrise {
+    if let sunWindow,
+      let from = clockString(sunWindow.start.c),
+      let to = clockString(sunWindow.end.c),
+      !from.isEmpty, !to.isEmpty
+    {
+      return "\(from) – \(to)"
+    }
     return "Sunset – Sunrise"
   }
   return "—"
@@ -49,11 +62,15 @@ struct MenuSnapshot: Equatable {
   var warmth: WarmthReading
   var schedule: ScheduleMode
   var customHours: CustomHours?
+  var sunWindow: ScheduleWindow? = nil
   var darkModeOn: Bool
   var trueTone: Bool?
   var rampLicensed: Bool
   var maxPercent: Int
   var fullAtMinute: Int?
+  var weekendFullAtMinute: Int? = nil
+  var sunsetOffsetMinutes: Int? = nil
+  var pausedUntil: Date? = nil
   var collapsed: Set<MenuSection>
   var showWarmthInBar: Bool
 
@@ -61,11 +78,15 @@ struct MenuSnapshot: Equatable {
     warmth: .unavailable,
     schedule: .off,
     customHours: nil,
+    sunWindow: nil,
     darkModeOn: false,
     trueTone: nil,
     rampLicensed: false,
     maxPercent: 0,
     fullAtMinute: nil,
+    weekendFullAtMinute: nil,
+    sunsetOffsetMinutes: nil,
+    pausedUntil: nil,
     collapsed: [.appearance],
     showWarmthInBar: true
   )
@@ -83,6 +104,10 @@ enum MenuIntent: Equatable {
   case setCustomHours(from: Int, to: Int)
   case setMax(Int)
   case setFullAt(Int)
+  case setWeekendFullAt(Int?)
+  case setSunsetOffset(Int?)
+  case pauseRamp(RampPauseKind)
+  case resumeRamp
   case toggle(MenuSection)
   case setDarkMode(Bool)
   case setTrueTone(Bool)
@@ -337,7 +362,7 @@ struct RampControls: Equatable {
 func rampControls(licensed: Bool, schedule: ScheduleMode) -> RampControls {
   RampControls(
     maxEnabled: licensed,
-    fullAtEnabled: licensed && schedule == .custom,
+    fullAtEnabled: licensed && (schedule == .custom || schedule == .sunsetToSunrise),
     showsPro: !licensed
   )
 }
@@ -550,6 +575,8 @@ struct MenuFiles {
   var maxURL: URL
   var fullURL: URL
   var sectionsURL: URL
+  var weekendFullURL: URL? = nil
+  var sunsetOffsetURL: URL? = nil
   var legacyMaxURL: URL? = nil
   var legacyFullURL: URL? = nil
 
@@ -565,6 +592,8 @@ struct MenuFiles {
       maxURL: swift.appendingPathComponent("max"),
       fullURL: swift.appendingPathComponent("full"),
       sectionsURL: swift.appendingPathComponent("sections"),
+      weekendFullURL: swift.appendingPathComponent("weekend-full"),
+      sunsetOffsetURL: swift.appendingPathComponent("sunset-offset"),
       legacyMaxURL: previous.appendingPathComponent("max"),
       legacyFullURL: previous.appendingPathComponent("full")
     )
@@ -594,6 +623,36 @@ struct MenuFiles {
   func writeFullAt(_ minute: Int) -> Bool {
     guard (0..<1440).contains(minute) else { return false }
     return write(text: "\(minute)\n", to: fullURL)
+  }
+
+  func readWeekendFullAt() -> Int? {
+    guard let url = weekendFullURL else { return nil }
+    return readNumber(at: url, lo: 0, hi: 1439)
+  }
+
+  func writeWeekendFullAt(_ minute: Int?) -> Bool {
+    guard let url = weekendFullURL else { return true }
+    guard let minute else {
+      try? FileManager.default.removeItem(at: url)
+      return true
+    }
+    guard (0..<1440).contains(minute) else { return false }
+    return write(text: "\(minute)\n", to: url)
+  }
+
+  func readSunsetOffset() -> Int? {
+    guard let url = sunsetOffsetURL else { return nil }
+    return readNumber(at: url, lo: 15, hi: 480)
+  }
+
+  func writeSunsetOffset(_ minutes: Int?) -> Bool {
+    guard let url = sunsetOffsetURL else { return true }
+    guard let minutes else {
+      try? FileManager.default.removeItem(at: url)
+      return true
+    }
+    guard (15...480).contains(minutes) else { return false }
+    return write(text: "\(minutes)\n", to: url)
   }
 
   func readCollapsed() -> Set<MenuSection> {
@@ -690,11 +749,15 @@ final class MenuFacade {
       warmth: seen?.warmth ?? warmth.read(),
       schedule: seen?.schedule ?? schedule(),
       customHours: seen?.customHours ?? customWindow(),
+      sunWindow: seen?.sunWindow,
       darkModeOn: darkMode(),
       trueTone: trueTone(),
       rampLicensed: ramp.isLicensed,
       maxPercent: ramp.settings.max?.percent ?? 0,
       fullAtMinute: fullAt,
+      weekendFullAtMinute: ramp.settings.weekendFullAtClock?.value,
+      sunsetOffsetMinutes: ramp.settings.sunsetOffsetMinutes,
+      pausedUntil: ramp.activePauseUntil(),
       collapsed: collapsed,
       showWarmthInBar: showWarmthInBar
     )
@@ -838,6 +901,14 @@ final class MenuFacade {
       ramp.setMax(percent)
     case .setFullAt(let minute):
       ramp.setFullAt(minute)
+    case .setWeekendFullAt(let minute):
+      _ = ramp.setWeekendFullAt(minute)
+    case .setSunsetOffset(let minutes):
+      _ = ramp.setSunsetOffset(minutes)
+    case .pauseRamp(let kind):
+      ramp.pause(for: kind)
+    case .resumeRamp:
+      ramp.resumePause()
     case .toggle(let section):
       toggle(section)
     case .setDarkMode(let on):

@@ -136,7 +136,8 @@ check(menuHeaderTitle(rampLicensed: false) == "Warmth", "unlicensed menu header 
 check(menuHeaderTitle(rampLicensed: true) == "Warmth Pro", "licensed or trial menu header reads Warmth Pro")
 check(rampControls(licensed: false, schedule: .custom) == RampControls(maxEnabled: false, fullAtEnabled: false, showsPro: true), "an unlicensed ramp is locked and badged")
 check(rampControls(licensed: true, schedule: .off) == RampControls(maxEnabled: true, fullAtEnabled: false, showsPro: false), "a licensed Off schedule enables Max only")
-check(rampControls(licensed: true, schedule: .sunsetToSunrise) == RampControls(maxEnabled: true, fullAtEnabled: false, showsPro: false), "Sunset to Sunrise keeps Full at off")
+check(rampControls(licensed: true, schedule: .sunsetToSunrise) == RampControls(maxEnabled: true, fullAtEnabled: true, showsPro: false), "Sunset to Sunrise enables Full at when licensed")
+check(rampControls(licensed: true, schedule: .off) == RampControls(maxEnabled: true, fullAtEnabled: false, showsPro: false), "Off schedule keeps Full at disabled")
 check(rampControls(licensed: true, schedule: .custom) == RampControls(maxEnabled: true, fullAtEnabled: true, showsPro: false), "Custom enables Full at")
 
 check(maxSliderDisplay(saved: 40, warmth: .off) == MaxSliderDisplay(value: 40, text: "40%"), "a saved max is shown")
@@ -498,11 +499,19 @@ final class FakeHardware: RampHardware {
   var arms = 0
   var nightShiftReads = 0
 
+  var isWeekend = false
+  var fakeDate = Date(timeIntervalSince1970: 1_800_000_000)
+
   func nightShift() -> NightShiftStatus? {
     nightShiftReads += 1
-    let window = mode == .custom ? ScheduleWindow(start: Minute(start)!, end: Minute(end)!) : nil
+    let window = (mode == .custom || mode == .sunsetToSunrise)
+      ? ScheduleWindow(start: Minute(start)!, end: Minute(end)!)
+      : nil
     return NightShiftStatus(mode: mode, window: window, enabled: enabled)
   }
+
+  func isWeekendNow() -> Bool { isWeekend }
+  func nowDate() -> Date { fakeDate }
 
   func strength() -> Int? { current }
 
@@ -632,8 +641,10 @@ func rampTests() {
   check(ramp.setFullAt(23 * 60) == .saved && files.readFullAt() == 23 * 60, "23:00 at 8:00 is inside the schedule and saved")
   check(ramp.setFullAt(20 * 60) == .early && files.readFullAt() == 20 * 60, "20:00 at 8:00 comes before turn-on: early glide")
   if case .early = ramp.phase {} else { check(false, "Full at before turn-on is an early phase") }
+  hw.mode = .off
+  check(ramp.setFullAt(22 * 60) == .needsCustomSchedule && files.readFullAt() == 20 * 60, "Full at needs an active schedule")
   hw.mode = .sunsetToSunrise
-  check(ramp.setFullAt(22 * 60) == .needsCustomSchedule && files.readFullAt() == 20 * 60, "Full at needs a Custom schedule")
+  check(ramp.setFullAt(22 * 60) == .saved && files.readFullAt() == 22 * 60, "Full at saves on Sunset to Sunrise schedule")
   ramp.tick()
   hw.mode = .custom
   hw.now = 8 * 60
@@ -1762,6 +1773,84 @@ do {
       check(preview.contains("\"schedule\" : \"sunset\""), "preview includes schedule")
       check(!preview.contains("install_id") && !preview.contains("secret"), "preview never contains install_id or secret")
     }
+  }
+
+  do {
+    // Sunset-to-Sunrise solar calculator, offset target, weekend presets, and quick ramp pause.
+    let nyZone = TimeZone(identifier: "America/New_York")!
+    var cal = Calendar(identifier: .gregorian)
+    cal.timeZone = nyZone
+    let winter = cal.date(from: DateComponents(year: 2026, month: 12, day: 21, hour: 12))!
+    let summer = cal.date(from: DateComponents(year: 2026, month: 6, day: 21, hour: 12))!
+    let winterSun = SunCalculator.sunWindow(for: winter, timeZone: nyZone)
+    let summerSun = SunCalculator.sunWindow(for: summer, timeZone: nyZone)
+    check((16 * 60...18 * 60).contains(winterSun.start.value), "NYC winter sunset falls between 4 PM and 6 PM")
+    check((19 * 60 + 30...21 * 60).contains(summerSun.start.value), "NYC summer sunset falls between 7:30 PM and 9 PM")
+    check(winterSun.start.value < summerSun.start.value, "winter sunset is earlier than summer sunset")
+
+    let sampleSun = ScheduleWindow(start: Minute(17 * 60 + 30)!, end: Minute(7 * 60)!)
+    check(sunsetOffsetFullAt(window: sampleSun, offsetMinutes: 120) == Minute(19 * 60 + 30)!, "+2h after 5:30 PM sunset is 7:30 PM")
+    check(sunsetOffsetFullAt(window: sampleSun, offsetMinutes: 1000) == sampleSun.end, "huge sunset offset clamps to sunrise")
+
+    let root = FileManager.default.temporaryDirectory
+      .appendingPathComponent("warmth-presets-test-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let files = MenuFiles(
+      maxURL: root.appendingPathComponent("max"),
+      fullURL: root.appendingPathComponent("full"),
+      sectionsURL: root.appendingPathComponent("sections"),
+      weekendFullURL: root.appendingPathComponent("weekend-full"),
+      sunsetOffsetURL: root.appendingPathComponent("sunset-offset")
+    )
+
+    let hw = FakeHardware()
+    hw.mode = .sunsetToSunrise
+    hw.start = 18 * 60
+    hw.end = 6 * 60
+    hw.now = 19 * 60
+    hw.enabled = true
+    hw.current = 1
+    let ramp = RampEngine(hardware: hw, files: files)
+    check(ramp.setMax(80) == .retargeted || ramp.setMax(80) == .saved, "sets max on Sunset schedule")
+    check(ramp.setSunsetOffset(120), "saves +2h sunset offset")
+    check(files.readSunsetOffset() == 120, "persists sunset offset to disk")
+    check(ramp.shownFullAt() == 20 * 60, "Sunset +2h resolves Full at to 8:00 PM")
+
+    // Weekend Full at preset activates on weekends when no sunset offset overrides it.
+    hw.mode = .custom
+    hw.start = 20 * 60
+    hw.end = 7 * 60
+    hw.now = 21 * 60
+    check(ramp.setFullAt(22 * 60) == .retargeted || ramp.setFullAt(22 * 60) == .saved, "sets weekday Full at to 10:00 PM")
+    check(ramp.setWeekendFullAt(23 * 60 + 30), "sets weekend Full at to 11:30 PM")
+    check(files.readWeekendFullAt() == 23 * 60 + 30, "persists weekend Full at")
+    hw.isWeekend = false
+    check(ramp.shownFullAt() == 22 * 60, "weekday uses weekday Full at")
+    hw.isWeekend = true
+    check(ramp.setWeekendFullAt(23 * 60 + 30), "re-syncs weekend Full at on weekend")
+    check(ramp.shownFullAt() == 23 * 60 + 30, "weekend uses weekend Full at")
+
+    // Quick pause stops tick writes until resume or expiry.
+    hw.isWeekend = false
+    hw.fakeDate = Date(timeIntervalSince1970: 1_800_000_000)
+    ramp.pause(for: .oneHour)
+    check(ramp.activePauseUntil() == hw.fakeDate.addingTimeInterval(3600), "1-hour pause sets pausedUntil +3600s")
+    check(ramp.statusWire()?.state == "paused", "status wire reports paused while paused")
+    let writesWhilePaused = hw.writes.count
+    hw.now = 21 * 60 + 30
+    ramp.tick()
+    check(hw.writes.count == writesWhilePaused, "paused tick does not adjust warmth")
+
+    // Advancing past pause expiry resumes ramping automatically.
+    hw.fakeDate = hw.fakeDate.addingTimeInterval(3601)
+    ramp.tick()
+    check(ramp.activePauseUntil() == nil, "expired pause clears automatically")
+
+    // Pause until tomorrow and explicit resume.
+    ramp.pause(for: .untilTomorrow)
+    check(ramp.activePauseUntil() != nil, "untilTomorrow pause activates")
+    ramp.resumePause()
+    check(ramp.activePauseUntil() == nil, "resumePause clears pause immediately")
   }
 }
 

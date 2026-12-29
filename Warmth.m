@@ -749,6 +749,9 @@ NSString *warmthSentence(long now, long maxv, const char *state, int full) {
   if (state != NULL && strcmp(state, "off") == 0) {
     return [NSString stringWithFormat:@"off, max %ld", maxv];
   }
+  if (state != NULL && strcmp(state, "paused") == 0) {
+    return [NSString stringWithFormat:@"Warmth is at %ld%%, ramp paused", now];
+  }
   if (full >= 0 && state != NULL && strcmp(state, "ramping") == 0) {
     return [NSString
         stringWithFormat:@"Warmth is at %ld%%, reaching %ld%% at %@", now,

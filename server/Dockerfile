@@ -15,7 +15,7 @@ USER node
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \
     PORT=8787 \
-    WARMTH_LICENSE_STORE=/data/licenses.json
+    WARMTH_LICENSE_STORE=/data/licenses.sqlite
 
 EXPOSE 8787
 

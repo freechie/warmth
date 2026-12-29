@@ -27,3 +27,6 @@ BOOL nsSwiftReadTrueTone(BOOL *enabled);
 BOOL nsSwiftSetTrueTone(BOOL on);
 BOOL nsSwiftDarkMode(void);
 void nsSwiftSetDarkMode(BOOL on);
+// Reads today's local sunset and sunrise minutes (0..<1440) from CoreBrightness's
+// SunriseSunsetProvider when available. Returns NO if unavailable.
+BOOL nsSwiftReadSunTimes(int *sunsetMinute, int *sunriseMinute);

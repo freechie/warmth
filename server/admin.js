@@ -33,22 +33,26 @@
 //     if it persists, refund the named session/payment by hand.
 import {
   alertsFile,
+  createEncryptedBackup,
+  generateBackupKey,
   grantLicense,
   listAlerts,
   loadEnv,
   readTelemetry,
   rebindLicense,
   resetSecret,
+  restoreEncryptedBackup,
   revokeLicense,
   summarizeTelemetry,
   telemetryFile,
   unrevokeLicense,
+  verifyEncryptedBackup,
 } from "./app.js";
 
 loadEnv();
 const args = process.argv.slice(2);
 const command = args.shift();
-const force = command === "rebind" && args[0] === "--force";
+const force = (command === "rebind" || command === "restore") && args[0] === "--force";
 if (force) {
   args.shift();
 }
@@ -63,6 +67,45 @@ if (command === "alerts" && args.length === 0) {
   }
   console.log(`${alerts.length} alert${alerts.length === 1 ? "" : "s"} in ${alertsFile()}`);
   process.exit(0);
+}
+if (command === "backup-keygen" && args.length === 0) {
+  console.log(`WARMTH_BACKUP_KEY=${generateBackupKey()}`);
+  process.exit(0);
+}
+if (command === "backup" && args.length === 0) {
+  try {
+    const result = await createEncryptedBackup();
+    console.log(
+      `backup ok: ${result.path} (${result.installs} installs, ${result.bytes} bytes` +
+        `${result.offsite ? ", uploaded offsite" : ""})`,
+    );
+    process.exit(0);
+  } catch (error) {
+    console.error(`backup failed: ${error?.message || error}`);
+    process.exit(1);
+  }
+}
+if (command === "backup-verify" && args.length === 1) {
+  try {
+    const info = verifyEncryptedBackup(args[0]);
+    console.log(
+      `backup valid: day ${info.day}, ${info.installs} installs, store=${info.store_kind}, created=${info.created_at}`,
+    );
+    process.exit(0);
+  } catch (error) {
+    console.error(`backup-verify failed: ${error?.message || error}`);
+    process.exit(1);
+  }
+}
+if (command === "restore" && args.length === 1) {
+  try {
+    const restored = restoreEncryptedBackup(args[0], { force });
+    console.log(`restore ok: ${restored.installs} installs from ${restored.day} (${restored.created_at})`);
+    process.exit(0);
+  } catch (error) {
+    console.error(`restore failed: ${error?.message || error}`);
+    process.exit(1);
+  }
 }
 if (command === "telemetry" && args.length <= 1) {
   const days = args[0] ? Number(args[0]) : 30;
@@ -88,6 +131,45 @@ if (command === "telemetry" && args.length <= 1) {
   }
   process.exit(0);
 }
+if (command === "backup-keygen" && args.length === 0) {
+  console.log(`WARMTH_BACKUP_KEY=${generateBackupKey()}`);
+  process.exit(0);
+}
+if (command === "backup" && args.length === 0) {
+  try {
+    const result = await createEncryptedBackup();
+    console.log(
+      `backup ok: ${result.path} (${result.installs} installs, ${result.bytes} bytes` +
+        `${result.offsite ? ", uploaded offsite" : ""})`,
+    );
+    process.exit(0);
+  } catch (error) {
+    console.error(`backup failed: ${error?.message || error}`);
+    process.exit(1);
+  }
+}
+if (command === "backup-verify" && args.length === 1) {
+  try {
+    const info = verifyEncryptedBackup(args[0]);
+    console.log(
+      `backup valid: day ${info.day}, ${info.installs} installs, store=${info.store_kind}, created=${info.created_at}`,
+    );
+    process.exit(0);
+  } catch (error) {
+    console.error(`backup-verify failed: ${error?.message || error}`);
+    process.exit(1);
+  }
+}
+if (command === "restore" && args.length === 1) {
+  try {
+    const restored = restoreEncryptedBackup(args[0], { force });
+    console.log(`restore ok: ${restored.installs} installs from ${restored.day} (${restored.created_at})`);
+    process.exit(0);
+  } catch (error) {
+    console.error(`restore failed: ${error?.message || error}`);
+    process.exit(1);
+  }
+}
 const [first, second] = args;
 let result = null;
 let target = first?.toLowerCase();
@@ -106,7 +188,8 @@ if (command === "grant" && first && second && args.length === 2) {
   console.error(
     "usage: node admin.js grant [--keep-secret] <install-id> <YYYY-MM-DD> |" +
       " rebind [--force] <old-id> <new-id> | reset-secret <install-id> |" +
-      " revoke <install-id> | unrevoke <install-id> | alerts | telemetry [days]",
+      " revoke <install-id> | unrevoke <install-id> | alerts | telemetry [days] |" +
+      " backup-keygen | backup | backup-verify <file> | restore [--force] <file>",
   );
   process.exit(2);
 }

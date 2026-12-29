@@ -8,7 +8,7 @@ const root = dirname(dirname(fileURLToPath(import.meta.url)));
 export const envPath = join(root, ".env");
 
 export function storeFile() {
-  return process.env.WARMTH_LICENSE_STORE || join(root, "data", "licenses.json");
+  return process.env.WARMTH_LICENSE_STORE || join(root, "data", "licenses.sqlite");
 }
 
 export const idPattern =

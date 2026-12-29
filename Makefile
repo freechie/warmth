@@ -57,11 +57,15 @@ ZIP := $(DIST)/Warmth.zip
 DMG := $(DIST)/Warmth.dmg
 CHECKSUMS := $(DIST)/SHA256SUMS.txt
 NOTARY_PROFILE ?=
-SWIFT_SRC := swift/main.swift swift/App.swift swift/WarmthClient.swift swift/Warmth.swift swift/WarmthHold.swift swift/HotKeys.swift swift/Ramp.swift swift/MenuModel.swift swift/MenuControls.swift swift/MenuSections.swift swift/MenuPanel.swift swift/CLIInstaller.swift swift/Updater.swift swift/Telemetry.swift swift/Settings.swift swift/SettingsViews.swift swift/SettingsShortcuts.swift swift/SettingsCLI.swift swift/SettingsTelemetry.swift swift/SettingsAbout.swift swift/SettingsUpdates.swift swift/WelcomeSheet.swift swift/CommandWire.swift swift/CommandListener.swift
-# Needs Swift 6 (Xcode 16 or later) and an Apple silicon Mac: it builds
-# for arm64 only, and swift-tests runs on the build machine.
-SWIFT_TARGET := -target arm64-apple-macos15.0
+SWIFT_SRC := swift/main.swift swift/App.swift swift/WarmthClient.swift swift/Warmth.swift swift/WarmthHold.swift swift/HotKeys.swift swift/SunSchedule.swift swift/Ramp.swift swift/MenuModel.swift swift/MenuControls.swift swift/MenuSections.swift swift/MenuPanel.swift swift/CLIInstaller.swift swift/Updater.swift swift/Telemetry.swift swift/Settings.swift swift/SettingsViews.swift swift/SettingsShortcuts.swift swift/SettingsCLI.swift swift/SettingsTelemetry.swift swift/SettingsAbout.swift swift/SettingsUpdates.swift swift/WelcomeSheet.swift swift/CommandWire.swift swift/CommandListener.swift
+# Targets macOS 14.0+ (Sonoma and later) on Apple Silicon (arm64).
+# Intel x86_64 is intentionally unsupported because CoreBrightness private
+# ObjC type encodings differ on x86_64 (BOOL is `c` vs `B`) and require
+# verification on Intel hardware (see Warmth.m).
+MACOS_MIN ?= 14.0
+SWIFT_TARGET := -target arm64-apple-macos$(MACOS_MIN)
 SWIFTFLAGS := -swift-version 6 -warnings-as-errors -g $(OPT_SWIFTFLAGS) $(SWIFT_TARGET)
+SWIFT_FRAMEWORKS := -framework AppKit -framework Carbon -framework SkyLight -framework ServiceManagement -framework UserNotifications
 
 all: warmth $(SWIFT_APP)/Contents/MacOS/warmth-swift
 
@@ -131,11 +135,11 @@ $(SWIFT_BUILD)/menu_bridge.o: swift/menu_bridge.m swift/CWarmth/MenuBridge.h $(S
 	clang $(CFLAGS) $(SWIFT_TARGET) -c -o $@ swift/menu_bridge.m
 
 warmth-swift: $(SWIFT_SRC) swift/CWarmth/module.modulemap swift/CWarmth/MenuBridge.h $(SWIFT_BUILD)/Warmth-app.o $(SWIFT_BUILD)/WarmthLicense.o $(SWIFT_BUILD)/WarmthNetwork.o $(SWIFT_BUILD)/WarmthLogic.o $(SWIFT_BUILD)/menu_bridge.o
-	swiftc $(SWIFTFLAGS) -F$(SDK)/System/Library/PrivateFrameworks -I swift/CWarmth $(LDLIBS) -framework AppKit -framework Carbon -framework SkyLight -framework ServiceManagement -framework UserNotifications -Xlinker -dead_strip -o $@ $(SWIFT_SRC) $(SWIFT_BUILD)/Warmth-app.o $(SWIFT_BUILD)/WarmthLicense.o $(SWIFT_BUILD)/WarmthNetwork.o $(SWIFT_BUILD)/WarmthLogic.o $(SWIFT_BUILD)/menu_bridge.o
+	swiftc $(SWIFTFLAGS) -F$(SDK)/System/Library/PrivateFrameworks -I swift/CWarmth $(LDLIBS) $(SWIFT_FRAMEWORKS) -Xlinker -dead_strip -o $@ $(SWIFT_SRC) $(SWIFT_BUILD)/Warmth-app.o $(SWIFT_BUILD)/WarmthLicense.o $(SWIFT_BUILD)/WarmthNetwork.o $(SWIFT_BUILD)/WarmthLogic.o $(SWIFT_BUILD)/menu_bridge.o
 
 # Links the C ramp math the app uses, so the tests check the same glide.
-swift-tests: swift/Tests/main.swift swift/Warmth.swift swift/WarmthHold.swift swift/Ramp.swift swift/MenuModel.swift swift/CLIInstaller.swift swift/Updater.swift swift/Telemetry.swift swift/CommandWire.swift swift/CWarmth/module.modulemap swift/CWarmth/MenuBridge.h Warmth.h WarmthLogic.h $(SWIFT_BUILD)/Warmth.o $(SWIFT_BUILD)/WarmthLicense.o $(SWIFT_BUILD)/WarmthNetwork.o $(SWIFT_BUILD)/WarmthLogic.o
-	swiftc $(SWIFTFLAGS) -F$(SDK)/System/Library/PrivateFrameworks -I swift/CWarmth $(LDLIBS) -o $@ swift/Tests/main.swift swift/Warmth.swift swift/WarmthHold.swift swift/Ramp.swift swift/MenuModel.swift swift/CLIInstaller.swift swift/Updater.swift swift/Telemetry.swift swift/CommandWire.swift $(SWIFT_BUILD)/Warmth.o $(SWIFT_BUILD)/WarmthLicense.o $(SWIFT_BUILD)/WarmthNetwork.o $(SWIFT_BUILD)/WarmthLogic.o
+swift-tests: swift/Tests/main.swift swift/Warmth.swift swift/WarmthHold.swift swift/SunSchedule.swift swift/Ramp.swift swift/MenuModel.swift swift/CLIInstaller.swift swift/Updater.swift swift/Telemetry.swift swift/CommandWire.swift swift/CWarmth/module.modulemap swift/CWarmth/MenuBridge.h Warmth.h WarmthLogic.h $(SWIFT_BUILD)/Warmth.o $(SWIFT_BUILD)/WarmthLicense.o $(SWIFT_BUILD)/WarmthNetwork.o $(SWIFT_BUILD)/WarmthLogic.o
+	swiftc $(SWIFTFLAGS) -F$(SDK)/System/Library/PrivateFrameworks -I swift/CWarmth $(LDLIBS) -o $@ swift/Tests/main.swift swift/Warmth.swift swift/WarmthHold.swift swift/SunSchedule.swift swift/Ramp.swift swift/MenuModel.swift swift/CLIInstaller.swift swift/Updater.swift swift/Telemetry.swift swift/CommandWire.swift $(SWIFT_BUILD)/Warmth.o $(SWIFT_BUILD)/WarmthLicense.o $(SWIFT_BUILD)/WarmthNetwork.o $(SWIFT_BUILD)/WarmthLogic.o
 
 $(SWIFT_APP)/Contents/MacOS/warmth-swift: warmth-swift warmth swift/Info.plist swift/Warmth.icns scripts/dev-sign.sh
 	mkdir -p $(dir $@) $(SWIFT_APP)/Contents/Resources $(SWIFT_APP)/Contents/Helpers

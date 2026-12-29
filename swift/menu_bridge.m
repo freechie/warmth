@@ -135,3 +135,72 @@ void nsSwiftSetDarkMode(BOOL on) {
   }
   sSetAppearanceTheme(on);
 }
+
+static int minuteFromSunDate(id value) {
+  if (![value isKindOfClass:[NSDate class]]) {
+    return -1;
+  }
+  NSCalendar *cal = [NSCalendar calendarWithIdentifier:NSCalendarIdentifierGregorian];
+  cal.timeZone = [NSTimeZone localTimeZone];
+  NSDateComponents *parts = [cal components:(NSCalendarUnitHour | NSCalendarUnitMinute)
+                                   fromDate:(NSDate *)value];
+  if (parts.hour < 0 || parts.hour > 23 || parts.minute < 0 || parts.minute > 59) {
+    return -1;
+  }
+  return (int)(parts.hour * 60 + parts.minute);
+}
+
+BOOL nsSwiftReadSunTimes(int *sunsetMinute, int *sunriseMinute) {
+  Class cls = NSClassFromString(@"SunriseSunsetProvider");
+  if (cls == Nil) {
+    return NO;
+  }
+  SEL initSel = @selector(initWithCallback:);
+  SEL copySel = @selector(copySunriseSunsetInfo:);
+  SEL cancelSel = @selector(cancel);
+  Method initMethod = class_getInstanceMethod(cls, initSel);
+  Method copyMethod = class_getInstanceMethod(cls, copySel);
+  const char *initEnc = initMethod ? method_getTypeEncoding(initMethod) : NULL;
+  const char *copyEnc = copyMethod ? method_getTypeEncoding(copyMethod) : NULL;
+  if (initEnc == NULL || strcmp(initEnc, "@24@0:8@?16") != 0 ||
+      copyEnc == NULL || strcmp(copyEnc, "@20@0:8i16") != 0) {
+    return NO;
+  }
+  typedef id (*InitFn)(id, SEL, void (^)(void));
+  typedef NSDictionary *(*CopyFn)(id, SEL, int);
+  typedef void (*CancelFn)(id, SEL);
+  id raw = [cls alloc];
+  if (raw == nil) {
+    return NO;
+  }
+  InitFn initFn = (InitFn)method_getImplementation(initMethod);
+  id provider = initFn(raw, initSel, nil);
+  if (provider == nil) {
+    return NO;
+  }
+  CopyFn copyFn = (CopyFn)method_getImplementation(copyMethod);
+  NSDictionary *info = copyFn(provider, copySel, 500);
+  Method cancelMethod = class_getInstanceMethod(cls, cancelSel);
+  if (cancelMethod != NULL) {
+    ((CancelFn)method_getImplementation(cancelMethod))(provider, cancelSel);
+  }
+  if (![info isKindOfClass:[NSDictionary class]]) {
+    return NO;
+  }
+  int sunset = minuteFromSunDate(info[@"sunset"]);
+  if (sunset < 0) sunset = minuteFromSunDate(info[@"nextSunset"]);
+  if (sunset < 0) sunset = minuteFromSunDate(info[@"previousSunset"]);
+  int sunrise = minuteFromSunDate(info[@"sunrise"]);
+  if (sunrise < 0) sunrise = minuteFromSunDate(info[@"nextSunrise"]);
+  if (sunrise < 0) sunrise = minuteFromSunDate(info[@"previousSunrise"]);
+  if (sunset < 0 || sunrise < 0 || sunset == sunrise) {
+    return NO;
+  }
+  if (sunsetMinute != NULL) {
+    *sunsetMinute = sunset;
+  }
+  if (sunriseMinute != NULL) {
+    *sunriseMinute = sunrise;
+  }
+  return YES;
+}

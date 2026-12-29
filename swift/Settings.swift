@@ -45,6 +45,9 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
   let maxCaption = SettingsFormCaption(wrappingLabelWithString: "")
   private let fullPicker = NSDatePicker()
   let fullCaption = SettingsFormCaption(wrappingLabelWithString: "")
+  private let sunsetOffsetPopup = NSPopUpButton()
+  private let weekendFullSwitch = NSSwitch()
+  private let weekendFullPicker = NSDatePicker()
   private let unlockButton = NSButton(title: "Unlock…", target: nil, action: nil)
   var shortcutButtons: [NSButton] = []
   var shortcutNotes: [NSTextField] = []
@@ -147,7 +150,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     if let item = schedulePopup.menu?.item(withTag: snapshot.schedule.rawValue) {
       schedulePopup.select(item)
     }
-    hoursLabel.stringValue = scheduleHoursText(snapshot.schedule, hours: snapshot.customHours)
+    hoursLabel.stringValue = scheduleHoursText(snapshot.schedule, hours: snapshot.customHours, sunWindow: snapshot.sunWindow)
 
     let paid = snapshot.rampLicensed
     maxSlider.isEnabled = paid
@@ -164,12 +167,15 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     }
     unlockButton.isHidden = paid
     rampProBadge.isHidden = paid
-    let custom = snapshot.schedule == .custom
-    fullPicker.isEnabled = paid && custom
+    let hasSchedule = snapshot.schedule == .custom || snapshot.schedule == .sunsetToSunrise
+    fullPicker.isEnabled = paid && hasSchedule
     if !paid {
       fullCaption.stringValue = "Warmth Pro."
-    } else if !custom {
-      fullCaption.stringValue = "Needs a Custom schedule."
+    } else if !hasSchedule {
+      fullCaption.stringValue = "Needs a Custom or Sunset schedule."
+    } else if snapshot.schedule == .sunsetToSunrise, let offset = snapshot.sunsetOffsetMinutes {
+      let hours = offset / 60
+      fullCaption.stringValue = "Using +\(hours)h after sunset."
     } else {
       fullCaption.stringValue = "When warmth reaches Max."
     }
@@ -177,6 +183,22 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     fullPicker.locale = WarmthConstants.clockLocale(is24Hour: hourCycleIs24())
     if pickerMinute(of: fullPicker.dateValue) != shownMinute, let date = pickerDate(minute: shownMinute) {
       fullPicker.dateValue = date
+    }
+
+    sunsetOffsetPopup.isEnabled = paid
+    let selectedOffsetTag = snapshot.sunsetOffsetMinutes ?? 0
+    if let item = sunsetOffsetPopup.menu?.item(withTag: selectedOffsetTag) {
+      sunsetOffsetPopup.select(item)
+    }
+
+    weekendFullSwitch.isEnabled = paid
+    let weekendActive = snapshot.weekendFullAtMinute != nil
+    weekendFullSwitch.state = weekendActive ? .on : .off
+    weekendFullPicker.isEnabled = paid && weekendActive
+    weekendFullPicker.locale = WarmthConstants.clockLocale(is24Hour: hourCycleIs24())
+    let weekendMinute = snapshot.weekendFullAtMinute ?? snapshot.fullAtMinute ?? 23 * 60
+    if pickerMinute(of: weekendFullPicker.dateValue) != weekendMinute, let date = pickerDate(minute: weekendMinute) {
+      weekendFullPicker.dateValue = date
     }
     showLicense()
     showShortcuts()
@@ -304,7 +326,9 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
       section("Evening Ramp", accessory: rampProBadge, rows: [
         maxRow(maxLine),
         row("Full at", captionView: fullCaption, control: fullPicker),
-      ], footer: "Glides to Max throughout the day and reaches it at the time you set."),
+        row("Sunset target", caption: "Optional offset when Schedule is Sunset to Sunrise.", control: sunsetOffsetPopup),
+        row("Weekend Full at", caption: "Optional separate Full at time on Saturday & Sunday.", control: weekendFullControl()),
+      ], footer: "Glides to Max throughout the evening on Custom or Sunset to Sunrise schedules."),
       keyboardSection(),
       cliSection(),
       privacySection(),
@@ -341,6 +365,31 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     fullPicker.dateValue = pickerReferenceDay
     fullPicker.target = self
     fullPicker.action = #selector(fullAtChanged(_:))
+    for (title, minutes) in [
+      ("Use Full at time", 0),
+      ("1 hour after sunset", 60),
+      ("2 hours after sunset", 120),
+      ("3 hours after sunset", 180),
+      ("4 hours after sunset", 240),
+    ] {
+      sunsetOffsetPopup.addItem(withTitle: title)
+      sunsetOffsetPopup.lastItem?.tag = minutes
+    }
+    sunsetOffsetPopup.isBordered = false
+    sunsetOffsetPopup.target = self
+    sunsetOffsetPopup.action = #selector(sunsetOffsetChanged(_:))
+    weekendFullSwitch.target = self
+    weekendFullSwitch.action = #selector(weekendSwitchChanged(_:))
+    weekendFullPicker.datePickerStyle = .textFieldAndStepper
+    weekendFullPicker.datePickerElements = .hourMinute
+    weekendFullPicker.datePickerMode = .single
+    weekendFullPicker.isBezeled = true
+    weekendFullPicker.calendar = calendar
+    weekendFullPicker.timeZone = calendar.timeZone
+    weekendFullPicker.dateValue = pickerDate(minute: 23 * 60) ?? pickerReferenceDay
+    weekendFullPicker.target = self
+    weekendFullPicker.action = #selector(weekendFullAtChanged(_:))
+    weekendFullPicker.setAccessibilityLabel("Weekend Full at")
     unlockButton.target = self
     unlockButton.action = #selector(showLicensePage(_:))
     unlockButton.bezelStyle = .rounded
@@ -511,6 +560,34 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
   @objc private func fullAtChanged(_ sender: NSDatePicker) {
     guard !refreshing else { return }
     onIntent?(.setFullAt(pickerMinute(of: sender.dateValue)))
+  }
+
+  @objc private func sunsetOffsetChanged(_ sender: NSPopUpButton) {
+    guard !refreshing else { return }
+    let minutes = sender.selectedTag()
+    onIntent?(.setSunsetOffset(minutes > 0 ? minutes : nil))
+  }
+
+  @objc private func weekendSwitchChanged(_ sender: NSSwitch) {
+    guard !refreshing else { return }
+    if sender.state == .on {
+      onIntent?(.setWeekendFullAt(pickerMinute(of: weekendFullPicker.dateValue)))
+    } else {
+      onIntent?(.setWeekendFullAt(nil))
+    }
+  }
+
+  @objc private func weekendFullAtChanged(_ sender: NSDatePicker) {
+    guard !refreshing, weekendFullSwitch.state == .on else { return }
+    onIntent?(.setWeekendFullAt(pickerMinute(of: sender.dateValue)))
+  }
+
+  private func weekendFullControl() -> NSView {
+    let line = NSStackView(views: [weekendFullPicker, weekendFullSwitch])
+    line.orientation = .horizontal
+    line.alignment = .centerY
+    line.spacing = 10
+    return line
   }
 
   @objc private func showLicensePage(_ sender: NSButton) {
