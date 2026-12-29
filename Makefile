@@ -56,7 +56,7 @@ ZIP := $(DIST)/Warmth.zip
 DMG := $(DIST)/Warmth.dmg
 CHECKSUMS := $(DIST)/SHA256SUMS.txt
 NOTARY_PROFILE ?=
-SWIFT_SRC := swift/main.swift swift/App.swift swift/WarmthClient.swift swift/Warmth.swift swift/WarmthHold.swift swift/HotKeys.swift swift/Ramp.swift swift/MenuModel.swift swift/MenuPanel.swift swift/Settings.swift swift/CommandWire.swift swift/CommandListener.swift
+SWIFT_SRC := swift/main.swift swift/App.swift swift/WarmthClient.swift swift/Warmth.swift swift/WarmthHold.swift swift/HotKeys.swift swift/Ramp.swift swift/MenuModel.swift swift/MenuPanel.swift swift/Settings.swift swift/SettingsViews.swift swift/SettingsShortcuts.swift swift/SettingsAbout.swift swift/SettingsUpdates.swift swift/CommandWire.swift swift/CommandListener.swift
 # Needs Swift 6 (Xcode 16 or later) and an Apple silicon Mac: it builds
 # for arm64 only, and swift-tests runs on the build machine.
 SWIFT_TARGET := -target arm64-apple-macos15.0
