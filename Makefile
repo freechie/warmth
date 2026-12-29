@@ -18,7 +18,8 @@ else
 TIMESTAMP_FLAG := --timestamp
 endif
 VERSION := $(shell /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' swift/Info.plist)
-SHARED := Warmth.m Warmth.h CBBlueLightClient.h
+WARMTH_OBJC := Warmth.m WarmthLicense.m WarmthNetwork.m
+SHARED := $(WARMTH_OBJC) Warmth.h WarmthInternal.h CBBlueLightClient.h
 LOGIC := WarmthLogic.m WarmthLogic.h
 # The license server, compiled into nightshift: an https origin, for example
 #   make package LICENSE_SERVER=https://license.example.com
@@ -94,10 +95,10 @@ server-test: warmth-testkey
 	cd server && node prove.js
 
 warmth: main.m $(SHARED) $(LOGIC) $(LICENSE_STAMP)
-	clang $(CFLAGS) $(SWIFT_TARGET) $(SERVER_FLAGS) $(LDLIBS) -o $@ main.m Warmth.m WarmthLogic.m
+	clang $(CFLAGS) $(SWIFT_TARGET) $(SERVER_FLAGS) $(LDLIBS) -o $@ main.m $(WARMTH_OBJC) WarmthLogic.m
 
 warmth-tests: tests/check.m $(SHARED) $(LOGIC)
-	clang $(CFLAGS) -DWARMTH_UNIT_TESTS -I. $(LDLIBS) -o $@ tests/check.m Warmth.m WarmthLogic.m
+	clang $(CFLAGS) -DWARMTH_UNIT_TESTS -I. $(LDLIBS) -o $@ tests/check.m $(WARMTH_OBJC) WarmthLogic.m
 
 logic-tests: tests/logic.m $(LOGIC)
 	clang $(CFLAGS) -I. -o $@ tests/logic.m WarmthLogic.m
@@ -105,11 +106,11 @@ logic-tests: tests/logic.m $(LOGIC)
 # The CLI with WARMTH_TEST_KEYS: takes its license public key from the
 # environment. For server/prove.js only; never installed or packaged.
 warmth-testkey: main.m $(SHARED) $(LOGIC)
-	clang $(CFLAGS) $(SWIFT_TARGET) -DWARMTH_TEST_KEYS $(LDLIBS) -o $@ main.m Warmth.m WarmthLogic.m
+	clang $(CFLAGS) $(SWIFT_TARGET) -DWARMTH_TEST_KEYS $(LDLIBS) -o $@ main.m $(WARMTH_OBJC) WarmthLogic.m
 
 # The CLI without LICENSE_SERVER, so tests/cli.sh never hits a live server.
 warmth-cli-test: main.m $(SHARED) $(LOGIC)
-	clang $(CFLAGS) $(SWIFT_TARGET) $(LDLIBS) -o $@ main.m Warmth.m WarmthLogic.m
+	clang $(CFLAGS) $(SWIFT_TARGET) $(LDLIBS) -o $@ main.m $(WARMTH_OBJC) WarmthLogic.m
 
 # Checks LICENSE_SERVER with the app's own rule, for make package.
 license-server-check: scripts/license-server-check.m $(LOGIC)
@@ -129,12 +130,12 @@ $(SWIFT_BUILD)/menu_bridge.o: swift/menu_bridge.m swift/CWarmth/MenuBridge.h $(S
 	mkdir -p $(SWIFT_BUILD)
 	clang $(CFLAGS) $(SWIFT_TARGET) -c -o $@ swift/menu_bridge.m
 
-warmth-swift: $(SWIFT_SRC) swift/CWarmth/module.modulemap swift/CWarmth/MenuBridge.h $(SWIFT_BUILD)/Warmth-app.o $(SWIFT_BUILD)/WarmthLogic.o $(SWIFT_BUILD)/menu_bridge.o
-	swiftc $(SWIFTFLAGS) -F$(SDK)/System/Library/PrivateFrameworks -I swift/CWarmth $(LDLIBS) -framework AppKit -framework Carbon -framework SkyLight -framework ServiceManagement -framework UserNotifications -Xlinker -dead_strip -o $@ $(SWIFT_SRC) $(SWIFT_BUILD)/Warmth-app.o $(SWIFT_BUILD)/WarmthLogic.o $(SWIFT_BUILD)/menu_bridge.o
+warmth-swift: $(SWIFT_SRC) swift/CWarmth/module.modulemap swift/CWarmth/MenuBridge.h $(SWIFT_BUILD)/Warmth-app.o $(SWIFT_BUILD)/WarmthLicense.o $(SWIFT_BUILD)/WarmthNetwork.o $(SWIFT_BUILD)/WarmthLogic.o $(SWIFT_BUILD)/menu_bridge.o
+	swiftc $(SWIFTFLAGS) -F$(SDK)/System/Library/PrivateFrameworks -I swift/CWarmth $(LDLIBS) -framework AppKit -framework Carbon -framework SkyLight -framework ServiceManagement -framework UserNotifications -Xlinker -dead_strip -o $@ $(SWIFT_SRC) $(SWIFT_BUILD)/Warmth-app.o $(SWIFT_BUILD)/WarmthLicense.o $(SWIFT_BUILD)/WarmthNetwork.o $(SWIFT_BUILD)/WarmthLogic.o $(SWIFT_BUILD)/menu_bridge.o
 
 # Links the C ramp math the app uses, so the tests check the same glide.
-swift-tests: swift/Tests/main.swift swift/Warmth.swift swift/WarmthHold.swift swift/Ramp.swift swift/MenuModel.swift swift/CommandWire.swift swift/CWarmth/module.modulemap swift/CWarmth/MenuBridge.h Warmth.h WarmthLogic.h $(SWIFT_BUILD)/Warmth.o $(SWIFT_BUILD)/WarmthLogic.o
-	swiftc $(SWIFTFLAGS) -F$(SDK)/System/Library/PrivateFrameworks -I swift/CWarmth $(LDLIBS) -o $@ swift/Tests/main.swift swift/Warmth.swift swift/WarmthHold.swift swift/Ramp.swift swift/MenuModel.swift swift/CommandWire.swift $(SWIFT_BUILD)/Warmth.o $(SWIFT_BUILD)/WarmthLogic.o
+swift-tests: swift/Tests/main.swift swift/Warmth.swift swift/WarmthHold.swift swift/Ramp.swift swift/MenuModel.swift swift/CommandWire.swift swift/CWarmth/module.modulemap swift/CWarmth/MenuBridge.h Warmth.h WarmthLogic.h $(SWIFT_BUILD)/Warmth.o $(SWIFT_BUILD)/WarmthLicense.o $(SWIFT_BUILD)/WarmthNetwork.o $(SWIFT_BUILD)/WarmthLogic.o
+	swiftc $(SWIFTFLAGS) -F$(SDK)/System/Library/PrivateFrameworks -I swift/CWarmth $(LDLIBS) -o $@ swift/Tests/main.swift swift/Warmth.swift swift/WarmthHold.swift swift/Ramp.swift swift/MenuModel.swift swift/CommandWire.swift $(SWIFT_BUILD)/Warmth.o $(SWIFT_BUILD)/WarmthLicense.o $(SWIFT_BUILD)/WarmthNetwork.o $(SWIFT_BUILD)/WarmthLogic.o
 
 $(SWIFT_APP)/Contents/MacOS/warmth-swift: warmth-swift swift/Info.plist swift/Warmth.icns scripts/dev-sign.sh
 	mkdir -p $(dir $@) $(SWIFT_APP)/Contents/Resources
