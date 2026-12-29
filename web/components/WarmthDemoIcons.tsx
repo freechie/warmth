@@ -114,7 +114,92 @@ export function DarkModeIcon({ className = "h-3.5 w-3.5" }: { className?: string
       aria-hidden="true"
     >
       <circle cx="10" cy="10" r="7.5" />
-      <path d="M10 2.5a7.5 7.5 0 0 1 0 15z" fill="currentColor" stroke="none" />
+      <path d="M10 2.5a7.5 7.5 0 0 0 0 15z" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+export function StepperChevronIcon({
+  direction,
+  className = "h-2 w-2",
+}: {
+  direction: "up" | "down";
+  className?: string;
+}) {
+  return (
+    <svg
+      viewBox="0 0 10 6"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.6}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+    >
+      {direction === "up" ? (
+        <path d="M1.5 4.75L5 1.25l3.5 3.5" />
+      ) : (
+        <path d="M1.5 1.25L5 4.75l3.5-3.5" />
+      )}
+    </svg>
+  );
+}
+
+export function WifiIcon({ className = "h-3.5 w-3.5" }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 18 14"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.6}
+      strokeLinecap="round"
+      className={className}
+      aria-hidden="true"
+    >
+      <path d="M1.8 4.8a10.4 10.4 0 0 1 14.4 0" />
+      <path d="M4.6 7.8a6.4 6.4 0 0 1 8.8 0" />
+      <path d="M7.3 10.6a2.6 2.6 0 0 1 3.4 0" />
+      <circle cx="9" cy="12.6" r="0.9" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+export function SearchIcon({ className = "h-3 w-3" }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.75}
+      strokeLinecap="round"
+      className={className}
+      aria-hidden="true"
+    >
+      <circle cx="7" cy="7" r="4.5" />
+      <path d="M10.4 10.4L14 14" />
+    </svg>
+  );
+}
+
+export function ControlCenterIcon({
+  className = "h-3.5 w-3.5",
+}: {
+  className?: string;
+}) {
+  return (
+    <svg
+      viewBox="0 0 18 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.3}
+      className={className}
+      aria-hidden="true"
+    >
+      <rect x="2" y="1.75" width="14" height="5" rx="2.5" />
+      <circle cx="13.5" cy="4.25" r="2.1" fill="currentColor" stroke="none" />
+      <rect x="2" y="9.25" width="14" height="5" rx="2.5" />
+      <circle cx="4.5" cy="11.75" r="2.1" fill="currentColor" stroke="none" />
     </svg>
   );
 }

@@ -1,7 +1,18 @@
 /*
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
+  X-DNS-Prefetch-Control: off
   Strict-Transport-Security: max-age=31536000; includeSubDomains
   Referrer-Policy: strict-origin-when-cross-origin
-  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
-  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; base-uri 'self'; form-action 'self' https:; frame-ancestors 'none'; object-src 'none'; upgrade-insecure-requests
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Resource-Policy: same-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), bluetooth=(), serial=(), hid=()
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'self'; form-action 'self' https://warmth-license-production.up.railway.app https://checkout.stripe.com; frame-ancestors 'none'; object-src 'none'; upgrade-insecure-requests
+
+/activated
+  Cache-Control: no-store
+  Referrer-Policy: no-referrer
+
+/activated/*
+  Cache-Control: no-store
+  Referrer-Policy: no-referrer

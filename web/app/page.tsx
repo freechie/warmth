@@ -1,9 +1,10 @@
 import Link from "next/link";
+import { DownloadLink } from "@/components/DownloadLink";
 import { FirstLaunchGuide } from "@/components/FirstLaunchGuide";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { WarmthDemo } from "@/components/WarmthDemo";
+import { WarmthTerminal } from "@/components/WarmthTerminal";
 import {
-  DOWNLOAD_URL,
   REPO_URL,
   SUPPORT_EMAIL,
   SUPPORT_MAILTO,
@@ -15,6 +16,12 @@ const PRO_PRICE = process.env.NEXT_PUBLIC_PRO_PRICE?.trim() || "One-time purchas
 export default function Home() {
   return (
     <div className="min-h-screen bg-[#f5f5f7] text-[#1d1d1f] dark:bg-[#1c1c1e] dark:text-[#f5f5f7]">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-full focus:bg-[#0071e3] focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-white focus:shadow-lg"
+      >
+        Skip to main content
+      </a>
       {/* Translucent macOS-style Navigation */}
       <header className="sticky top-0 z-30 border-b border-black/8 bg-[#f5f5f7]/80 backdrop-blur-xl dark:border-white/10 dark:bg-[#1c1c1e]/80">
         <div className="mx-auto flex max-w-5xl items-center justify-between px-6 py-3.5">
@@ -26,7 +33,7 @@ export default function Home() {
             <span>Warmth</span>
           </a>
 
-          <nav className="hidden items-center gap-6 text-sm text-black/60 sm:flex dark:text-white/60">
+          <nav aria-label="Primary" className="hidden items-center gap-6 text-sm text-black/60 sm:flex dark:text-white/60">
             <a
               href="#features"
               className="transition hover:text-[#1d1d1f] dark:hover:text-white"
@@ -55,28 +62,19 @@ export default function Home() {
 
           <div className="flex items-center gap-2.5">
             <ThemeToggle />
-            <a
-              href={DOWNLOAD_URL}
-              className="rounded-full bg-[#0071e3] px-4 py-1.5 text-xs font-medium text-white transition hover:bg-[#0077ed]"
-            >
+            <DownloadLink className="rounded-full bg-[#0071e3] px-4 py-1.5 text-xs font-medium text-white transition hover:bg-[#0077ed]">
               Download
-            </a>
+            </DownloadLink>
           </div>
         </div>
       </header>
 
-      <main className="mx-auto max-w-5xl px-6">
+      <main id="main-content" tabIndex={-1} className="mx-auto max-w-5xl px-6 outline-none">
         {/* Hero */}
         <section className="grid items-start gap-12 py-14 sm:py-20 lg:grid-cols-2">
           <div className="lg:pt-12">
-            <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-amber-600 dark:text-amber-400">
-              macOS Menu Bar &amp; CLI
-            </p>
-            <h1 className="text-4xl font-semibold tracking-tight sm:text-5xl">
-              Warmth without{" "}
-              <span className="text-amber-600 dark:text-amber-400">
-                the jump.
-              </span>
+            <h1 className="animate-warmth-fade-in text-4xl font-semibold tracking-tight text-[#b45309] sm:text-5xl dark:text-[#ff8a2b]">
+              Warmth
             </h1>
             <p className="mt-4 max-w-lg text-base leading-relaxed text-black/65 sm:text-lg dark:text-white/65">
               Set your screen warmth from the menu bar or CLI instead of digging
@@ -86,12 +84,9 @@ export default function Home() {
             </p>
 
             <div className="mt-7 flex flex-wrap items-center gap-3">
-              <a
-                href={DOWNLOAD_URL}
-                className="rounded-full bg-[#0071e3] px-5 py-2.5 text-sm font-medium text-white shadow-sm transition hover:bg-[#0077ed]"
-              >
+              <DownloadLink className="rounded-full bg-[#0071e3] px-5 py-2.5 text-sm font-medium text-white shadow-sm transition hover:bg-[#0077ed]">
                 Download Free for macOS
-              </a>
+              </DownloadLink>
               <a
                 href="#pro"
                 className="rounded-full border border-black/12 bg-white px-5 py-2.5 text-sm font-medium text-[#1d1d1f] transition hover:bg-black/[0.03] dark:border-white/15 dark:bg-white/10 dark:text-white dark:hover:bg-white/15"
@@ -99,18 +94,9 @@ export default function Home() {
                 Unlock Evening Ramp
               </a>
             </div>
-            <p className="mt-3 text-xs text-black/50 dark:text-white/50">
+            <p className="mt-3 text-xs text-black/65 dark:text-white/65">
               Free forever for manual control. macOS 15+ (Apple Silicon). Zero
               account required.
-            </p>
-            <p className="mt-1.5 text-xs text-black/55 dark:text-white/55">
-              First launch on macOS?{" "}
-              <a
-                href="#install"
-                className="font-medium text-[#1d1d1f] underline underline-offset-2 transition hover:text-amber-600 dark:text-white dark:hover:text-amber-400"
-              >
-                Approve once in Privacy &amp; Security →
-              </a>
             </p>
           </div>
 
@@ -132,7 +118,7 @@ export default function Home() {
             </p>
           </div>
 
-          <div className="grid gap-6 md:grid-cols-[1fr_1.15fr]">
+          <div className="grid items-start gap-6 md:grid-cols-[1fr_1.15fr]">
             {/* macOS Grouped Settings Card */}
             <div className="overflow-hidden rounded-2xl border border-black/8 bg-white shadow-sm dark:border-white/10 dark:bg-[#2c2c2e]">
               <div className="border-b border-black/8 px-5 py-3.5 dark:border-white/10">
@@ -149,8 +135,9 @@ export default function Home() {
                 <div className="px-5 py-3.5">
                   <div className="font-medium">Max &amp; Full at</div>
                   <p className="mt-0.5 text-xs text-black/60 dark:text-white/60">
-                    Choose your maximum intensity and the exact time warmth
-                    reaches full strength—in 12-hour or 24-hour format.
+                    Max sets how warm your screen gets; Full at sets the clock
+                    time the evening ramp finishes reaching that Max (12-hour or
+                    24-hour).
                   </p>
                 </div>
                 <div className="px-5 py-3.5">
@@ -163,45 +150,8 @@ export default function Home() {
               </div>
             </div>
 
-            {/* macOS Terminal Window */}
-            <div className="overflow-hidden rounded-2xl border border-black/10 bg-[#1e1e1e] text-zinc-200 shadow-sm dark:border-white/10">
-              <div className="flex items-center gap-2 border-b border-white/10 bg-[#2a2a2c] px-4 py-2.5">
-                <span className="h-2.5 w-2.5 rounded-full bg-[#ff5f57]" />
-                <span className="h-2.5 w-2.5 rounded-full bg-[#febc2e]" />
-                <span className="h-2.5 w-2.5 rounded-full bg-[#28c840]" />
-                <span className="ml-2 text-xs text-zinc-400">
-                  warmth — zsh
-                </span>
-              </div>
-              <div className="overflow-x-auto p-5 font-mono text-xs leading-relaxed md:overflow-x-visible">
-                <div className="grid min-w-max grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 md:min-w-0">
-                  <code className="whitespace-nowrap text-zinc-100">
-                    warmth
-                  </code>
-                  <span className="text-zinc-400"># check current warmth</span>
-                  <code className="whitespace-nowrap text-zinc-100">
-                    warmth 40
-                  </code>
-                  <span className="text-zinc-400">
-                    # set warmth to 40 and turn on
-                  </span>
-                  <code className="whitespace-nowrap text-zinc-100">
-                    warmth 0
-                  </code>
-                  <span className="text-zinc-400"># turn Night Shift off</span>
-                  <code className="whitespace-nowrap text-zinc-100">
-                    warmth max 60
-                  </code>
-                  <span className="text-zinc-400">
-                    # set the ramp&apos;s max
-                  </span>
-                  <code className="whitespace-nowrap text-zinc-100">
-                    warmth ramp 8:30pm
-                  </code>
-                  <span className="text-zinc-400"># reach max at 8:30 PM</span>
-                </div>
-              </div>
-            </div>
+            {/* Interactive macOS Terminal Window */}
+            <WarmthTerminal />
           </div>
         </section>
 
@@ -241,7 +191,7 @@ export default function Home() {
             {/* Free */}
             <div className="flex flex-col justify-between rounded-2xl border border-black/8 bg-white p-6 shadow-sm dark:border-white/10 dark:bg-[#2c2c2e]">
               <div>
-                <div className="text-xs font-semibold uppercase tracking-wider text-black/50 dark:text-white/50">
+                <div className="text-xs font-semibold uppercase tracking-wider text-black/65 dark:text-white/65">
                   Free
                 </div>
                 <div className="mt-1 text-3xl font-semibold">$0</div>
@@ -254,18 +204,15 @@ export default function Home() {
                   <li>• Works with your macOS Night Shift schedule</li>
                 </ul>
               </div>
-              <a
-                href={DOWNLOAD_URL}
-                className="mt-7 block rounded-full border border-black/12 bg-black/[0.03] px-4 py-2 text-center text-sm font-medium transition hover:bg-black/[0.06] dark:border-white/15 dark:bg-white/10 dark:hover:bg-white/15"
-              >
+              <DownloadLink className="mt-7 block rounded-full border border-black/12 bg-black/[0.03] px-4 py-2 text-center text-sm font-medium transition hover:bg-black/[0.06] dark:border-white/15 dark:bg-white/10 dark:hover:bg-white/15">
                 Download Free
-              </a>
+              </DownloadLink>
             </div>
 
             {/* Pro */}
             <div className="flex flex-col justify-between rounded-2xl border border-amber-500/35 bg-white p-6 shadow-sm dark:border-amber-400/30 dark:bg-[#2c2c2e]">
               <div>
-                <div className="text-xs font-semibold uppercase tracking-wider text-amber-600 dark:text-amber-400">
+                <div className="text-xs font-semibold uppercase tracking-wider text-[#b45309] dark:text-amber-400">
                   Warmth Pro
                 </div>
                 <div className="mt-1 text-3xl font-semibold">
@@ -279,9 +226,13 @@ export default function Home() {
                   <li>• 14-day free trial before you buy</li>
                   <li>• Everything in Free</li>
                   <li>
-                    • Evening Ramp glides your display to your maximum intensity
+                    • Evening Ramp glides your display smoothly instead of
+                    snapping
                   </li>
-                  <li>• Custom Full at time to reach peak warmth (12h or 24h)</li>
+                  <li>
+                    • Max sets your warmth cap, and Full at sets when it reaches
+                    that Max (12h or 24h)
+                  </li>
                   <li>• Covers up to 3 Macs with a one-time join code</li>
                   <li>• No account, no sign-in, offline license check</li>
                 </ul>
@@ -293,15 +244,16 @@ export default function Home() {
                     method="POST"
                     action={WEB_CHECKOUT_URL}
                     target="_blank"
+                    rel="noopener"
                   >
                     <button
                       type="submit"
-                      className="block w-full cursor-pointer rounded-full bg-amber-500 px-4 py-2.5 text-center text-sm font-medium text-white shadow-sm transition hover:bg-amber-600 dark:bg-amber-500 dark:hover:bg-amber-400 dark:text-[#1c1c1e]"
+                      className="block w-full cursor-pointer rounded-full bg-[#b45309] px-4 py-2.5 text-center text-sm font-medium text-white shadow-sm transition hover:bg-[#92400e] dark:bg-amber-500 dark:text-[#1c1c1e] dark:hover:bg-amber-400"
                     >
                       Buy Warmth Pro ({PRO_PRICE})
                     </button>
                   </form>
-                  <p className="text-center text-xs text-black/55 dark:text-white/55">
+                  <p className="text-center text-xs text-black/65 dark:text-white/65">
                     Opens Stripe Checkout in a new tab. You can also buy inside
                     Warmth (Settings → About).
                   </p>
@@ -425,7 +377,7 @@ export default function Home() {
       </main>
 
       {/* Footer */}
-      <footer className="border-t border-black/8 py-8 text-xs text-black/50 dark:border-white/10 dark:text-white/50">
+      <footer className="border-t border-black/8 py-8 text-xs text-black/65 dark:border-white/10 dark:text-white/65">
         <div className="mx-auto flex max-w-5xl flex-col items-start justify-between gap-4 px-6 sm:flex-row sm:items-center">
           <span>Warmth for macOS</span>
           <div className="flex flex-wrap gap-5">

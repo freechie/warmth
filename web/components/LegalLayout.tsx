@@ -23,6 +23,12 @@ export function LegalLayout({
 
   return (
     <div className="flex min-h-screen flex-col bg-[#f5f5f7] text-[#1d1d1f] dark:bg-[#1c1c1e] dark:text-[#f5f5f7]">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-full focus:bg-[#0071e3] focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-white focus:shadow-lg"
+      >
+        Skip to main content
+      </a>
       {/* Translucent macOS-style Navigation */}
       <header className="sticky top-0 z-30 border-b border-black/8 bg-[#f5f5f7]/80 backdrop-blur-xl dark:border-white/10 dark:bg-[#1c1c1e]/80">
         <div className="mx-auto flex max-w-5xl items-center justify-between px-6 py-3.5">
@@ -37,7 +43,7 @@ export function LegalLayout({
             <span>Warmth</span>
           </Link>
 
-          <nav className="hidden items-center gap-6 text-sm text-black/60 sm:flex dark:text-white/60">
+          <nav aria-label="Primary" className="hidden items-center gap-6 text-sm text-black/60 sm:flex dark:text-white/60">
             <Link
               href="/#features"
               className="transition hover:text-[#1d1d1f] dark:hover:text-white"
@@ -70,7 +76,7 @@ export function LegalLayout({
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-3xl flex-1 px-6 py-14 sm:py-20">
+      <main id="main-content" tabIndex={-1} className="mx-auto w-full max-w-3xl flex-1 px-6 py-14 outline-none sm:py-20">
         <Link
           href="/"
           className="inline-flex items-center gap-1.5 text-xs font-medium text-black/55 transition hover:text-[#1d1d1f] dark:text-white/55 dark:hover:text-white"
@@ -94,7 +100,7 @@ export function LegalLayout({
       </main>
 
       {/* Footer */}
-      <footer className="border-t border-black/8 py-8 text-xs text-black/50 dark:border-white/10 dark:text-white/50">
+      <footer className="border-t border-black/8 py-8 text-xs text-black/65 dark:border-white/10 dark:text-white/65">
         <div className="mx-auto flex max-w-5xl flex-col items-start justify-between gap-4 px-6 sm:flex-row sm:items-center">
           <span>Warmth for macOS</span>
           <div className="flex flex-wrap gap-5">
@@ -110,14 +116,23 @@ export function LegalLayout({
             >
               Support
             </a>
-            <Link href="/privacy" className={linkClass("privacy")}>
+            <Link
+              href="/privacy"
+              aria-current={active === "privacy" ? "page" : undefined}
+              className={linkClass("privacy")}
+            >
               Privacy Policy
             </Link>
-            <Link href="/terms" className={linkClass("terms")}>
+            <Link
+              href="/terms"
+              aria-current={active === "terms" ? "page" : undefined}
+              className={linkClass("terms")}
+            >
               Terms of Service
             </Link>
             <Link
               href="/acknowledgements"
+              aria-current={active === "acknowledgements" ? "page" : undefined}
               className={linkClass("acknowledgements")}
             >
               Acknowledgements

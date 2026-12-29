@@ -1,8 +1,9 @@
 "use client";
 
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { DownloadLink } from "@/components/DownloadLink";
 import { FirstLaunchGuide } from "@/components/FirstLaunchGuide";
-import { DOWNLOAD_URL, SUPPORT_EMAIL, SUPPORT_MAILTO } from "@/lib/links";
+import { SUPPORT_EMAIL, SUPPORT_MAILTO } from "@/lib/links";
 
 function subscribeHash(callback: () => void) {
   window.addEventListener("hashchange", callback);
@@ -42,13 +43,28 @@ export function ActivatedClient() {
     getHashServerSnapshot,
   );
   const [copied, setCopied] = useState(false);
+  const timerRef = useRef<number | null>(null);
   const parsed = parseHash(hash);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current);
+      }
+    };
+  }, []);
 
   async function copyCode(code: string) {
     try {
       await navigator.clipboard.writeText(code);
       setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current);
+      }
+      timerRef.current = window.setTimeout(() => {
+        setCopied(false);
+        timerRef.current = null;
+      }, 2000);
     } catch {
       setCopied(false);
     }
@@ -78,12 +94,9 @@ export function ActivatedClient() {
           >
             Activate in Warmth
           </a>
-          <a
-            href={DOWNLOAD_URL}
-            className="rounded-full border border-black/12 bg-white px-5 py-2.5 text-sm font-medium text-[#1d1d1f] transition hover:bg-black/[0.03] dark:border-white/15 dark:bg-white/10 dark:text-white dark:hover:bg-white/15"
-          >
+          <DownloadLink className="rounded-full border border-black/12 bg-white px-5 py-2.5 text-sm font-medium text-[#1d1d1f] transition hover:bg-black/[0.03] dark:border-white/15 dark:bg-white/10 dark:text-white dark:hover:bg-white/15">
             Download Warmth for macOS
-          </a>
+          </DownloadLink>
         </div>
 
         <div className="rounded-2xl border border-black/8 bg-black/[0.02] p-5 dark:border-white/10 dark:bg-white/[0.04]">
@@ -103,6 +116,9 @@ export function ActivatedClient() {
             >
               {copied ? "Copied" : "Copy code"}
             </button>
+            <span role="status" aria-live="polite" className="sr-only">
+              {copied ? "Activation code copied to clipboard" : ""}
+            </span>
           </div>
           <p className="mt-3 text-xs leading-relaxed text-black/60 dark:text-white/60">
             Open Warmth →{" "}
@@ -125,7 +141,7 @@ export function ActivatedClient() {
           <FirstLaunchGuide compact />
         </details>
 
-        <p className="text-xs text-black/50 dark:text-white/50">
+        <p className="text-xs text-black/65 dark:text-white/65">
           Keep your Stripe receipt email. Need help activating? Email{" "}
           <a href={SUPPORT_MAILTO} className="underline underline-offset-2">
             {SUPPORT_EMAIL}
@@ -157,7 +173,7 @@ export function ActivatedClient() {
   };
 
   const info =
-    parsed.kind === "status" && messages[parsed.status]
+    parsed.kind === "status" && Object.hasOwn(messages, parsed.status)
       ? messages[parsed.status]
       : {
           title: "Activate Warmth Pro",
@@ -171,12 +187,9 @@ export function ActivatedClient() {
         {info.body}
       </p>
       <div className="flex flex-wrap items-center gap-3">
-        <a
-          href={DOWNLOAD_URL}
-          className="rounded-full bg-[#0071e3] px-5 py-2.5 text-sm font-medium text-white shadow-sm transition hover:bg-[#0077ed]"
-        >
+        <DownloadLink className="rounded-full bg-[#0071e3] px-5 py-2.5 text-sm font-medium text-white shadow-sm transition hover:bg-[#0077ed]">
           Download Warmth
-        </a>
+        </DownloadLink>
         <a
           href={SUPPORT_MAILTO}
           className="rounded-full border border-black/12 bg-white px-5 py-2.5 text-sm font-medium text-[#1d1d1f] transition hover:bg-black/[0.03] dark:border-white/15 dark:bg-white/10 dark:text-white dark:hover:bg-white/15"

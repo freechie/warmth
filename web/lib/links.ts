@@ -1,7 +1,7 @@
 const DEFAULT_DOWNLOAD_URL =
   "https://github.com/freechie/warmth/releases/latest";
 
-function safeHttpsUrl(raw: string): string {
+export function safeHttpsUrl(raw: string): string {
   const trimmed = raw.trim();
   if (!trimmed) return DEFAULT_DOWNLOAD_URL;
   try {

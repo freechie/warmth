@@ -12,6 +12,12 @@ export const metadata: Metadata = {
 export default function ActivatedPage() {
   return (
     <div className="min-h-screen bg-[#f5f5f7] text-[#1d1d1f] dark:bg-[#1c1c1e] dark:text-[#f5f5f7]">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-full focus:bg-[#0071e3] focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-white focus:shadow-lg"
+      >
+        Skip to main content
+      </a>
       <header className="sticky top-0 z-30 border-b border-black/8 bg-[#f5f5f7]/80 backdrop-blur-xl dark:border-white/10 dark:bg-[#1c1c1e]/80">
         <div className="mx-auto flex max-w-3xl items-center justify-between px-6 py-3.5">
           <Link
@@ -28,7 +34,7 @@ export default function ActivatedPage() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-3xl px-6 py-16">
+      <main id="main-content" tabIndex={-1} className="mx-auto max-w-3xl px-6 py-16 outline-none">
         <div className="rounded-2xl border border-black/8 bg-white p-8 shadow-sm dark:border-white/10 dark:bg-[#2c2c2e]">
           <ActivatedClient />
         </div>

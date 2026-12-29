@@ -2,9 +2,11 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
+  color-scheme: light dark;
   --background: #f5f5f7;
   --foreground: #1d1d1f;
-  --demo-slider-rest: rgba(0, 0, 0, 0.15);
+  --demo-slider-fill: #007aff;
+  --demo-slider-rest: rgba(0, 0, 0, 0.14);
 }
 
 @theme inline {
@@ -17,7 +19,63 @@
 .dark {
   --background: #1c1c1e;
   --foreground: #f5f5f7;
-  --demo-slider-rest: rgba(255, 255, 255, 0.2);
+  --demo-slider-fill: #0a84ff;
+  --demo-slider-rest: rgba(255, 255, 255, 0.18);
+}
+
+@keyframes warmth-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-warmth-fade-in {
+  animation: warmth-fade-in 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  .animate-warmth-fade-in {
+    animation: none;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --demo-slider-rest: rgba(0, 0, 0, 0.32);
+  }
+
+  .dark {
+    --demo-slider-rest: rgba(255, 255, 255, 0.38);
+  }
+}
+
+@media (forced-colors: active) {
+  input[type="range"]::-webkit-slider-thumb {
+    border: 2px solid ButtonText;
+    background: Highlight;
+  }
+
+  input[type="range"]::-moz-range-thumb {
+    border: 2px solid ButtonText;
+    background: Highlight;
+  }
 }
 
 @layer base {
@@ -25,5 +83,10 @@
     background: var(--background);
     color: var(--foreground);
     font-family: var(--font-google-sans), -apple-system, BlinkMacSystemFont, sans-serif;
+  }
+
+  :is(a, button, summary, input, select, textarea, [tabindex]):focus-visible {
+    outline: 2px solid #007aff;
+    outline-offset: 2px;
   }
 }
