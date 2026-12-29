@@ -81,8 +81,9 @@ extension SettingsController {
     redeem.spacing = 8
     redeemRow = redeem
     let summary = aboutFinePrint("""
-      Change your screen warmth from the menu bar or the command line. \
-      Set a max intensity value that ramps up to your warmth climax in Pro.
+      Set your screen warmth from the menu bar or CLI instead of digging through System Settings. \
+      Choose a maximum warmth and let your display ramp up gradually to peak intensity right on time. \
+      The evening ramp and intensity maximums are available in Warmth Pro.
       """)
     summary.alignment = .left
     summary.preferredMaxLayoutWidth = textWidth

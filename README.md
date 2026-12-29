@@ -1,6 +1,6 @@
 # Warmth
 
-Control macOS Night Shift warmth live from your menu bar or terminal, and glide smoothly to your peak warmth with **Evening Ramp**.
+Set your screen warmth from the menu bar or CLI instead of digging through System Settings. Choose a maximum warmth and let your display ramp up gradually to peak intensity right on time. The evening ramp and intensity maximums are available in **Warmth Pro**.
 
 Website: [warmth.jrmolina.workers.dev](https://warmth.jrmolina.workers.dev/) · Downloads: [GitHub Releases](https://github.com/freechie/warmth/releases/latest)
 

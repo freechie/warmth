@@ -72,10 +72,10 @@ export default function Home() {
               </span>
             </h1>
             <p className="mt-4 max-w-lg text-base leading-relaxed text-black/65 sm:text-lg dark:text-white/65">
-              Stop digging into System Settings or getting hit by a sudden
-              orange flash at sunset. Drag Night Shift warmth live from your
-              menu bar, script it from your terminal, or let Evening Ramp glide
-              your screen smoothly all night.
+              Set your screen warmth from the menu bar or CLI instead of digging
+              through System Settings. Choose a maximum warmth and let your
+              display ramp up gradually to peak intensity right on time. The
+              evening ramp and intensity maximums are available in Warmth Pro.
             </p>
 
             <div className="mt-7 flex flex-wrap items-center gap-3">
@@ -133,8 +133,8 @@ export default function Home() {
                 <div className="px-5 py-3.5">
                   <div className="font-medium">Max &amp; Full at</div>
                   <p className="mt-0.5 text-xs text-black/60 dark:text-white/60">
-                    Set your target warmth and climax time in 12-hour or 24-hour
-                    format.
+                    Choose your maximum intensity and the exact time warmth
+                    reaches full strength—in 12-hour or 24-hour format.
                   </p>
                 </div>
                 <div className="px-5 py-3.5">
@@ -238,13 +238,16 @@ export default function Home() {
                   {PRO_PRICE}
                 </div>
                 <p className="mt-2 text-sm text-black/60 dark:text-white/60">
-                  Gradual Evening Ramp across up to 3 Macs, verified offline.
+                  Gradual evening ramp and custom intensity maximums across up
+                  to 3 Macs, verified offline.
                 </p>
                 <ul className="mt-5 space-y-2 text-sm text-black/80 dark:text-white/80">
                   <li>• 14-day free trial before you buy</li>
                   <li>• Everything in Free</li>
-                  <li>• Evening Ramp glides warmth to your Max</li>
-                  <li>• Custom Full at climax time (12h or 24h)</li>
+                  <li>
+                    • Evening Ramp glides your display to your maximum intensity
+                  </li>
+                  <li>• Custom Full at time to reach peak warmth (12h or 24h)</li>
                   <li>• Covers up to 3 Macs with a one-time join code</li>
                   <li>• No account, no sign-in, offline license check</li>
                 </ul>
@@ -311,9 +314,9 @@ export default function Home() {
               </h3>
               <p className="mt-1.5 text-sm leading-relaxed text-black/60 dark:text-white/60">
                 macOS hides the warmth slider inside System Settings and snaps
-                to full warmth all at once. Warmth puts a live slider in
-                your menu bar, gives you a fast CLI, and lets Pro users glide
-                gradually to peak warmth.
+                to full warmth all at once. Warmth lets you adjust screen warmth
+                from the menu bar or CLI, and Warmth Pro adds custom intensity
+                maximums that ramp up gradually to peak warmth right on time.
               </p>
             </div>
 
