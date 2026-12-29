@@ -6,6 +6,7 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 
 COPY index.js app.js admin.js setup.js ./
+COPY lib ./lib
 
 RUN mkdir -p /data && chown node:node /data && chmod 700 /data
 
