@@ -89,6 +89,8 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
   var checkoutPollGeneration = 0
   var addMacGeneration = 0
   var buttonLinks: [ObjectIdentifier: String] = [:]
+  var copyDiagnosticsButton: NSButton?
+  var copyDiagnosticsResetWork: DispatchWorkItem?
   var checkoutInitialUntil: String?
   private let rampProBadge = ProBadge(frame: .zero)
   // Setting the Full at picker to the ramp's minute must not save it.
@@ -167,6 +169,9 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
 
   func windowWillClose(_ notification: Notification) {
     flushPendingTint()
+    copyDiagnosticsResetWork?.cancel()
+    copyDiagnosticsResetWork = nil
+    copyDiagnosticsButton?.title = "Copy Diagnostics"
     checkoutPollGeneration += 1
     addMacGeneration += 1
     redeemGeneration += 1

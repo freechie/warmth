@@ -35,6 +35,7 @@ enum {
 };
 
 NSString *warmthSupportDir(void);
+NSString *warmthFrameworkDiagnostics(void);
 CBBlueLightClient *makeClient(void);
 BOOL readStrength(CBBlueLightClient *client, long *stored);
 BOOL applyStrength(CBBlueLightClient *client, long value, long *stored);
@@ -72,8 +73,10 @@ BOOL rampLicenseRenewingSoon(void);
 BOOL rampLicenseNeedsRefresh(void);
 BOOL rampSaveNewerLicense(NSString *token);
 // The install ID (created once, never replaced; nil if its file exists but
-// can't be read) and the file it lives in.
+// can't be read) and the file it lives in. rampExistingInstallID reads an
+// existing valid ID without creating one on disk.
 NSString *rampInstallID(void);
+NSString *rampExistingInstallID(void);
 NSString *rampInstallIDPath(void);
 NSString *rampInstallSecret(void);
 // Saves a secret from support (64 hex characters); an existing one only

@@ -1023,3 +1023,82 @@ private func updateVersionIsNewer(_ remote: String, than local: String) -> Bool 
   }
   return false
 }
+
+struct DiagnosticsInput {
+  let appVersion: String
+  let osVersion: String
+  let arch: String
+  let installID: String?
+  let licenseStatus: String
+  let serverOrigin: String?
+  let snapshot: MenuSnapshot
+  let frameworks: String
+}
+
+func formatDiagnosticsReport(_ input: DiagnosticsInput) -> String {
+  let warmthText: String
+  switch input.snapshot.warmth {
+  case .on(let warmth):
+    warmthText = "\(warmth.percent)%"
+  case .off:
+    warmthText = "Off"
+  case .unreadable:
+    warmthText = "unreadable"
+  case .unavailable:
+    warmthText = "unavailable"
+  }
+
+  let scheduleText: String
+  switch input.snapshot.schedule {
+  case .off:
+    scheduleText = "Off"
+  case .sunsetToSunrise:
+    scheduleText = "Sunset to Sunrise"
+  case .custom:
+    if let hours = input.snapshot.customHours {
+      let from = clockString(Int32(hours.from)) ?? ""
+      let to = clockString(Int32(hours.to)) ?? ""
+      scheduleText = (!from.isEmpty && !to.isEmpty) ? "Custom (\(from) – \(to))" : "Custom"
+    } else {
+      scheduleText = "Custom"
+    }
+  }
+
+  let maxText = input.snapshot.maxPercent >= 1 ? "\(input.snapshot.maxPercent)%" : "—"
+  let fullAtText: String
+  if let minute = input.snapshot.fullAtMinute,
+     let formatted = clockString(Int32(minute)), !formatted.isEmpty
+  {
+    fullAtText = formatted
+  } else {
+    fullAtText = "—"
+  }
+
+  let trueToneText: String
+  if let on = input.snapshot.trueTone {
+    trueToneText = on ? "on" : "off"
+  } else {
+    trueToneText = "unavailable"
+  }
+
+  let installText = (input.installID?.isEmpty == false) ? input.installID! : "not set"
+  let serverText = (input.serverOrigin?.isEmpty == false) ? input.serverOrigin! : "not configured"
+  var lines = [
+    "Warmth: \(input.appVersion)",
+    "macOS: \(input.osVersion) (\(input.arch))",
+    "Install ID: \(installText)",
+    "License: \(input.licenseStatus)",
+    "Server: \(serverText)",
+    "Display warmth: \(warmthText)",
+    "Schedule: \(scheduleText)",
+    "Ramp Max: \(maxText)",
+    "Full at: \(fullAtText)",
+    "Dark mode: \(input.snapshot.darkModeOn ? "on" : "off")",
+    "True Tone: \(trueToneText)",
+  ]
+  let fw = input.frameworks.trimmingCharacters(in: .whitespacesAndNewlines)
+  if !fw.isEmpty {
+    lines.append(fw)
+  }
+  return lines.joined(separator: "\n") + "\n"
+}

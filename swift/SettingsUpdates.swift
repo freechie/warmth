@@ -55,10 +55,6 @@ extension SettingsController {
   private func updateControls() -> NSView {
     updateAuto.target = self
     updateAuto.action = #selector(updateAutoChanged(_:))
-    let install = NSButton(checkboxWithTitle: "Install Updates Automatically", target: nil, action: nil)
-    install.state = .off
-    install.isEnabled = false
-    install.toolTip = "Not available."
     let channelLabel = NSTextField(labelWithString: "Update to:")
     let channel = NSPopUpButton()
     channel.addItem(withTitle: "Stable versions")
@@ -88,12 +84,15 @@ extension SettingsController {
     statusRow.alignment = .firstBaseline
     statusRow.spacing = 8
     statusRow.detachesHiddenViews = true
+    let statusColumn = NSStackView(views: [updateLast, statusRow])
+    statusColumn.orientation = .vertical
+    statusColumn.alignment = .trailing
+    statusColumn.spacing = 2
     let check = push("Check Now", #selector(checkForUpdatesNow(_:)), "Check Now")
     updateCheckButton = check
     let column = NSStackView(views: [
       updatePair(updateAuto, check),
-      updatePair(install, updateLast, baseline: install),
-      updatePair(channelRow, statusRow, baseline: channelLabel),
+      updatePair(channelRow, statusColumn),
     ])
     column.orientation = .vertical
     column.alignment = .leading
@@ -256,7 +255,7 @@ extension SettingsController {
     }
   }
 
-  private func appVersionText() -> String {
+  func appVersionText() -> String {
     let info = Bundle.main.infoDictionary
     let version = info?["CFBundleShortVersionString"] as? String
     let build = info?["CFBundleVersion"] as? String

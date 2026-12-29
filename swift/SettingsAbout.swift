@@ -145,6 +145,12 @@ extension SettingsController {
     words.spacing = 2
     let report = push("Report an Issue…", #selector(openLink(_:)), "Report an Issue")
     buttonLinks[ObjectIdentifier(report)] = "https://github.com/freechie/warmth/issues"
+    let copyDiag = push("Copy Diagnostics", #selector(copyDiagnostics(_:)), "Copy Diagnostics")
+    copyDiagnosticsButton = copyDiag
+    let actions = NSStackView(views: [report, copyDiag])
+    actions.orientation = .horizontal
+    actions.alignment = .centerY
+    actions.spacing = 8
     let legal = NSStackView(views: [
       aboutFinePrint("Copyright 2026 John Richard Molina."),
       aboutFinePrint("Licensed under the Apache License 2.0."),
@@ -156,7 +162,46 @@ extension SettingsController {
     for case let line as NSTextField in legal.arrangedSubviews {
       line.alignment = .left
     }
-    return (report, legal, words)
+    return (actions, legal, words)
+  }
+
+  @objc private func copyDiagnostics(_ sender: NSButton) {
+    let licenseText: String
+    if rampPaidLicensed() {
+      let until = rampLicenseUntil() as String?
+      if until == "9999-12-31" {
+        licenseText = "paid (lifetime)"
+      } else {
+        licenseText = "paid (until \(until ?? "unknown"))"
+      }
+    } else if rampTrialActive() {
+      licenseText = "trial (\(rampTrialDaysLeft()) days left)"
+    } else {
+      licenseText = "unlicensed"
+    }
+    let input = DiagnosticsInput(
+      appVersion: appVersionText(),
+      osVersion: ProcessInfo.processInfo.operatingSystemVersionString,
+      arch: "arm64",
+      installID: rampExistingInstallID() as String?,
+      licenseStatus: licenseText,
+      serverOrigin: rampServerOrigin() as String?,
+      snapshot: facade?.snapshot() ?? .unavailable,
+      frameworks: warmthFrameworkDiagnostics() as String
+    )
+    let report = formatDiagnosticsReport(input)
+    let pasteboard = NSPasteboard.general
+    pasteboard.clearContents()
+    pasteboard.setString(report, forType: .string)
+
+    copyDiagnosticsResetWork?.cancel()
+    sender.title = "Copied"
+    let work = DispatchWorkItem { [weak self] in
+      self?.copyDiagnosticsButton?.title = "Copy Diagnostics"
+      self?.copyDiagnosticsResetWork = nil
+    }
+    copyDiagnosticsResetWork = work
+    DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: work)
   }
 
   @objc func buy(_ sender: NSButton) {

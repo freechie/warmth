@@ -31,7 +31,7 @@ Assuming a `Developer ID Application` certificate and server hosting are ready.
 ## Phase 2: Post-Launch Stability & UX Polish — v1.1 (3–5 days)
 
 - [ ] **Automated release CI.** Add a tag-triggered GitHub Actions workflow (`v*`) that builds, signs, notarizes, uploads the release asset, and updates the Homebrew formula.
-- [ ] **In-app diagnostics.** Add a "Copy Diagnostics" button in `swift/Settings.swift` (mirroring `warmth doctor`) so support emails include install ID, schedule mode, and CoreBrightness state without terminal commands.
+- [x] **In-app diagnostics.** Added a "Copy Diagnostics" button in `swift/SettingsAbout.swift` (mirroring `warmth doctor` read-only) and removed the disabled auto-install checkbox from `swift/SettingsUpdates.swift`.
 - [ ] **In-app updates.** Replace manual GitHub Release browser downloads with Sparkle 2 (EdDSA-signed appcast) or a verified self-updater.
 - [x] **Split the 4 monoliths.** Split `server/app.js`, `swift/Settings.swift`, `swift/MenuPanel.swift`, and `Warmth.m` into focused modules.
 - [x] **Clean legacy artifacts.** Renamed `CNightshift` → `CWarmth`, `NightShiftClient.swift` → `WarmthClient.swift`, and `scripts/verify-nightshift*` → `scripts/verify-warmth*`, and removed unused `docs/` and stale `Warmth.xcodeproj`.

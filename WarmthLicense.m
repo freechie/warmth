@@ -163,12 +163,10 @@ NSString *rampPayloadDay(NSString *payload, NSString *installID) {
   return day;
 }
 
-static NSString *existingInstallID(void);
-
 static BOOL rampPayloadCurrent(NSData *payload) {
   NSString *text = [[NSString alloc] initWithData:payload
                                          encoding:NSUTF8StringEncoding];
-  NSString *day = rampPayloadDay(text, existingInstallID());
+  NSString *day = rampPayloadDay(text, rampExistingInstallID());
   return day != nil && rampDayCurrent(day);
 }
 
@@ -514,7 +512,7 @@ long long rampSavedServerTime(void) {
   if (text == nil) {
     return -1;
   }
-  return rampServerTimeFromToken(text, existingInstallID());
+  return rampServerTimeFromToken(text, rampExistingInstallID());
 }
 
 // Saves a verified server time beside the license, only when it is newer
@@ -634,8 +632,8 @@ NSString *rampInstallIDPath(void) {
 }
 
 // Reads an existing valid install-id without creating one on disk, so
-// read-only checks (doctor, server-time, token checks) never fabricate an ID.
-static NSString *existingInstallID(void) {
+// read-only checks (doctor, diagnostics, server-time, token checks) never fabricate an ID.
+NSString *rampExistingInstallID(void) {
   @synchronized(identityLock()) {
     if (gInstallID != nil) {
       return gInstallID;

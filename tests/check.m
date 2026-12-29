@@ -852,6 +852,28 @@ static void isolateHome(void) {
   exit(1);
 }
 
+static void checkDiagnostics(void) {
+  NSFileManager *fm = [NSFileManager defaultManager];
+  NSString *idPath = rampInstallIDPath();
+  [fm removeItemAtPath:idPath error:NULL];
+  forgetInstallIdentityForTests();
+
+  expectBool(@"rampExistingInstallID is nil when install-id file is absent",
+             rampExistingInstallID() == nil, YES);
+  expectBool(@"rampExistingInstallID does not create install-id on disk",
+             [fm fileExistsAtPath:idPath], NO);
+
+  NSString *created = rampInstallID();
+  expectBool(@"rampExistingInstallID returns created ID once present",
+             [rampExistingInstallID() isEqualToString:created], YES);
+
+  NSString *diag = warmthFrameworkDiagnostics();
+  expectBool(@"warmthFrameworkDiagnostics contains CBBlueLightClient",
+             [diag containsString:@"CBBlueLightClient:"], YES);
+  expectBool(@"warmthFrameworkDiagnostics contains SkyLight",
+             [diag containsString:@"SkyLight:"], YES);
+}
+
 int main(void) {
   isolateHome();
   @autoreleasepool {
@@ -862,6 +884,7 @@ int main(void) {
     checkLicense();
     checkServerTime();
     checkTrial();
+    checkDiagnostics();
     if (gFailed != 0) {
       fprintf(stderr, "%d failed\n", gFailed);
       return 1;

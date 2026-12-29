@@ -1329,6 +1329,65 @@ do {
     resolvedSavedUpdateNotice("Version 0.5.0 is available.", localVersion: "0.4.0-alpha.1") == "Version 0.5.0 is available.",
     "cached update notice stays shown when local version is older"
   )
+
+  // 8. Diagnostics report formatting (licensed custom schedule + unlicensed unavailable fallback).
+  do {
+    let customSnapshot = MenuSnapshot(
+      warmth: .on(Warmth(42)!),
+      schedule: .custom,
+      customHours: CustomHours(from: 22 * 60, to: 7 * 60),
+      darkModeOn: true,
+      trueTone: false,
+      rampLicensed: true,
+      maxPercent: 65,
+      fullAtMinute: 23 * 60,
+      collapsed: [],
+      showWarmthInBar: true
+    )
+    let report = formatDiagnosticsReport(
+      DiagnosticsInput(
+        appVersion: "Version 1.0.0 (1)",
+        osVersion: "Version 15.4",
+        arch: "arm64",
+        installID: "11111111-1111-4111-8111-111111111111",
+        licenseStatus: "paid (lifetime)",
+        serverOrigin: "https://warmth-license-production.up.railway.app",
+        snapshot: customSnapshot,
+        frameworks: "CBBlueLightClient: ok\nCBTrueToneClient: ok\nSkyLight: ok"
+      )
+    )
+    check(report.contains("Warmth: Version 1.0.0 (1)\n"), "diagnostics includes app version")
+    check(report.contains("macOS: Version 15.4 (arm64)\n"), "diagnostics includes macOS version and arch")
+    check(report.contains("Install ID: 11111111-1111-4111-8111-111111111111\n"), "diagnostics includes install ID")
+    check(report.contains("License: paid (lifetime)\n"), "diagnostics includes license status")
+    check(report.contains("Server: https://warmth-license-production.up.railway.app\n"), "diagnostics includes server")
+    check(report.contains("Display warmth: 42%\n"), "diagnostics includes display warmth")
+    check(report.contains("Schedule: Custom ("), "diagnostics includes custom schedule hours")
+    check(report.contains("Ramp Max: 65%\n"), "diagnostics includes ramp max")
+    check(report.contains("Dark mode: on\n"), "diagnostics includes dark mode")
+    check(report.contains("True Tone: off\n"), "diagnostics includes True Tone")
+    check(report.contains("CBBlueLightClient: ok\n"), "diagnostics includes framework checks")
+
+    let fallback = formatDiagnosticsReport(
+      DiagnosticsInput(
+        appVersion: "Development build",
+        osVersion: "Version 15.0",
+        arch: "arm64",
+        installID: nil,
+        licenseStatus: "unlicensed",
+        serverOrigin: nil,
+        snapshot: .unavailable,
+        frameworks: ""
+      )
+    )
+    check(fallback.contains("Install ID: not set\n"), "diagnostics reports missing install ID without fabricating one")
+    check(fallback.contains("Server: not configured\n"), "diagnostics reports missing server origin")
+    check(fallback.contains("Display warmth: unavailable\n"), "diagnostics reports unavailable warmth")
+    check(fallback.contains("Schedule: Off\n"), "diagnostics reports Off schedule")
+    check(fallback.contains("Ramp Max: —\n"), "diagnostics reports unset ramp max")
+    check(fallback.contains("Full at: —\n"), "diagnostics reports unset full at")
+    check(fallback.contains("True Tone: unavailable\n"), "diagnostics reports unavailable True Tone")
+  }
 }
 
 if failures > 0 {

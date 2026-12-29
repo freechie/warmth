@@ -17,6 +17,7 @@
 #import "WarmthInternal.h"
 #import "WarmthLogic.h"
 #import <objc/runtime.h>
+#import <dlfcn.h>
 #import <stdlib.h>
 #import <string.h>
 #import <errno.h>
@@ -34,6 +35,77 @@ static BOOL methodMatches(id client, SEL sel, const char *expected) {
   Method method = class_getInstanceMethod([client class], sel);
   const char *encoding = method ? method_getTypeEncoding(method) : NULL;
   return encoding != NULL && strcmp(encoding, expected) == 0;
+}
+
+static BOOL classMethodMatches(Class cls, SEL sel, const char *expected) {
+  Method method = class_getInstanceMethod(cls, sel);
+  const char *encoding = method ? method_getTypeEncoding(method) : NULL;
+  return encoding != NULL && strcmp(encoding, expected) == 0;
+}
+
+NSString *warmthFrameworkDiagnostics(void) {
+  NSMutableArray<NSString *> *lines = [NSMutableArray arrayWithCapacity:3];
+
+  Class cb = NSClassFromString(@"CBBlueLightClient");
+  if (cb == Nil) {
+    [lines addObject:@"CBBlueLightClient: FAIL (class missing)"];
+  } else {
+    int bad = 0;
+    if (!classMethodMatches(cb, @selector(setStrength:commit:), kCBSetStrengthEncoding)) bad++;
+    if (!classMethodMatches(cb, @selector(setEnabled:), kCBSetEnabledEncoding)) bad++;
+    if (!classMethodMatches(cb, @selector(getStrength:), kCBGetStrengthEncoding)) bad++;
+    if (!classMethodMatches(cb, @selector(getBlueLightStatus:), kCBGetStatusEncoding)) bad++;
+    if (!classMethodMatches(cb, @selector(setMode:), kCBSetModeEncoding)) bad++;
+    if (!classMethodMatches(cb, @selector(setSchedule:), kCBSetScheduleEncoding)) bad++;
+    if (bad == 0) {
+      [lines addObject:@"CBBlueLightClient: ok"];
+    } else {
+      [lines addObject:[NSString stringWithFormat:@"CBBlueLightClient: FAIL (%d mismatch%s)",
+                                                  bad, bad == 1 ? "" : "es"]];
+    }
+  }
+
+  Class tt = NSClassFromString(@"CBTrueToneClient");
+  if (tt == Nil) {
+    [lines addObject:@"CBTrueToneClient: unavailable"];
+  } else {
+    int bad = 0;
+    if (!classMethodMatches(tt, @selector(supported), kCBTrueToneBoolGetterEncoding)) bad++;
+    if (!classMethodMatches(tt, @selector(available), kCBTrueToneBoolGetterEncoding)) bad++;
+    if (!classMethodMatches(tt, @selector(enabled), kCBTrueToneBoolGetterEncoding)) bad++;
+    if (!classMethodMatches(tt, @selector(setEnabled:), kCBTrueToneSetEnabledEncoding)) bad++;
+    if (bad == 0) {
+      [lines addObject:@"CBTrueToneClient: ok"];
+    } else {
+      [lines addObject:[NSString stringWithFormat:@"CBTrueToneClient: FAIL (%d mismatch%s)",
+                                                  bad, bad == 1 ? "" : "es"]];
+    }
+  }
+
+  void *sl = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_LAZY);
+  if (sl == NULL) {
+    [lines addObject:@"SkyLight: FAIL (framework unavailable)"];
+  } else {
+    const char *syms[] = {
+      "SLSGetAppearanceThemeLegacy",
+      "SLSSetAppearanceThemeLegacy",
+      "SLSSetAppearanceThemeSwitchesAutomatically",
+    };
+    int missing = 0;
+    for (size_t i = 0; i < sizeof(syms) / sizeof(syms[0]); i++) {
+      if (dlsym(sl, syms[i]) == NULL) {
+        missing++;
+      }
+    }
+    dlclose(sl);
+    if (missing == 0) {
+      [lines addObject:@"SkyLight: ok"];
+    } else {
+      [lines addObject:[NSString stringWithFormat:@"SkyLight: FAIL (%d missing)", missing]];
+    }
+  }
+
+  return [lines componentsJoinedByString:@"\n"];
 }
 
 NSString *const kWarmthSupportEmail = @"jrm90@me.com";
