@@ -537,7 +537,7 @@ static NSString *seatError(NSInteger status, NSData *body, NSString *fallback) {
     }
   }
   if ([error isEqual:@"full"]) {
-    return @"This purchase covers 3 Macs.";
+    return @"This purchase covers 2 Macs.";
   }
   if ([error isEqual:@"grant"]) {
     return @"This license can't add a Mac.";

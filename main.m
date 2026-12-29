@@ -361,7 +361,7 @@ static void help(void) {
       "  Setting a warmth is free. The evening ramp is paid: warmth max,\n"
       "  warmth ramp, and the climb to the max. warmth buy opens\n"
       "  checkout and saves the token. warmth license <code> redeems a\n"
-      "  15-minute join code from another Mac (up to 3 Macs) or saves a token\n"
+      "  15-minute join code from another Mac (up to 2 Macs) or saves a token\n"
       "  you already have. warmth license secret reads a secret from\n"
       "  support from the keyboard (not shown) or one line of a pipe, never\n"
       "  the command line, saves it, and fetches the license. It won't\n"

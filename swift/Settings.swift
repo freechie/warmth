@@ -28,6 +28,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
   var onRefresh: (() -> Void)?
   var onShowWelcome: (() -> Void)?
   var onCLIChanged: (() -> Void)?
+  var onTelemetryOptInChanged: ((Bool) -> Void)?
   private var page: SettingsPage = .settings
   private let pages = NSView()
   private var pageViews: [SettingsPage: NSView] = [:]
@@ -35,6 +36,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
   private let loginSwitch = NSSwitch()
   private let warmthSwitch = NSSwitch()
   private let cycleSwitch = NSSwitch()
+  let telemetrySwitch = NSSwitch()
   private let tintChooser = TintChooser()
   private let schedulePopup = NSPopUpButton()
   private let hoursLabel = NSTextField(labelWithString: "—")
@@ -66,10 +68,14 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
   let updateLast = NSTextField(labelWithString: "Last check: Never")
   let updateStatus = NSTextField(labelWithString: "Not checked yet.")
   var updateDownload: NSButton?
+  var updateInstallButton: NSButton?
   var updateCheckButton: NSButton?
   var updateChecking = false
   var updateStanding: UpdateLine = .notCheckedYet
+  var availableRelease: ReleaseInfo?
+  var updateInstallTask: Task<Void, Never>?
   var variantPopover: NSPopover?
+  var telemetryPopover: NSPopover?
   var recordingIndex: Int?
   var recordNote: String?
   nonisolated(unsafe) var keyMonitor: Any?
@@ -175,6 +181,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     showLicense()
     showShortcuts()
     showCLIStatus()
+    showTelemetrySetting()
   }
 
   func windowWillClose(_ notification: Notification) {
@@ -183,6 +190,13 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     copyDiagnosticsResetWork = nil
     copyDiagnosticsButton?.title = "Copy Diagnostics"
     resetCLICopyButtons()
+    if let task = updateInstallTask {
+      task.cancel()
+      updateInstallTask = nil
+      updateCheckButton?.isEnabled = true
+      updateInstallButton?.title = "Update Now"
+      applyUpdateLine(updateStanding)
+    }
     checkoutPollGeneration += 1
     addMacGeneration += 1
     redeemGeneration += 1
@@ -198,6 +212,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     seatCode.stringValue = ""
     buyButton.isEnabled = true
     variantPopover?.close()
+    telemetryPopover?.close()
     stopRecording(resume: true)
     if NSColorPanel.sharedColorPanelExists {
       NSColorPanel.shared.close()
@@ -292,6 +307,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSToolbarDelegate {
       ], footer: "Glides to Max throughout the day and reaches it at the time you set."),
       keyboardSection(),
       cliSection(),
+      privacySection(),
     ])
     pageViews[.about] = aboutPage()
   }

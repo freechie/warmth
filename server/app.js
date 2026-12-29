@@ -38,6 +38,10 @@ import {
   secretHash,
   serverTimeToken,
 } from "./lib/tokens.js";
+import {
+  recordTelemetryAsync,
+  validateTelemetryPayload,
+} from "./lib/telemetry.js";
 
 export {
   LIFETIME_UNTIL,
@@ -62,6 +66,12 @@ export {
 } from "./lib/tokens.js";
 export { alertsFile, flushAlerts, listAlerts } from "./lib/store.js";
 export {
+  readTelemetry,
+  summarizeTelemetry,
+  telemetryFile,
+  validateTelemetryPayload,
+} from "./lib/telemetry.js";
+export {
   eventSeen,
   grantLicense,
   licenseFor,
@@ -80,8 +90,10 @@ export {
 } from "./lib/stripe.js";
 
 const DEFAULT_MAX_BODY_BYTES = 65_536;
+const TELEMETRY_MAX_BODY_BYTES = 1024;
 const WEBHOOK_MAX_BODY_BYTES = 1024 * 1024;
 const DEFAULT_RATE_LIMIT_MAX = 30;
+const DEFAULT_TELEMETRY_RATE_LIMIT_MAX = 10;
 const DEFAULT_LICENSE_RATE_LIMIT_MAX = 120;
 const DEFAULT_WEBHOOK_RATE_LIMIT_MAX = 240;
 const DEFAULT_RATE_LIMIT_WINDOW_MS = 60_000;
@@ -305,6 +317,15 @@ export function createApp(
       ? false
       : {
           max: rateLimit?.webhookMax ?? DEFAULT_WEBHOOK_RATE_LIMIT_MAX,
+          windowMs: rateLimit?.windowMs ?? DEFAULT_RATE_LIMIT_WINDOW_MS,
+          maxBuckets: rateLimit?.maxBuckets,
+        },
+  );
+  const checkTelemetryRate = createRateLimiter(
+    rateLimit === false
+      ? false
+      : {
+          max: rateLimit?.telemetryMax ?? DEFAULT_TELEMETRY_RATE_LIMIT_MAX,
           windowMs: rateLimit?.windowMs ?? DEFAULT_RATE_LIMIT_WINDOW_MS,
           maxBuckets: rateLimit?.maxBuckets,
         },
@@ -639,6 +660,23 @@ export function createApp(
           return;
         }
         send(res, 200, { token: result.token, until: result.until });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/telemetry") {
+        const limit = checkTelemetryRate(`${clientIp}:${url.pathname}`);
+        if (!limit.ok) {
+          send(res, 429, { error: "rate limited" }, undefined, { "Retry-After": String(limit.retryAfter) });
+          return;
+        }
+        const raw = parseJsonObject((await collect(req, TELEMETRY_MAX_BODY_BYTES)).toString("utf8"));
+        const valid = validateTelemetryPayload(raw);
+        if (!valid) {
+          send(res, 400, { error: "invalid payload" });
+          return;
+        }
+        await recordTelemetryAsync(valid);
+        send(res, 204);
         return;
       }
 

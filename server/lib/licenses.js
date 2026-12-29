@@ -279,11 +279,11 @@ export function unrevokeLicense(installId) {
   });
 }
 
-// One Stripe customer covers up to 3 Macs. The subscription index still
+// One Stripe customer covers up to 2 Macs. The subscription index still
 // names the Mac that paid, so renewals, cancellations, and held purchases
 // stay on that path. Each other Mac is a seat row: its own secret, and a
 // token signed for its own install id, riding the paying row's day.
-const seatCap = 3;
+const seatCap = 2;
 const seatCodeMs = 15 * 60 * 1000;
 export const webClaimWindowSeconds = 24 * 60 * 60;
 

@@ -1171,7 +1171,7 @@ await check("a second Mac rides the paying Mac's purchase", async () => {
   const minted = await seats("/seats/code", S1, secretFor(S1));
   assert.equal(minted.status, 200);
   assert.match(minted.body.code, /^[0-9a-f]{10}$/);
-  assert.equal(minted.body.cap, 3);
+  assert.equal(minted.body.cap, 2);
   const code = minted.body.code;
   const stored = storeOf();
   assert.equal(stored.subscriptions.pi_s1, S1);
@@ -1191,14 +1191,10 @@ await check("a second Mac rides the paying Mac's purchase", async () => {
   assert.equal((await license(S2)).status, 200);
   assert.equal((await license(S2, secretFor(S1))).status, 204);
 
-  const again = await seats("/seats/code", S1, secretFor(S1));
-  const third = await seats("/seats", S3, secretFor(S3), { code: again.body.code });
-  assert.equal(third.status, 200);
-  assert.ok(verifies(third.body.token, `ramp:${S3}:${LIFETIME_UNTIL}`));
   const full = await seats("/seats/code", S2, secretFor(S2));
   assert.equal(full.status, 409);
   assert.equal(full.body.error, "full");
-  assert.equal(full.body.cap, 3);
+  assert.equal(full.body.cap, 2);
 
   const after = storeOf();
   assert.equal(after.subscriptions.pi_s1, S1);
@@ -1208,7 +1204,6 @@ await check("a second Mac rides the paying Mac's purchase", async () => {
   await webhook(refundedEvent("pi_s1", S1));
   assert.equal((await license(S1)).status, 410);
   assert.equal((await license(S2)).status, 410);
-  assert.equal((await license(S3)).status, 410);
 });
 
 await check("uppercase install_id normalizes to lowercase across paid, license, checkout, and revoke", async () => {
@@ -1994,6 +1989,75 @@ await check("refunding an unclaimed web purchase revokes the claim code", async 
   assert.equal(afterRefund.status, 404);
   const retry = await fetch(`${base}/web-success?session_id=cs_web2`, { redirect: "manual" });
   assert.equal(retry.headers.get("location"), "https://warmth.jrmolina.workers.dev/activated#status=revoked");
+});
+
+await check("POST /telemetry records daily anonymous counts and rejects unknown or invalid fields", async () => {
+  const validBody = {
+    app_version: "1.1.0",
+    os_major: "26",
+    schedule: "sunset",
+    license_state: "trial",
+    cli_installed: true,
+    night_shift_ok: true,
+  };
+  const ok1 = await fetch(`${base}/telemetry`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(validBody),
+  });
+  assert.equal(ok1.status, 204);
+
+  const ok2 = await fetch(`${base}/telemetry`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      ...validBody,
+      schedule: "custom",
+      license_state: "paid",
+      cli_installed: false,
+    }),
+  });
+  assert.equal(ok2.status, 204);
+
+  // Rejects unknown fields like install_id, bad enum, wrong type, bad version, oversized payload.
+  const badCases = [
+    { ...validBody, install_id: A },
+    { ...validBody, schedule: "always" },
+    { ...validBody, license_state: "free" },
+    { ...validBody, cli_installed: "yes" },
+    { ...validBody, app_version: "1.0.0;rm -rf /" },
+    { ...validBody, os_major: "13" },
+  ];
+  for (const payload of badCases) {
+    const res = await fetch(`${base}/telemetry`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    assert.equal(res.status, 400);
+  }
+
+  const tooBig = await fetch(`${base}/telemetry`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ...validBody, pad: "x".repeat(1200) }),
+  });
+  assert.equal(tooBig.status, 413);
+
+  const rawText = readFileSync(app.telemetryFile(), "utf8");
+  assert.ok(!rawText.includes(A), "telemetry file never stores install_id");
+  assert.ok(!rawText.includes("127.0.0.1"), "telemetry file never stores client IP");
+
+  const summary = app.summarizeTelemetry(app.readTelemetry(), { days: 30 });
+  assert.equal(summary.pings, 2);
+  assert.equal(summary.schedule.sunset, 1);
+  assert.equal(summary.schedule.custom, 1);
+  assert.equal(summary.license_state.trial, 1);
+  assert.equal(summary.license_state.paid, 1);
+  assert.equal(summary.cli_installed.true, 1);
+  assert.equal(summary.cli_installed.false, 1);
+  assert.equal(summary.app_version["1.1.0"], 2);
+  assert.equal(summary.os_major["26"], 2);
 });
 
 server.close();

@@ -21,7 +21,7 @@ export const metadata: Metadata = {
   openGraph: {
     title: "Warmth for macOS",
     description:
-      "Set your screen warmth from the menu bar or CLI instead of digging through System Settings. Evening ramp and intensity maximums available in Warmth Pro for up to 3 Macs.",
+      "Set your screen warmth from the menu bar or CLI instead of digging through System Settings. Evening ramp and intensity maximums available in Warmth Pro for up to 2 Macs.",
     type: "website",
   },
 };

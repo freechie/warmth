@@ -70,6 +70,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   private var rampTimer: Timer?
   private var licenseTimer: Timer?
   private var licenseRefreshing = false
+  private var telemetryInFlight = false
+  private var telemetryLastAttemptAt: Date?
   private var barTitleTimer: Timer?
   private var barTitleText = ""
   private var barTitleVisible = false
@@ -185,6 +187,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     settings.onCLIChanged = { [weak self] in
       self?.welcome.refreshCLIStatus()
     }
+    settings.onTelemetryOptInChanged = { [weak self] enabled in
+      if enabled {
+        self?.maybeSendTelemetry()
+      }
+    }
     welcome.isSettingsVisible = { [weak self] in
       self?.settings.isVisible == true
     }
@@ -216,6 +223,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     startRampTimer()
     startLicenseRefreshTimer()
     welcome.showIfFirstRun()
+    DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in
+      self?.maybeSendTelemetry()
+    }
   }
 
   func applicationWillTerminate(_ notification: Notification) {
@@ -354,6 +364,51 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
   @objc private func licenseRefreshTimerFired(_ timer: Timer) {
     refreshLicenseIfNeeded()
+    maybeSendTelemetry()
+  }
+
+  private func maybeSendTelemetry() {
+    guard !telemetryInFlight else { return }
+    let optIn = UserDefaults.standard.bool(forKey: WarmthConstants.telemetryOptInKey)
+    let lastSent = UserDefaults.standard.object(forKey: WarmthConstants.telemetryLastSentKey) as? Date
+    let now = Date()
+    guard telemetryShouldSend(optIn: optIn, lastSent: lastSent, now: now) else { return }
+    if let lastAttempt = telemetryLastAttemptAt, now.timeIntervalSince(lastAttempt) < 600 {
+      return
+    }
+    guard let endpoint = telemetryEndpointURL(serverOrigin: rampServerOrigin() as String?) else { return }
+    let rawVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+    let osMajor = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
+    let snapshot = menuFacade?.snapshot() ?? .unavailable
+    let licenseState: TelemetryLicenseState =
+      rampPaidLicensed() ? .paid : (rampTrialActive() ? .trial : .unlicensed)
+    let cliInstalled: Bool
+    switch CLIInstaller.live.status() {
+    case .installed, .externalInstall:
+      cliInstalled = true
+    case .notInstalled, .bundledMissing:
+      cliInstalled = false
+    }
+    let nightShiftOK = snapshot.warmth != .unavailable && snapshot.warmth != .unreadable
+    guard let payload = telemetryPayload(
+      appVersion: rawVersion,
+      osMajor: osMajor,
+      schedule: snapshot.schedule,
+      licenseState: licenseState,
+      cliInstalled: cliInstalled,
+      nightShiftOK: nightShiftOK
+    ) else { return }
+
+    telemetryInFlight = true
+    telemetryLastAttemptAt = now
+    Task { [weak self] in
+      let sent = await TelemetryClient.send(payload, to: endpoint)
+      guard let self else { return }
+      self.telemetryInFlight = false
+      if sent {
+        UserDefaults.standard.set(Date(), forKey: WarmthConstants.telemetryLastSentKey)
+      }
+    }
   }
 
   private func refreshLicenseIfNeeded() {

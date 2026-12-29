@@ -1547,6 +1547,222 @@ do {
       check(stillContents == "#!/bin/sh\necho ok\n", "existing regular file contents remain intact")
     }
   }
+
+  do {
+    // Verified self-updater tests.
+    check(
+      isAllowedReleaseAssetURL(URL(string: "https://github.com/freechie/warmth/releases/download/v1.0.1/Warmth.zip")!),
+      "allows github.com warmth release asset URL"
+    )
+    check(
+      isAllowedReleaseAssetURL(URL(string: "https://objects.githubusercontent.com/github-production-release-asset-2e65be/Warmth.zip")!),
+      "allows objects.githubusercontent.com redirect target"
+    )
+    check(
+      isAllowedReleaseAssetURL(URL(string: "https://release-assets.githubusercontent.com/asset/Warmth.zip")!),
+      "allows release-assets.githubusercontent.com redirect target"
+    )
+    check(
+      !isAllowedReleaseAssetURL(URL(string: "http://github.com/freechie/warmth/releases/download/v1.0.1/Warmth.zip")!),
+      "rejects insecure http asset URL"
+    )
+    check(
+      !isAllowedReleaseAssetURL(URL(string: "https://evil.example.com/Warmth.zip")!),
+      "rejects untrusted host"
+    )
+    check(
+      !isAllowedReleaseAssetURL(URL(string: "https://github.com/other/repo/releases/download/v1.0.1/Warmth.zip")!),
+      "rejects another GitHub repository path"
+    )
+
+    let validHash = String(repeating: "a1b2c3d4", count: 8)
+    let checksumsText = """
+      \(String(repeating: "0", count: 64))  Warmth.dmg
+      \(validHash.uppercased())  Warmth.zip
+      """
+    check(parseSHA256Sum(from: checksumsText, forFile: "Warmth.zip") == validHash, "parses standard shasum output")
+    check(parseSHA256Sum(from: "\(validHash) *dist/Warmth.zip\n", forFile: "Warmth.zip") == validHash, "parses binary-mode and path-prefixed shasum output")
+    check(parseSHA256Sum(from: "abcd  Warmth.zip\n", forFile: "Warmth.zip") == nil, "rejects short hash")
+    check(parseSHA256Sum(from: "\(String(repeating: "z", count: 64))  Warmth.zip\n", forFile: "Warmth.zip") == nil, "rejects non-hex hash")
+    check(parseSHA256Sum(from: checksumsText, forFile: "Other.zip") == nil, "returns nil when target file absent")
+
+    let releaseJSON = """
+      {
+        "tag_name": "v1.1.0",
+        "assets": [
+          {"name": "Warmth.zip", "browser_download_url": "https://github.com/freechie/warmth/releases/download/v1.1.0/Warmth.zip"},
+          {"name": "SHA256SUMS.txt", "browser_download_url": "https://github.com/freechie/warmth/releases/download/v1.1.0/SHA256SUMS.txt"}
+        ]
+      }
+      """.data(using: .utf8)!
+    let parsed = parseReleaseInfo(from: releaseJSON)
+    check(parsed?.tagName == "v1.1.0", "parseReleaseInfo extracts tag_name")
+    check(parsed?.release?.version == "1.1.0", "parseReleaseInfo normalizes version")
+    check(parsed?.release?.zipURL.lastPathComponent == "Warmth.zip", "parseReleaseInfo extracts Warmth.zip URL")
+    check(parsed?.release?.checksumsURL.lastPathComponent == "SHA256SUMS.txt", "parseReleaseInfo extracts SHA256SUMS.txt URL")
+
+    let badHostJSON = """
+      {
+        "tag_name": "v1.1.0",
+        "assets": [
+          {"name": "Warmth.zip", "browser_download_url": "https://evil.example.com/Warmth.zip"},
+          {"name": "SHA256SUMS.txt", "browser_download_url": "https://github.com/freechie/warmth/releases/download/v1.1.0/SHA256SUMS.txt"}
+        ]
+      }
+      """.data(using: .utf8)!
+    let parsedBad = parseReleaseInfo(from: badHostJSON)
+    check(parsedBad?.tagName == "v1.1.0" && parsedBad?.release == nil, "parseReleaseInfo ignores untrusted asset URL")
+
+    let fm = FileManager.default
+    let root = URL(fileURLWithPath: NSTemporaryDirectory())
+      .appendingPathComponent("warmth-updater-test-\(UUID().uuidString)", isDirectory: true)
+    try! fm.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? fm.removeItem(at: root) }
+
+    let sampleFile = root.appendingPathComponent("sample.txt")
+    try! "abc".write(to: sampleFile, atomically: true, encoding: .utf8)
+    let computedHash = try? sha256Hex(ofFileAt: sampleFile)
+    check(
+      computedHash == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+      "sha256Hex computes exact SHA-256 digest"
+    )
+
+    let fakeApp = root.appendingPathComponent("Warmth.app", isDirectory: true)
+    let fakeContents = fakeApp.appendingPathComponent("Contents", isDirectory: true)
+    let fakeMacOS = fakeContents.appendingPathComponent("MacOS", isDirectory: true)
+    try! fm.createDirectory(at: fakeMacOS, withIntermediateDirectories: true)
+    check(canSelfUpdate(bundleURL: fakeApp), "writable .app bundle is eligible for self-update")
+    check(!canSelfUpdate(bundleURL: sampleFile), "non-.app path is not eligible for self-update")
+    check(
+      !canSelfUpdate(bundleURL: URL(fileURLWithPath: "/private/var/folders/x/AppTranslocation/123/d/Warmth.app")),
+      "AppTranslocation bundle is not eligible for self-update"
+    )
+
+    func writeInfoPlist(bundleID: String, version: String) {
+      let dict: [String: Any] = [
+        "CFBundleIdentifier": bundleID,
+        "CFBundleShortVersionString": version,
+      ]
+      let data = try! PropertyListSerialization.data(fromPropertyList: dict, format: .xml, options: 0)
+      try! data.write(to: fakeContents.appendingPathComponent("Info.plist"))
+    }
+
+    writeInfoPlist(bundleID: WarmthConstants.bundleID, version: "1.1.0")
+    var missingExecThrew = false
+    do {
+      try verifyStagedApp(at: fakeApp, expectedVersion: "1.1.0", runCodesign: false)
+    } catch UpdateInstallError.invalidArchive {
+      missingExecThrew = true
+    } catch {}
+    check(missingExecThrew, "verifyStagedApp rejects bundle missing warmth-swift executable")
+
+    let fakeExec = fakeMacOS.appendingPathComponent("warmth-swift")
+    try! "#!/bin/sh\n".write(to: fakeExec, atomically: true, encoding: .utf8)
+    try! fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: fakeExec.path)
+
+    var validPassed = false
+    do {
+      try verifyStagedApp(at: fakeApp, expectedVersion: "v1.1.0", runCodesign: false)
+      validPassed = true
+    } catch {}
+    check(validPassed, "verifyStagedApp accepts matching bundle ID, version, and executable")
+
+    var wrongVersionThrew = false
+    do {
+      try verifyStagedApp(at: fakeApp, expectedVersion: "1.2.0", runCodesign: false)
+    } catch UpdateInstallError.invalidArchive {
+      wrongVersionThrew = true
+    } catch {}
+    check(wrongVersionThrew, "verifyStagedApp rejects mismatched version")
+
+    writeInfoPlist(bundleID: "com.example.other", version: "1.1.0")
+    var wrongBundleThrew = false
+    do {
+      try verifyStagedApp(at: fakeApp, expectedVersion: "1.1.0", runCodesign: false)
+    } catch UpdateInstallError.invalidArchive {
+      wrongBundleThrew = true
+    } catch {}
+    check(wrongBundleThrew, "verifyStagedApp rejects mismatched bundle identifier")
+  }
+
+  do {
+    // Opt-in anonymous telemetry tests.
+    let valid = telemetryPayload(
+      appVersion: "v1.1",
+      osMajor: 26,
+      schedule: .sunsetToSunrise,
+      licenseState: .trial,
+      cliInstalled: true,
+      nightShiftOK: true
+    )
+    check(
+      valid == TelemetryPayload(
+        appVersion: "1.1.0",
+        osMajor: "26",
+        schedule: "sunset",
+        licenseState: "trial",
+        cliInstalled: true,
+        nightShiftOK: true
+      ),
+      "telemetryPayload pads 2-part version and maps schedule/license enums"
+    )
+    check(
+      telemetryPayload(
+        appVersion: "dev",
+        osMajor: 15,
+        schedule: .off,
+        licenseState: .unlicensed,
+        cliInstalled: false,
+        nightShiftOK: false
+      ) == nil,
+      "telemetryPayload rejects non-numeric app version"
+    )
+    check(
+      telemetryPayload(
+        appVersion: "1.0.0",
+        osMajor: 13,
+        schedule: .custom,
+        licenseState: .paid,
+        cliInstalled: true,
+        nightShiftOK: true
+      ) == nil,
+      "telemetryPayload rejects unsupported osMajor below 14"
+    )
+
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+    check(!telemetryShouldSend(optIn: false, lastSent: nil, now: now), "telemetry never sends when opted out")
+    check(telemetryShouldSend(optIn: true, lastSent: nil, now: now), "telemetry sends on first opt-in ping")
+    check(
+      !telemetryShouldSend(optIn: true, lastSent: now.addingTimeInterval(-3600), now: now),
+      "telemetry waits full 24h between sends"
+    )
+    check(
+      telemetryShouldSend(optIn: true, lastSent: now.addingTimeInterval(-86_400), now: now),
+      "telemetry sends again after 24h"
+    )
+
+    check(
+      telemetryEndpointURL(serverOrigin: "https://warmth-license-production.up.railway.app")?.absoluteString
+        == "https://warmth-license-production.up.railway.app/telemetry",
+      "telemetryEndpointURL appends /telemetry for https origin"
+    )
+    check(
+      telemetryEndpointURL(serverOrigin: "http://127.0.0.1:8787")?.absoluteString
+        == "http://127.0.0.1:8787/telemetry",
+      "telemetryEndpointURL permits local loopback for testing"
+    )
+    check(
+      telemetryEndpointURL(serverOrigin: "http://example.com") == nil,
+      "telemetryEndpointURL rejects non-https remote origins"
+    )
+
+    if let valid {
+      let preview = formatTelemetryPreview(valid)
+      check(preview.contains("\"app_version\" : \"1.1.0\""), "preview includes app_version")
+      check(preview.contains("\"schedule\" : \"sunset\""), "preview includes schedule")
+      check(!preview.contains("install_id") && !preview.contains("secret"), "preview never contains install_id or secret")
+    }
+  }
 }
 
 if failures > 0 {

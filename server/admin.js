@@ -36,9 +36,12 @@ import {
   grantLicense,
   listAlerts,
   loadEnv,
+  readTelemetry,
   rebindLicense,
   resetSecret,
   revokeLicense,
+  summarizeTelemetry,
+  telemetryFile,
   unrevokeLicense,
 } from "./app.js";
 
@@ -61,6 +64,30 @@ if (command === "alerts" && args.length === 0) {
   console.log(`${alerts.length} alert${alerts.length === 1 ? "" : "s"} in ${alertsFile()}`);
   process.exit(0);
 }
+if (command === "telemetry" && args.length <= 1) {
+  const days = args[0] ? Number(args[0]) : 30;
+  if (!Number.isInteger(days) || days <= 0) {
+    console.error("usage: node admin.js telemetry [days]");
+    process.exit(2);
+  }
+  const summary = summarizeTelemetry(readTelemetry(), { days });
+  const range = summary.from ? `${summary.from}..${summary.to}` : "none";
+  console.log(`${summary.pings} ping${summary.pings === 1 ? "" : "s"} across ${summary.days} day${summary.days === 1 ? "" : "s"} (${range}) in ${telemetryFile()}`);
+  const categories = [
+    ["schedule", summary.schedule],
+    ["license_state", summary.license_state],
+    ["cli_installed", summary.cli_installed],
+    ["night_shift_ok", summary.night_shift_ok],
+    ["app_version", summary.app_version],
+    ["os_major", summary.os_major],
+  ];
+  for (const [label, map] of categories) {
+    const entries = Object.entries(map).sort((a, b) => b[1] - a[1]);
+    if (entries.length === 0) continue;
+    console.log(`  ${label}: ${entries.map(([k, v]) => `${k}=${v}`).join(", ")}`);
+  }
+  process.exit(0);
+}
 const [first, second] = args;
 let result = null;
 let target = first?.toLowerCase();
@@ -79,7 +106,7 @@ if (command === "grant" && first && second && args.length === 2) {
   console.error(
     "usage: node admin.js grant [--keep-secret] <install-id> <YYYY-MM-DD> |" +
       " rebind [--force] <old-id> <new-id> | reset-secret <install-id> |" +
-      " revoke <install-id> | unrevoke <install-id> | alerts",
+      " revoke <install-id> | unrevoke <install-id> | alerts | telemetry [days]",
   );
   process.exit(2);
 }

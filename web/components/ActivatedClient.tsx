@@ -82,7 +82,7 @@ export function ActivatedClient() {
             Warmth Pro is ready.
           </h1>
           <p className="mt-2 text-sm leading-relaxed text-black/65 dark:text-white/65">
-            Your one-time license covers up to 3 Macs with no account required.
+            Your one-time license covers up to 2 Macs with no account required.
             Activate this Mac in one click, or paste your code in Warmth.
           </p>
         </div>
@@ -156,7 +156,7 @@ export function ActivatedClient() {
   const messages: Record<string, { title: string; body: string }> = {
     claimed: {
       title: "Already activated",
-      body: "This purchase has already been activated on a Mac. To add a 2nd or 3rd Mac, open Settings → About on your licensed Mac and click Add a Mac.",
+      body: "This purchase has already been activated on a Mac. To add a 2nd Mac, open Settings → About on your licensed Mac and click Add a Mac.",
     },
     pending: {
       title: "Payment still processing",

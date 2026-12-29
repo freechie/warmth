@@ -124,7 +124,7 @@ extension SettingsController {
       control: addControls,
       width: cardWidth
     )
-    let adding = section("Other Macs", rows: [add], footer: "One purchase covers 3 Macs.", width: cardWidth)
+    let adding = section("Other Macs", rows: [add], footer: "One purchase covers 2 Macs.", width: cardWidth)
     addSection = adding
     adding.setContentHuggingPriority(.required, for: .horizontal)
     adding.setContentCompressionResistancePriority(.required, for: .horizontal)

@@ -183,7 +183,7 @@ export default function Home() {
               Set it once. Glide into evening.
             </h2>
             <p className="mt-2 text-sm text-black/60 sm:text-base dark:text-white/60">
-              14-day free trial · One-time purchase · Up to 3 Macs · No account · Works offline.
+              14-day free trial · One-time purchase · Up to 2 Macs · No account · Works offline.
             </p>
           </div>
 
@@ -220,7 +220,7 @@ export default function Home() {
                 </div>
                 <p className="mt-2 text-sm text-black/60 dark:text-white/60">
                   Gradual evening ramp and custom intensity maximums across up
-                  to 3 Macs, verified offline.
+                  to 2 Macs, verified offline.
                 </p>
                 <ul className="mt-5 space-y-2 text-sm text-black/80 dark:text-white/80">
                   <li>• 14-day free trial before you buy</li>
@@ -233,7 +233,7 @@ export default function Home() {
                     • Max sets your warmth cap, and Full at sets when it reaches
                     that Max (12h or 24h)
                   </li>
-                  <li>• Covers up to 3 Macs with a one-time join code</li>
+                  <li>• Covers up to 2 Macs with a one-time join code</li>
                   <li>• No account, no sign-in, offline license check</li>
                 </ul>
               </div>
@@ -308,12 +308,12 @@ export default function Home() {
 
             <div className="rounded-2xl border border-black/8 bg-white p-5 dark:border-white/10 dark:bg-[#2c2c2e]">
               <h3 className="text-sm font-semibold">
-                How does the 3-Mac license work?
+                How does the 2-Mac license work?
               </h3>
               <p className="mt-1.5 text-sm leading-relaxed text-black/60 dark:text-white/60">
                 There is no account or sign-in. Your paying Mac holds the
                 license and can generate a one-time 15-minute code to activate
-                up to 2 additional Macs.
+                1 additional Mac.
               </p>
             </div>
 

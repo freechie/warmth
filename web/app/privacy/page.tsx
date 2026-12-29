@@ -30,6 +30,15 @@ export default function PrivacyPage() {
         Checking for updates asks GitHub and sends neither the ID nor the
         secret.
       </p>
+      <p>
+        Optional anonymous usage stats are off by default. If you turn them on
+        in Settings → Privacy, Warmth sends at most one request every 24 hours
+        containing only six fields: app version, macOS major version, schedule
+        mode, license state (trial, paid, or unlicensed), whether the CLI is
+        installed, and whether Night Shift is available. It never sends your
+        install ID or install secret, and the server discards IP addresses and
+        stores only daily aggregated counts.
+      </p>
     </LegalLayout>
   );
 }

@@ -15,7 +15,7 @@ export default function TermsPage() {
       </p>
       <p>
         Warmth Pro is a one-time purchase processed through Stripe. One purchase
-        covers up to three Macs. A fourth Mac is refused. Refunds follow the
+        covers up to two Macs. A third Mac is refused. Refunds follow the
         paying Mac.
       </p>
     </LegalLayout>
