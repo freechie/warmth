@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { DownloadLink } from "@/components/DownloadLink";
 import { FirstLaunchGuide } from "@/components/FirstLaunchGuide";
+import { HomebrewInstallCard } from "@/components/HomebrewInstallCard";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { WarmthDemo } from "@/components/WarmthDemo";
 import { WarmthTerminal } from "@/components/WarmthTerminal";
@@ -95,7 +96,7 @@ export default function Home() {
               </a>
             </div>
             <p className="mt-3 text-xs text-black/65 dark:text-white/65">
-              Free forever for manual control. macOS 15+ (Apple Silicon). Zero
+              Free forever for manual control. macOS 14+ (Apple Silicon). Zero
               account required.
             </p>
           </div>
@@ -170,7 +171,10 @@ export default function Home() {
             </p>
           </div>
 
-          <FirstLaunchGuide />
+          <div className="space-y-5">
+            <HomebrewInstallCard />
+            <FirstLaunchGuide />
+          </div>
         </section>
 
         {/* Free vs Pro */}

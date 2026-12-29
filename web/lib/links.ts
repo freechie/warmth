@@ -40,3 +40,5 @@ export const PRIVACY_SECURITY_SETTINGS_URL =
   "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension";
 export const QUARANTINE_COMMAND =
   "xattr -dr com.apple.quarantine /Applications/Warmth.app";
+export const HOMEBREW_INSTALL_COMMAND =
+  "brew install --cask freechie/tap/warmth";
