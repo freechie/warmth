@@ -1,6 +1,6 @@
 # Warmth Roadmap
 
-Last updated: 2026-12-28 (v1.0.0)
+Last updated: 2026-12-29 (v1.1.0)
 
 ## Current Assessment
 
